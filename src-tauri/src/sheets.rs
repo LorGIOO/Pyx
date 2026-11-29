@@ -32,6 +32,9 @@ struct Book {
     why_empty: HashMap<(String, (u32, u32)), String>,
     /// Formulas without a saved result, until they are worked out.
     pending: HashMap<(String, (u32, u32)), String>,
+    /// The number format Excel shows each cell with ("0.000", "h:mm"…),
+    /// only for cells whose format is not «General»: sheet -> (row, col) -> code.
+    formats: HashMap<String, HashMap<(u32, u32), String>>,
 }
 
 /// What a worksheet holds besides its values.
@@ -41,6 +44,8 @@ struct SheetExtra {
     merges: Vec<(u32, u32, u32, u32)>,
     /// Formulas with no saved result: position -> formula text (no '=').
     formulas: Vec<((u32, u32), String)>,
+    /// The style (index into cellXfs) of each cell that has one.
+    styles: HashMap<(u32, u32), usize>,
 }
 
 /// The UI language, for the messages that end up in the problems panel.
@@ -188,6 +193,11 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
                 }
                 b"c" => {
                     pos = open_cell(&e, row_no, &mut col_no);
+                    if let (Some(p), Some(st)) = (pos, attr(&e, b"s").and_then(|v| v.parse::<usize>().ok())) {
+                        if st > 0 {
+                            extra.styles.insert(p, st);
+                        }
+                    }
                     kind = attr(&e, b"t").unwrap_or_default();
                     text.clear();
                     formula.clear();
@@ -630,12 +640,79 @@ fn resolve_formulas(book: &mut Book) {
     }
 }
 
+/// Excel's built-in number formats (the ones a workbook does not spell out).
+fn builtin_format(id: u32) -> Option<&'static str> {
+    Some(match id {
+        1 => "0",
+        2 => "0.00",
+        3 => "#,##0",
+        4 => "#,##0.00",
+        9 => "0%",
+        10 => "0.00%",
+        11 => "0.00E+00",
+        12 => "# ?/?",
+        13 => "# ??/??",
+        14 => "dd/mm/yyyy",
+        15 => "d-mmm-yy",
+        16 => "d-mmm",
+        17 => "mmm-yy",
+        18 => "h:mm AM/PM",
+        19 => "h:mm:ss AM/PM",
+        20 => "h:mm",
+        21 => "h:mm:ss",
+        22 => "dd/mm/yyyy h:mm",
+        37 => "#,##0 ;(#,##0)",
+        38 => "#,##0 ;[Red](#,##0)",
+        39 => "#,##0.00;(#,##0.00)",
+        40 => "#,##0.00;[Red](#,##0.00)",
+        45 => "mm:ss",
+        46 => "[h]:mm:ss",
+        47 => "mm:ss.0",
+        48 => "##0.0E+0",
+        49 => "@",
+        _ => return None,
+    })
+}
+
+/// xl/styles.xml: the number format of each cell style (index of cellXfs),
+/// None for «General».
+fn style_formats(xml: &str) -> Vec<Option<String>> {
+    let mut custom: HashMap<u32, String> = HashMap::new();
+    let mut ids: Vec<u32> = Vec::new();
+    let mut r = Reader::from_str(xml);
+    let mut in_xfs = false;
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match e.local_name().as_ref() {
+                b"numFmt" => {
+                    if let (Some(id), Some(code)) = (attr(&e, b"numFmtId").and_then(|v| v.parse().ok()), attr(&e, b"formatCode")) {
+                        custom.insert(id, code);
+                    }
+                }
+                b"cellXfs" => in_xfs = true,
+                b"xf" if in_xfs => ids.push(attr(&e, b"numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0)),
+                _ => {}
+            },
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"cellXfs" => in_xfs = false,
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    ids.into_iter()
+        .map(|id| {
+            let code = custom.get(&id).cloned().or_else(|| builtin_format(id).map(String::from))?;
+            (!code.eq_ignore_ascii_case("general")).then_some(code)
+        })
+        .collect()
+}
+
 fn read_xlsx(p: &Path) -> Result<Book, String> {
     let f = std::fs::File::open(p).map_err(|e| tr(format!("No se pudo abrir {}: {e}", p.display()), format!("Could not open {}: {e}", p.display())))?;
     let mut z = zip::ZipArchive::new(f).map_err(|_| tr(format!("{} no es un .xlsx válido.", p.display()), format!("{} is not a valid .xlsx.", p.display())))?;
     let wb = zip_text(&mut z, "xl/workbook.xml").ok_or_else(|| tr("El libro no tiene xl/workbook.xml.".into(), "The workbook has no xl/workbook.xml.".into()))?;
     let rels = zip_text(&mut z, "xl/_rels/workbook.xml.rels").unwrap_or_default();
     let strings = zip_text(&mut z, "xl/sharedStrings.xml").map(|s| shared_strings(&s)).unwrap_or_default();
+    let style_fmt = zip_text(&mut z, "xl/styles.xml").map(|s| style_formats(&s)).unwrap_or_default();
     // rId -> target part
     let mut targets = HashMap::new();
     let mut rr = Reader::from_str(&rels);
@@ -691,6 +768,7 @@ fn read_xlsx(p: &Path) -> Result<Book, String> {
     }
     let mut pending = HashMap::new();
     let mut merges = Vec::new();
+    let mut formats = HashMap::new();
     for (n, id) in order {
         let part = targets.get(&id).cloned().unwrap_or_default();
         let (grid, extra) = zip_text(&mut z, &part).map(|x| sheet_cells(&x, &strings)).unwrap_or_default();
@@ -698,10 +776,16 @@ fn read_xlsx(p: &Path) -> Result<Book, String> {
             pending.insert((n.clone(), p), f);
         }
         merges.push((n.clone(), extra.merges));
+        let f: HashMap<(u32, u32), String> = extra
+            .styles
+            .iter()
+            .filter_map(|(p, st)| style_fmt.get(*st).cloned().flatten().map(|c| (*p, c)))
+            .collect();
+        formats.insert(n.clone(), f);
         names.push(n.clone());
         sheets.insert(n, grid);
     }
-    let mut book = Book { names, sheets, defined, why_empty: HashMap::new(), pending };
+    let mut book = Book { names, sheets, defined, why_empty: HashMap::new(), pending, formats };
     resolve_formulas(&mut book);
     book.pending.clear();
     // Merged areas last: a merged formula cell spreads its computed value too.
@@ -782,7 +866,7 @@ fn read_csv(p: &Path) -> Result<Book, String> {
         }
     }
     push(row, col, &mut field, &mut g);
-    Ok(Book { names: vec![String::new()], sheets: HashMap::from([(String::new(), g)]), defined: HashMap::new(), why_empty: HashMap::new(), pending: HashMap::new() })
+    Ok(Book { names: vec![String::new()], sheets: HashMap::from([(String::new(), g)]), defined: HashMap::new(), why_empty: HashMap::new(), pending: HashMap::new(), formats: HashMap::new() })
 }
 
 /* ---------------- addresses ---------------- */
@@ -813,6 +897,8 @@ pub struct Cells {
     pub ok: bool,
     /// Rows of values (one row for a single cell or a row range).
     pub grid: Vec<Vec<Value>>,
+    /// The number format Excel shows each cell with, or null («General»).
+    pub formats: Vec<Vec<Option<String>>>,
     pub error: String,
 }
 
@@ -825,7 +911,7 @@ pub fn values(path: &str, sheet: Option<String>, refs: &[String]) -> Result<Vec<
     Ok(refs
         .iter()
         .map(|r| {
-            let fail = |e: String| Cells { ok: false, grid: vec![], error: e };
+            let fail = |e: String| Cells { ok: false, grid: vec![], formats: vec![], error: e };
             // An address, or else a name defined in the workbook.
             let parsed = parse_ref(r).or_else(|e| match book.defined.get(&r.trim().to_lowercase()) {
                 Some(target) => parse_ref(target),
@@ -849,7 +935,9 @@ pub fn values(path: &str, sheet: Option<String>, refs: &[String]) -> Result<Vec<
                 }
             }
             let rows = (r1..=r2).map(|row| (c1..=c2).map(|col| grid.get(&(row, col)).cloned().unwrap_or(Value::Null)).collect()).collect();
-            Cells { ok: true, grid: rows, error: String::new() }
+            let fm = book.formats.get(&name);
+            let formats = (r1..=r2).map(|row| (c1..=c2).map(|col| fm.and_then(|m| m.get(&(row, col)).cloned())).collect()).collect();
+            Cells { ok: true, grid: rows, formats, error: String::new() }
         })
         .collect())
 }
@@ -881,6 +969,24 @@ mod tests {
         put(&mut z, "xl/worksheets/sheet1.xml", r#"<worksheet><sheetData><row r="4"><c r="E4"><v>12.5</v></c><c r="F4" t="s"><v>0</v></c></row><row r="5"><c r="E5"><f>E4*2</f><v>25</v></c><c r="F5" t="s"><v>1</v></c></row></sheetData></worksheet>"#);
         put(&mut z, "xl/worksheets/sheet2.xml", r#"<worksheet><sheetData><row r="2"><c r="B2" t="inlineStr"><is><t>sobrecarga</t></is></c><c r="C2"><v>3.75</v></c></row></sheetData></worksheet>"#);
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn gives_the_number_format_excel_shows_each_cell_with() {
+        let p = tmp("formatos.xlsx");
+        {
+            let f = std::fs::File::create(&p).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let o = zip::write::SimpleFileOptions::default();
+            let put = |z: &mut zip::ZipWriter<std::fs::File>, n: &str, s: &str| { z.start_file(n, o).unwrap(); z.write_all(s.as_bytes()).unwrap(); };
+            put(&mut z, "xl/workbook.xml", r#"<workbook xmlns:r="r"><sheets><sheet name="H" sheetId="1" r:id="rId1"/></sheets></workbook>"#);
+            put(&mut z, "xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#);
+            put(&mut z, "xl/styles.xml", r#"<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts><cellStyleXfs><xf numFmtId="4"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="20"/><xf numFmtId="164"/><xf numFmtId="9"/></cellXfs></styleSheet>"#);
+            put(&mut z, "xl/worksheets/sheet1.xml", r#"<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>0.415972222</v></c><c r="B1" s="2"><v>1.5</v></c><c r="C1" s="3"><v>0.25</v></c><c r="D1"><v>7</v></c></row></sheetData></worksheet>"#);
+            z.finish().unwrap();
+        }
+        let c = values(p.to_str().unwrap(), None, &["A1:D1".into()]).unwrap();
+        assert_eq!(c[0].formats, vec![vec![Some("h:mm".to_string()), Some("0.000".to_string()), Some("0%".to_string()), None]]);
     }
 
     #[test]

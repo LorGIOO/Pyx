@@ -522,6 +522,9 @@ pub fn launch(reopen: bool) -> Result<(), String> {
         .and_then(|mut g| g.take())
         .filter(|(_, f)| f.is_file())
         .ok_or("No hay ninguna actualización descargada y comprobada.")?;
+    // Settings, templates, theme… edited in the app's folder are copied to
+    // the user folder first: the installer replaces the app's folder.
+    crate::config::sync_all();
     let done = match kind {
         Kind::Nsis => install_nsis(&file, reopen),
         Kind::AppImage => install_appimage(&file, reopen),

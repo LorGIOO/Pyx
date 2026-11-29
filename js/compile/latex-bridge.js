@@ -685,7 +685,7 @@ const MISSING_FILE_GUARDS = [
   String.raw`\@ifundefined{verbatim@input}{}{\@ifundefined{Pyx@verbatim@input}{\let\Pyx@verbatim@input\verbatim@input\def\verbatim@input#1#2{\IfFileExists{#2}{\Pyx@verbatim@input{#1}{#2}}{\endgroup\Pyx@missing{#2}}}}{}}`,
 ];
 
-export function safetyPreamble({ envs, styles, usesPy, usesGraphics, usesRender, usesSheets = false, floatBarrier = false, todoWide = false, extra = '' }) {
+export function safetyPreamble({ envs, styles, usesPy, usesGraphics, usesRender, usesSheets = false, floatBarrier = false, todoWide = false, todoMargin = false, extra = '' }) {
   const guards = [];
   const seen = new Set();
   // A \py{} can expand to an \includegraphics — `figtex()` in the kernel
@@ -759,6 +759,18 @@ export function safetyPreamble({ envs, styles, usesPy, usesGraphics, usesRender,
   guards.push('\\@ifpackageloaded{todonotes}{\\AtBeginDocument{\\edef\\Pyx@es{\\detokenize{spanish}}\\edef\\Pyx@l{\\expandafter\\detokenize\\expandafter{\\languagename}}\\ifx\\Pyx@l\\Pyx@es'
     + '\\ifdefined\\@todonotes@SetTodoListName\\@todonotes@SetTodoListName{Por hacer}\\@todonotes@SetMissingFigureText{Figura}'
     + '\\@todonotes@SetMissingFigureUp{Falta}\\@todonotes@SetMissingFigureDown{figura}\\fi\\fi}}{}');
+  if (todoMargin) {
+    // Notes kept inside the page (Configuración → Visor PDF → «Notas \todo»:
+    // en el margen): nothing grows; a note that would run past the edge of
+    // the paper is made as narrow as the margin allows (in a two-sided
+    // document, the narrower of the outer margins, where notes go).
+    guards.push('\\@ifpackageloaded{todonotes}{\\@ifpackagewith{todonotes}{disable}{}{'
+      + '\\AddToHook{begindocument/end}{'
+      + '\\dimen@=\\dimexpr\\paperwidth-1in-\\hoffset-\\oddsidemargin-\\textwidth\\relax'
+      + '\\if@twoside\\dimen@ii=\\dimexpr1in+\\hoffset+\\evensidemargin\\relax\\ifdim\\dimen@ii<\\dimen@\\dimen@=\\dimen@ii\\fi\\fi'
+      + '\\dimen@ii=\\dimexpr\\dimen@-2\\marginparsep\\relax\\ifdim\\dimen@ii<1cm\\dimen@ii=1cm\\fi'
+      + '\\ifdim\\marginparwidth>\\dimen@ii\\global\\marginparwidth=\\dimen@ii\\fi}}}{}');
+  }
   if (todoWide) {
     // todonotes' \todo{…} in the margin. The PAPER does not change — not its
     // size, nor the margins, the text, the header or the footer (geometry
@@ -773,18 +785,21 @@ export function safetyPreamble({ envs, styles, usesPy, usesGraphics, usesRender,
     // notes ([disable]) or when they are hidden from Pyx's viewer.
     guards.push('\\@ifpackageloaded{todonotes}{\\@ifpackagewith{todonotes}{disable}{}{'
       + '\\newdimen\\Pyx@pagew\\newdimen\\Pyx@extra\\newcount\\Pyx@noten\\newmarks\\Pyx@notes'
+      // the page's position in the PDF, not its printed number: a cover or a
+      // front matter numbered apart has «page 1» too, and was widened with it
+      + '\\ifdefined\\ReadonlyShipoutCounter\\def\\Pyx@abspage{\\the\\ReadonlyShipoutCounter}\\else\\def\\Pyx@abspage{\\the\\c@page}\\fi'
       + '\\@mparswitchfalse\\normalmarginpar'
       + '\\gdef\\Pyx@notepages{,}\\gdef\\Pyx@notepage#1{\\xdef\\Pyx@notepages{\\Pyx@notepages#1,}}'
       + '\\let\\Pyx@dmn\\@todonotes@drawMarginNoteWithLine'
       + '\\def\\@todonotes@drawMarginNoteWithLine{\\global\\advance\\Pyx@noten\\@ne'
       + '\\ifvmode\\marks\\Pyx@notes{\\the\\Pyx@noten}\\else\\vadjust{\\marks\\Pyx@notes{\\the\\Pyx@noten}}\\fi'
-      + '\\protected@write\\@auxout{}{\\string\\Pyx@notepage{\\the\\c@page}}\\Pyx@dmn}'
+      + '\\protected@write\\@auxout{}{\\string\\Pyx@notepage{\\Pyx@abspage}}\\Pyx@dmn}'
       // the last note mark of this page differs from the last of the
       // previous page (\\topmarks is not reliable inside LaTeX's output)
       + '\\gdef\\Pyx@lastbot{}'
       + '\\def\\Pyx@ifnotepage{\\edef\\Pyx@b{\\botmarks\\Pyx@notes}\\ifx\\Pyx@b\\Pyx@lastbot\\expandafter\\Pyx@inaux'
       + '\\else\\global\\let\\Pyx@lastbot\\Pyx@b\\expandafter\\@firstoftwo\\fi}'
-      + '\\def\\Pyx@inaux{\\edef\\Pyx@c{,\\the\\c@page,}\\@expandtwoargs\\in@{\\Pyx@c}{\\Pyx@notepages}'
+      + '\\def\\Pyx@inaux{\\edef\\Pyx@c{,\\Pyx@abspage,}\\@expandtwoargs\\in@{\\Pyx@c}{\\Pyx@notepages}'
       + '\\ifin@\\expandafter\\@firstoftwo\\else\\expandafter\\@secondoftwo\\fi}'
       + '\\def\\Pyx@setpw#1{\\ifdefined\\pdfpagewidth\\global\\pdfpagewidth=#1\\fi\\ifdefined\\pagewidth\\global\\pagewidth=#1\\fi}'
       + '\\AddToHook{begindocument/end}{\\global\\Pyx@pagew=\\paperwidth'

@@ -71,7 +71,14 @@ export async function pasteClipboard() {
   const v = getView();
   if (!v) return;
   try {
-    const copied = await navigator.clipboard.readText();
+    // Read by Pyx itself where it can (Windows): the WebView's own clipboard
+    // API makes Edge ask «allow this site to see the clipboard?» every time.
+    let copied = null;
+    try {
+      const { invoke, isTauri } = await import('../core/platform.js');
+      if (isTauri()) copied = await invoke('clipboard_read_text');
+    } catch (_) { copied = null; }
+    if (copied == null) copied = await navigator.clipboard.readText();
     if (copied) {
       const sel = v.state.selection.main;
       // Cleaned as a Ctrl+V paste is (paste-table.js).

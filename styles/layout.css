@@ -1273,3 +1273,22 @@ body.pyx-file-over .editor-host { outline: 2px dashed var(--theme-accent); outli
   -webkit-mask-position: center; mask-position: center; vertical-align: middle; }
 .cm-sym-glyph { color: var(--theme-accent, #2563eb); padding: 0 1px; border-radius: 3px; background: rgba(37, 99, 235, 0.08); }
 .cm-sym-glyph .sym-svg { width: 1em; height: 1em; vertical-align: -0.12em; }
+
+/* Visor «una página a la vez»: el desplazamiento salta de página en página */
+.preview-scroll.pdf-single { scroll-snap-type: y mandatory; }
+.preview-scroll.pdf-single .pdf-page { scroll-snap-align: start; scroll-margin-top: 8px; }
+
+/* Tiempo de compilación al pasar el ratón por el estado */
+.status-timed { position: relative; }
+.status-pop { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 50;
+  background: var(--theme-panel, #fff); color: var(--theme-text, #222); border: 1px solid var(--theme-border, #ccc);
+  border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: pre-line; max-width: 420px; width: max-content;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); pointer-events: none; }
+.status-timed:hover .status-pop { display: block; }
+.status-pop-time { font-variant-numeric: tabular-nums; font-weight: 600; margin-top: 2px; }
+.pdf-loupe.pdf-loupe-dark { background: #1e1e1e; filter: url(#pyx-pdf-dark); }
+
+/* Explorer: VS Code's outline folders, and dragging a file onto a folder */
+.ft-row .ft-icon:has(path[fill="currentColor"]) { color: var(--theme-text-muted, #8a8f98); }
+.ft-row.drop, .file-tree.drop-root { background: color-mix(in srgb, var(--theme-accent) 14%, transparent); outline: 1px dashed var(--theme-accent); outline-offset: -1px; }
+.ft-row.dragging { opacity: .5; }

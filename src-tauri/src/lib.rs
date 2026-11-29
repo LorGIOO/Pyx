@@ -124,6 +124,58 @@ async fn chktex_lint(text: String) -> Result<Vec<latex::ChkHit>, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// The clipboard's text, read by Pyx itself: the WebView's own
+/// navigator.clipboard.readText() made Edge ask «allow this site to see the
+/// clipboard?» at every right-click paste.
+#[cfg(windows)]
+fn read_clipboard_text() -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+            return Some(String::new());
+        }
+        // another program may hold it for a moment
+        let mut opened = false;
+        for _ in 0..20 {
+            if OpenClipboard(std::ptr::null_mut()) != 0 {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if !opened {
+            return None;
+        }
+        let h = GetClipboardData(CF_UNICODETEXT);
+        let mut out = None;
+        if !h.is_null() {
+            let p = GlobalLock(h) as *const u16;
+            if !p.is_null() {
+                let mut len = 0usize;
+                while *p.add(len) != 0 {
+                    len += 1;
+                }
+                out = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, len)));
+                GlobalUnlock(h);
+            }
+        }
+        CloseClipboard();
+        out
+    }
+}
+#[cfg(not(windows))]
+fn read_clipboard_text() -> Option<String> {
+    None
+}
+
+/// The clipboard's text for the editor's context menu (None: ask the WebView).
+#[tauri::command]
+async fn clipboard_read_text() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(read_clipboard_text).await.ok().flatten()
+}
+
 /// The latest release on GitHub, and the installer for this system.
 #[tauri::command]
 async fn update_check(channel: Option<String>) -> Result<update::UpdateInfo, String> {
@@ -1565,6 +1617,9 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(KernelState::default())
         .setup(|app| {
+            // Pyx's own files the same in the app folder and the user folder
+            // (config.rs: what was edited in one is not lost to an update).
+            std::thread::spawn(config::sync_all);
             // Data that earlier versions kept in the program folder moves to
             // the data folder, before anything reads it (runtime.rs).
             runtime::migrate_old_data();
@@ -1647,6 +1702,7 @@ pub fn run() {
             terminal_stop,
             take_pending_open,
             update_check,
+            clipboard_read_text,
             update_download,
             update_install,
         ])

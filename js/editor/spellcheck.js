@@ -102,19 +102,51 @@ export function setSpellLang(code) {
   return buildSpeller();
 }
 
-/* ---------------- personal dictionary ---------------- */
+/* ---------------- personal dictionary ----------------
+   The words added with «Añadir al diccionario» live in diccionario.txt, one
+   per line, in Pyx's folder next to config.json — they survive updates and a
+   new computer (copy the file), and can be edited by hand. The copy in the
+   browser storage is only the fallback while the file is read. */
+export const USER_DICT_FILE = 'diccionario.txt';
 const userWords = (() => {
   try { return new Set(JSON.parse(localStorage.getItem('pyx-userdict') || '[]')); }
   catch (_) { return new Set(); }
 })();
+let dictFileRead = false;
+async function loadUserDictFile() {
+  try {
+    const { readUserFile } = await import('../core/userfiles.js');
+    const text = await readUserFile(USER_DICT_FILE);
+    const before = userWords.size;
+    if (text != null) {
+      const fromFile = String(text).split(/\r?\n/).map((w) => w.trim()).filter((w) => w && !w.startsWith('#'));
+      // the file is the reference: what was removed there goes
+      if (dictFileRead) userWords.clear();
+      for (const w of fromFile) userWords.add(w);
+    }
+    const first = !dictFileRead;
+    dictFileRead = true;
+    // first time: words kept only in the browser go to the file
+    if (first && (text == null || userWords.size !== before || userWords.size)) saveUserWords();
+    cache.clear();
+  } catch (_) { /* outside the app: browser storage only */ }
+}
 function saveUserWords() {
   try { localStorage.setItem('pyx-userdict', JSON.stringify([...userWords])); } catch (_) {}
+  import('../core/userfiles.js').then(({ writeUserFile }) => writeUserFile(USER_DICT_FILE,
+    '# Diccionario personal de Pyx: una palabra por línea (las líneas con # se ignoran).\n'
+    + [...userWords].sort((a, b) => a.localeCompare(b)).join('\n') + '\n')).catch(() => {});
 }
 export function addToUserDict(word) {
   if (!word) return;
   userWords.add(word);
   cache.delete(word);
   saveUserWords();
+}
+if (typeof window !== 'undefined') {
+  setTimeout(() => { loadUserDictFile(); }, 1500);
+  // edited in another program: read again when Pyx comes back to the front
+  window.addEventListener('focus', () => { if (dictFileRead) loadUserDictFile(); });
 }
 
 // word -> correct? Bounded: a long editing session over a big document would

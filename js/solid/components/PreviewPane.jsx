@@ -64,6 +64,9 @@ const ic = {
   strike: `<svg ${S}><path d="M11 4.4C10.4 3.3 9.3 2.8 8 2.8c-1.8 0-3 .9-3 2.2 0 .7.3 1.2.9 1.6M5 11c.5 1.4 1.7 2.2 3.2 2.2 1.9 0 3.1-1 3.1-2.4 0-.5-.1-.9-.4-1.2M2.4 8h11.2"/></svg>`,
   ellipse: `<svg ${S}><ellipse cx="8" cy="8" rx="5.8" ry="4.4"/></svg>`,                    // codicon: circle-large
   diff: `<svg ${S}><path d="M4 2v6M1 5h6"/><path d="M9 11.5h6"/><path d="M2 13.5l12-11" opacity=".55"/></svg>`, // plus, minus
+  layoutContinuous: `<svg ${S}><rect x="4" y="1" width="8" height="6" rx="1"/><rect x="4" y="9" width="8" height="6" rx="1"/></svg>`,
+  layoutSingle: `<svg ${S}><rect x="3.5" y="1.5" width="9" height="13" rx="1"/></svg>`,
+  layoutSpread: `<svg ${S}><rect x="1" y="2.5" width="6.5" height="11" rx="1"/><rect x="8.5" y="2.5" width="6.5" height="11" rx="1"/></svg>`,
   todo: `<svg ${S}><rect x="1.5" y="2" width="9" height="12" rx="1"/><path d="M3.5 5h5M3.5 7.5h5M3.5 10h3"/><path d="M10.5 4.5h3.5v4h-3.5"/></svg>`, // a page with a note beside it
   note: `<svg ${S}><path d="M3 3h10a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H8.2L5 13.6v-2.4H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/></svg>`, // codicon: comment
   redo: `<svg ${S}><path d="M13.5 6.4h-7a3.8 3.8 0 0 0 0 7.6H10"/><path d="m10.4 3.3 3.1 3.1-3.1 3.1"/></svg>`,
@@ -459,6 +462,14 @@ export default function PreviewPane() {
         <Btn icon={ic.pan} title={tr('Mover (mano) — o pulsa la rueda del ratón', 'Pan (hand) — or press the mouse wheel')} active={tool() === 'pan'} onClick={() => setTool('pan')} />
         {/* La lupa ya no es un botón: se activa con doble clic sobre el PDF. */}
 
+        {/* Continuous → one page at a time → two pages side by side */}
+        <Btn icon={{ single: ic.layoutSingle, spread: ic.layoutSpread }[general.pdfLayout] || ic.layoutContinuous}
+          title={({
+            single: tr('Una página a la vez — pulsa para ver dos páginas', 'One page at a time — click for two pages'),
+            spread: tr('Dos páginas a la vez — pulsa para volver a continuo', 'Two pages at a time — click to go back to continuous'),
+          })[general.pdfLayout] || tr('Continuo — pulsa para ver una página a la vez', 'Continuous — click for one page at a time')}
+          disabled={!hasPdf()}
+          onClick={() => setGeneral({ pdfLayout: ({ continuous: 'single', single: 'spread', spread: 'continuous' })[general.pdfLayout || 'continuous'] || 'single' })} />
         <div class="pv-sep"></div>
         <Btn icon={ic.outline} title={tr('Marcadores: ir a una sección del PDF', 'Bookmarks: go to a section of the PDF')} active={outlineOpen()}
           disabled={!hasPdf()} onClick={() => setOutlineOpen(!outlineOpen())} />

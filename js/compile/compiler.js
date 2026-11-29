@@ -41,7 +41,7 @@ import {
   safetyPreamble, injectPreamble, findPyxLeaks, defusePyxLeaks, buildToSrcLine,
   scanVerbatimUse, stripTexComment,
 } from './latex-bridge.js';
-import { loadPdf, getPdfPath } from '../pdf/preview.js';
+import { loadPdf, getPdfPath, clearPdf } from '../pdf/preview.js';
 import { auxOpen, lastArea, annotTool } from '../solid/stores/previewStore.js';
 import { saveActiveAs, saveWithEncoding, markSavedIfUnchanged } from '../solid/stores/docStore.js';
 import { general } from '../solid/stores/settingsStore.js';
@@ -223,12 +223,17 @@ function showCompiledPdf(pdfPath, { gen, follow }) {
  * out loud is the whole fix — the viewer is not cleared, because an old PDF is
  * still useful to look at as long as you know whose it is. */
 function markPdfForeign(on) {
-  // A viewer with nothing in it already says so on its own.
-  state.pdfForeign = on && !!getPdfPath();
+  // Another document's PDF is not shown at all: the viewer is emptied and
+  // says «Compila el documento…» (it showed the last PDF with a warning, and
+  // a new file then seemed to have someone else's text).
+  if (on && getPdfPath()) clearPdf();
+  state.pdfForeign = false;
 }
 
 export async function showSavedPdf() {
   const doc = activeDoc();
+  // Every tab closed: nothing of anyone's on screen.
+  if (!doc && !state.documents.some((d) => !d.kind)) { if (getPdfPath() && !state.compiling) clearPdf(); return; }
   if (!doc || doc.kind || doc.remote) return; // a collaborator's PDF comes from the host
   // No file on disk yet: no project, so no PDF of its own can exist.
   if (!doc.path) { markPdfForeign(true); return; }
@@ -1506,7 +1511,9 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     use.floatBarrier = general.floatBarrier !== false;
     // \todo notes (todonotes): shown on a wider page, or hidden from the viewer.
     const usesTodo = [...files.values()].some((f) => /\{[^}]*\btodonotes\b/.test(f.content));
-    use.todoWide = usesTodo && general.todoNotes !== 'hidden';
+    // shown on wider pages, or kept inside the page's own margin
+    use.todoWide = usesTodo && general.todoNotes !== 'hidden' && general.todoLayout !== 'margin';
+    use.todoMargin = usesTodo && general.todoNotes !== 'hidden' && general.todoLayout === 'margin';
     // «Mis símbolos» drawn from an SVG that this project uses: defined here
     // (TikZ, svg.path), so the document needs nothing of its own.
     const svgUsed = svgSymbolsUsed([...files.values()].map((f) => f.content).join('\n'));
@@ -1576,7 +1583,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
           const res = await sheetValues(file, sheet || null, list.map(([, r]) => r.ref));
           list.forEach(([key, r], i) => {
             const v = res[i] || {};
-            sheetVals.set(key, v.ok ? { ok: true, grid: v.grid } : { ok: false, error: v.error });
+            sheetVals.set(key, v.ok ? { ok: true, grid: v.grid, formats: v.formats } : { ok: false, error: v.error });
           });
         } catch (err) {
           for (const [key] of list) sheetVals.set(key, { ok: false, error: String(err && err.message || err) });

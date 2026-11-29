@@ -15,7 +15,11 @@ import { icons } from './ribbon/icons.js';
 
 /* ---- file-type icons (VSCode-style, colored by language) ---- */
 const FI = {
-  folder: (open) => `<svg viewBox="0 0 16 16"><path d="M1.5 3h4l1.5 1.5h7.5v8.5h-13z" fill="${open ? '#dcb67a' : '#c09553'}"/></svg>`,
+  // Folders: VS Code's own outline (codicons folder / folder-opened), in the
+  // text colour — no yellow folders; the files keep their logos.
+  folder: (open) => (open
+    ? '<svg viewBox="0 0 16 16"><path d="M1.5 14h11l.48-.37 2.63-7-.48-.63H14V3.5l-.5-.5H7.71l-.86-.85L6.5 2h-5l-.5.5v11l.5.5zM2 3h4.29l.86.85.35.15H13v2H8.5l-.35.15-.86.85H3.5l-.47.34-1 3.08L2 3zm10.13 10H2.19l1.67-5H7.5l.35-.15.86-.85h5.79l-2.37 6z" fill="currentColor"/></svg>'
+    : '<svg viewBox="0 0 16 16"><path d="M14.5 3H7.71l-.85-.85L6.51 2h-5l-.5.5v11l.5.5h13l.5-.5v-10L14.5 3zm-.51 8.49V13h-12V7h4.49l.35-.15.86-.86H14v1.5l-.01 4zm0-6.49h-6.5l-.35.15-.86.86H2v-3h4.29l.85.85.36.15H14l-.01.99z" fill="currentColor"/></svg>'),
   py: `<svg viewBox="0 0 16 16"><path d="M7.9 1.5c-2 0-2.6.9-2.6 2v1.4h2.7v.6H3.6c-1.2 0-2.1.9-2.1 2.5s.9 2.5 2.1 2.5h1.2V8.9c0-1.1 1-2 2.1-2h2.7c.9 0 1.7-.8 1.7-1.7V3.5c0-1.1-.9-2-3.4-2z" fill="#3776ab"/><path d="M8.1 14.5c2 0 2.6-.9 2.6-2v-1.4H8v-.6h4.4c1.2 0 2.1-.9 2.1-2.5s-.9-2.5-2.1-2.5h-1.2v1.6c0 1.1-1 2-2.1 2H6.4c-.9 0-1.7.8-1.7 1.7v1.7c0 1.1.9 2 3.4 2z" fill="#ffd43b"/></svg>`,
   ipynb: `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#f37726" stroke-width="1.8"/><circle cx="3" cy="3.2" r="1.1" fill="#767677"/><circle cx="13" cy="12.8" r="1.1" fill="#989798"/></svg>`,
   tex: `<svg viewBox="0 0 16 16"><text x="8" y="11.6" font-size="9" font-weight="700" text-anchor="middle" fill="#3d8b3d" font-family="Georgia,serif">TeX</text></svg>`,
@@ -151,6 +155,51 @@ export default function FileTree(props) {
       else openExternal(item.path);               // its own program
     }
   };
+
+  /* ---- drag a file or folder onto a folder to move it (as in VS Code) ---- */
+  const [dragging, setDragging] = createSignal(null); // path being dragged
+  const [dropDir, setDropDir] = createSignal(null);   // folder under the pointer
+  const inside = (child, parent) => key(child) === key(parent) || key(child).startsWith(key(parent) + '/');
+  const moveInto = async (src, dir) => {
+    if (!src || !dir) return;
+    if (key(dirOf(src)) === key(dir)) return;          // already there
+    if (inside(dir, src)) {                             // a folder into itself
+      await messageDialog(tr('No se puede mover una carpeta dentro de sí misma.', 'A folder cannot be moved into itself.'), { title: tr('Mover', 'Move'), kind: 'warning' });
+      return;
+    }
+    const to = joinPath(dir, baseName(src));
+    if (findItem(to) || (entries().get(dir) || []).some((x) => x.name.toLowerCase() === baseName(src).toLowerCase())) {
+      await messageDialog(tr(`Ya hay un «${baseName(src)}» en esa carpeta.`, `There is already a “${baseName(src)}” in that folder.`), { title: tr('Mover', 'Move'), kind: 'warning' });
+      return;
+    }
+    try {
+      await renamePath(src, to);
+      pathRenamed(src, to); // open tabs follow the file
+      refresh(dirOf(src));
+      refresh(dir);
+      setExpanded((s0) => new Set(s0).add(dir));
+      setSelected(to);
+    } catch (err) { await messageDialog(String(err), { title: tr('No se pudo mover', 'Could not move'), kind: 'error' }); }
+  };
+  const dragProps = (item) => ({
+    draggable: true,
+    onDragStart: (e) => { setDragging(item.path); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', item.path); } catch (_) { /* */ } },
+    onDragEnd: () => { setDragging(null); setDropDir(null); },
+    onDragOver: (e) => {
+      if (!dragging()) return;
+      const dir = item.is_dir ? item.path : dirOf(item.path);
+      e.preventDefault(); e.stopPropagation();
+      e.dataTransfer.dropEffect = inside(dir, dragging()) || key(dirOf(dragging())) === key(dir) ? 'none' : 'move';
+      setDropDir(dir);
+    },
+    onDrop: (e) => {
+      if (!dragging()) return;
+      e.preventDefault(); e.stopPropagation();
+      const src = dragging();
+      setDragging(null); setDropDir(null);
+      moveInto(src, item.is_dir ? item.path : dirOf(item.path));
+    },
+  });
 
   const startRename = (path) => { setSelected(path); setRenaming(path); };
   const commitRename = async (item, newName) => {
@@ -307,8 +356,9 @@ export default function FileTree(props) {
     return (
       <>
         <div
-          class={`ft-row${selected() === item.path ? ' selected' : ''}${isActive() ? ' active' : ''}${isModified() ? ' modified' : ''}`}
+          class={`ft-row${selected() === item.path ? ' selected' : ''}${isActive() ? ' active' : ''}${isModified() ? ' modified' : ''}${dropDir() && key(dropDir()) === key(item.is_dir ? item.path : dirOf(item.path)) ? ' drop' : ''}${dragging() === item.path ? ' dragging' : ''}`}
           style={{ 'padding-left': 4 + p.depth * INDENT + 'px' }}
+          {...dragProps(item)}
           onClick={() => { setSelected(item.path); if (item.is_dir) toggleDir(item.path); else openFile(item); }}
           onContextMenu={(e) => { e.stopPropagation(); setSelected(item.path); nodeMenu(e, item); }}
           title={item.path}
@@ -356,7 +406,10 @@ export default function FileTree(props) {
   };
 
   return (
-    <div class="file-tree" tabindex="0" onKeyDown={onKey} onContextMenu={bgMenu} ref={rootEl}>
+    <div class="file-tree" classList={{ 'drop-root': !!dropDir() && key(dropDir()) === key(props.root) }} tabindex="0" onKeyDown={onKey} onContextMenu={bgMenu} ref={rootEl}
+      onDragOver={(e) => { if (!dragging()) return; e.preventDefault(); setDropDir(props.root); }}
+      onDragLeave={(e) => { if (e.target === rootEl) setDropDir(null); }}
+      onDrop={(e) => { if (!dragging()) return; e.preventDefault(); const src = dragging(); setDragging(null); setDropDir(null); moveInto(src, props.root); }}>
       <div class="ft-head" onClick={() => setFolded(!folded())} onContextMenu={headMenu} title={props.root}>
         <span class={`ft-arrow${folded() ? '' : ' open'}`} innerHTML={CI.chevron} />
         <span class="ft-head-name">{baseName(props.root) || props.root}</span>

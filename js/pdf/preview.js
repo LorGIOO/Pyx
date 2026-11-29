@@ -284,12 +284,16 @@ function readPadding() {
 }
 
 let usualW = 0, usualH = 0;
+let lefts = [];            // per page: left edge in the sizer (null = by width)
+/** Continuous, one page at a time, or two side by side (Configuración → Visor). */
+const pdfLayout = () => (general.pdfLayout === 'single' || general.pdfLayout === 'spread' ? general.pdfLayout : 'continuous');
 /** A page of the usual height, wider than the usual page (grown to the right). */
 function isGrown(i, w) {
   return usualW > 0 && w > usualW + 1 && Math.abs(pageHpx(i) - usualH) <= 1.5;
 }
 /** Left edge of page `i` in the sizer. */
 function pageLeft(i, w) {
+  if (lefts[i] != null) return lefts[i];
   return Math.round((innerW - (isGrown(i, w) ? usualW : w)) / 2);
 }
 
@@ -305,15 +309,19 @@ function recomputeGeometry() {
   // pages that carry one — keeps its left edge where the usual page has it
   // and grows to the right, instead of being centred on its own and
   // shifting the page sideways. Any other size (an A3 plan) is centred.
+  // The usual page: the NARROWEST page of the most common height. (Not the
+  // most common size: in a document full of notes most pages are the wide
+  // ones, and the narrow ones were then centred on them.)
   const count = new Map();
   for (let i = 0; i < n; i++) {
-    const k = Math.round(pageWpx(i)) + 'x' + Math.round(pageHpx(i));
-    count.set(k, (count.get(k) || 0) + 1);
+    const hk = Math.round(pageHpx(i));
+    count.set(hk, (count.get(hk) || 0) + 1);
   }
-  let best = '', bestN = 0;
-  for (const [k, c] of count) if (c > bestN) { best = k; bestN = c; }
-  const [bw, bh] = best.split('x').map(Number);
-  usualW = bw || 0;
+  let bh = 0, bestN = 0;
+  for (const [k, c] of count) if (c > bestN) { bh = k; bestN = c; }
+  let bw = Infinity;
+  for (let i = 0; i < n; i++) if (Math.abs(Math.round(pageHpx(i)) - bh) <= 1) bw = Math.min(bw, pageWpx(i));
+  usualW = Number.isFinite(bw) ? bw : 0;
   usualH = bh || 0;
   let reach = 0; // how far an aligned wide page goes past the usual one
   for (let i = 0; i < n; i++) {
@@ -322,6 +330,16 @@ function recomputeGeometry() {
     else if (w > maxW) maxW = w;
   }
   maxW = Math.max(maxW, usualW + 2 * reach);
+  const mode = pdfLayout();
+  // Two pages side by side: the first on the left, the next on the right,
+  // the third under the first… Each pair meets at the middle.
+  if (mode === 'spread') {
+    maxW = 0;
+    for (let i = 0; i < n; i += 2) {
+      const a = pageWpx(i), b = i + 1 < n ? pageWpx(i + 1) : 0;
+      maxW = Math.max(maxW, 2 * Math.max(a, b) + GAP);
+    }
+  }
   // The sizer is at least as wide as the viewport, so narrow pages centre and
   // wide ones stay fully scrollable to their left edge.
   const availW = Math.max(0, container.clientWidth - padX);
@@ -329,12 +347,29 @@ function recomputeGeometry() {
   innerW = Math.max(maxW, availW);
 
   tops = new Array(n + 1);
+  lefts = new Array(n);
   let y = 0;
-  for (let i = 0; i < n; i++) {
-    tops[i] = y;
-    y += pageHpx(i) + GAP;
+  if (mode === 'spread') {
+    const mid = innerW / 2;
+    for (let i = 0; i < n; i += 2) {
+      const h = Math.max(pageHpx(i), i + 1 < n ? pageHpx(i + 1) : 0);
+      tops[i] = y;
+      lefts[i] = Math.round(i + 1 < n ? mid - GAP / 2 - pageWpx(i) : mid - pageWpx(i) / 2);
+      if (i + 1 < n) { tops[i + 1] = y; lefts[i + 1] = Math.round(mid + GAP / 2); }
+      y += h + GAP;
+    }
+  } else {
+    // One page at a time: each page gets the whole height of the viewer, so
+    // the next one is never in sight (and scrolling snaps page to page).
+    const view = mode === 'single' ? Math.max(0, container.clientHeight - padY) : 0;
+    for (let i = 0; i < n; i++) {
+      tops[i] = y;
+      lefts[i] = null;
+      y += Math.max(pageHpx(i) + GAP, view + GAP);
+    }
   }
   tops[n] = Math.max(0, y - GAP); // no trailing gap
+  container.classList.toggle('pdf-single', mode === 'single');
 
   sizer.style.width = innerW + 'px';
   sizer.style.height = tops[n] + 'px';
@@ -369,7 +404,8 @@ function visibleRange() {
   const y = container.scrollTop - padTop;
   const first = indexAtY(y - view * BUFFER);
   const last = indexAtY(y + view * (1 + BUFFER));
-  return [Math.max(0, first), Math.min(n - 1, Math.max(first, last))];
+  const f = pdfLayout() === 'spread' ? first - (first % 2) : first;
+  return [Math.max(0, f), Math.min(n - 1, Math.max(first, last) + (pdfLayout() === 'spread' ? 1 : 0))];
 }
 
 /* ---------- DOM windowing ---------- */
@@ -557,6 +593,29 @@ export async function loadPdf(path) {
   }
 }
 export function getPdfPath() { return currentPath; }
+
+/** Empty the viewer: the document on screen has no PDF of its own yet (a
+ *  new file, or another project's), and showing the previous one only
+ *  confused — its text is not this document's. */
+export function clearPdf() {
+  loadSeq++;
+  renderSeq++;
+  cancelRenders();
+  cancelTextIndex();
+  if (pdfDoc) { retire(pdfDoc); stashClear(); }
+  pdfDoc = null;
+  currentPath = null;
+  loadedPath = null;
+  baseW = []; baseH = []; tops = [0]; lefts = [];
+  if (sizer) { sizer.replaceChildren(); sizer.style.height = '0px'; }
+  mounted.clear();
+  setNumPages(0);
+  setCurrentPage(1);
+  setHasPdf(false);
+  setPreviewFile('');
+  setLoadError('');
+  setPdfVersion(pdfVersion() + 1);
+}
 
 /** Lay `doc` out in the pane: the document just parsed, or — after the pane
  *  was rebuilt — the one already loaded. */
@@ -1291,6 +1350,11 @@ async function synctexJump(pageNo, xPt, yPt, word) {
       emitToWindow('main', 'synctex:open', { path: p, line, column, word, buildLine: wasBuild });
       return;
     }
+    // The viewer maximized (or zen mode): the editor comes back, to show
+    // the spot that was Ctrl+clicked.
+    const { state: appState } = await import('../core/state.js');
+    if (appState.viewerMaximized) appState.viewerMaximized = false;
+    if (appState.zenMode && !appState.previewVisible) appState.previewVisible = true;
     const cmds = await import('../editor/commands.js');
     if (wasBuild) line = cmds.buildLineToSource(p, line);
     const docStore = await import('../solid/stores/docStore.js');
@@ -1516,8 +1580,9 @@ export function goToPage(n) {
 }
 export function goFirst() { goToPage(1); }
 export function goLast() { if (pdfDoc) goToPage(pageCount()); }
-export function goPrev() { goToPage(Math.max(1, currentVisiblePage() - 1)); }
-export function goNext() { goToPage(Math.min(pageCount() || 1, currentVisiblePage() + 1)); }
+const step = () => (pdfLayout() === 'spread' ? 2 : 1);
+export function goPrev() { goToPage(Math.max(1, currentVisiblePage() - step())); }
+export function goNext() { goToPage(Math.min(pageCount() || 1, currentVisiblePage() + step())); }
 
 /** The page occupying the middle of the viewport. Bisect, not a scan. */
 /* ---------- shared sessions: where a mouse is on the PDF ----------
@@ -1558,7 +1623,9 @@ export function pdfContainer() { return container; }
 function currentVisiblePage() {
   if (!container || !pageCount()) return 1;
   const mid = container.scrollTop + container.clientHeight / 2 - padTop;
-  return indexAtY(mid) + 1;
+  const i = indexAtY(mid);
+  // two side by side: the left page of the pair is «the» page
+  return (pdfLayout() === 'spread' ? i - (i % 2) : i) + 1;
 }
 
 function scheduleVisible() {
@@ -1953,7 +2020,9 @@ function openLoupe() {
   loupe.height = Math.round(LSIZE * dpr());
   loupe.style.width = LSIZE + 'px';
   loupe.style.height = LSIZE + 'px';
-  loupe.className = 'pdf-loupe';
+  // Night mode: the loupe darkens the paper like the pages (it was white).
+  loupe.className = invert() ? 'pdf-loupe pdf-loupe-dark' : 'pdf-loupe';
+  if (invert()) ensureDarkFilter();
   document.body.appendChild(loupe);
   loupeCtx = loupe.getContext('2d', { alpha: false });
 
@@ -2068,6 +2137,16 @@ function drawLoupe(e) {
   }
   paintLoupe();
 }
+
+// Continuous, one page or two pages: laid out again where the reader is.
+createRoot(() => createEffect(on(() => general.pdfLayout, () => {
+  if (!container || !pageCount()) return;
+  const pg = currentVisiblePage();
+  if (getFitMode() !== 'none') applyFit();
+  recomputeGeometry();
+  goToPage(pg);
+  renderVisible();
+}, { defer: true })));
 
 // Night mode on or off: the PDF is loaded again (see disableFontFace above).
 createRoot(() => createEffect(on(invert, () => {

@@ -460,6 +460,16 @@ const FIELDS = () => [
     ],
   },
   {
+    cat: 'pdf', sec: ['Vista', 'View'], key: 'pdfLayout', type: 'select',
+    label: 'Cómo se ven las páginas', en: 'How pages are shown',
+    opts: () => [
+      ['continuous', tr('Continuo: una debajo de otra', 'Continuous: one below the other')],
+      ['single', tr('Una página a la vez (la rueda pasa de página)', 'One page at a time (the wheel turns the page)')],
+      ['spread', tr('Dos páginas: la primera a la izquierda, la siguiente a la derecha', 'Two pages: the first on the left, the next on the right')],
+    ],
+    hint: ['También desde el botón de páginas de la barra del visor.', 'Also from the pages button of the viewer\'s toolbar.'],
+  },
+  {
     cat: 'pdf', sec: ['Vista', 'View'], key: 'pdfFollowCursor', type: 'check',
     label: 'El PDF sigue lo que escribes', en: 'The PDF follows what you write',
     hint: ['Tras cada compilación en vivo, si el punto que estás editando no está a la vista, el visor se desplaza hasta él (sin destellos). No lo hace si lo último que tocaste fue el propio PDF.',
@@ -469,6 +479,17 @@ const FIELDS = () => [
     cat: 'pdf', sec: ['Vista', 'View'], key: 'pdfInvert', type: 'check',
     label: 'Invertir los colores (modo noche)', en: 'Invert colors (night mode)',
     after: (v) => setInvert(v),
+  },
+  {
+    cat: 'pdf', sec: ['Notas \\todo', '\\todo notes'], key: 'todoLayout', type: 'select',
+    label: 'Dónde van las notas al margen (todonotes)', en: 'Where margin notes go (todonotes)',
+    opts: () => [
+      ['wide', tr('Página más ancha: solo las páginas con notas crecen a la derecha', 'Wider page: only the pages with notes grow to the right')],
+      ['margin', tr('En el margen: la página no cambia y las notas se estrechan para caber', 'In the margin: the page does not change and the notes narrow to fit')],
+    ],
+    after: () => import('../../compile/compiler.js').then((m) => m.compileActive(true)).catch(() => {}),
+    hint: ['Como unos apuntes al lado del papel, o dentro de los límites de la página. El botón de notas del visor las muestra u oculta. También se puede fijar en el documento: \\usepackage[disable]{todonotes} las oculta siempre.',
+      'Like notes beside the paper, or within the page\'s limits. The viewer\'s notes button shows or hides them. It can also be set in the document: \\usepackage[disable]{todonotes} always hides them.'],
   },
   {
     cat: 'pdf', sec: ['Ratón', 'Mouse'], key: 'pdfPanButton', type: 'select',

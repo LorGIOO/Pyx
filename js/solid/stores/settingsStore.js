@@ -144,7 +144,7 @@ export const GENERAL_SECTIONS = {
   general: {
     // Width of a document tab while they all fit (styles/tabs.css).
     tabWidth: 132,
-    restoreSession: false,   // reopen last session's files on launch
+    restoreSession: true,    // reopen last session's files on launch
     autosave: false,         // periodic save of the active document
     autosaveMin: 5,          // minutes between autosaves
     autoUpdate: true,        // download updates in the background, install on close
@@ -238,12 +238,14 @@ export const GENERAL_SECTIONS = {
   },
   pdf: {
     pdfFit: 'width',
+    pdfLayout: 'continuous', // 'continuous' | 'single' | 'spread' (two pages)
     pdfInvert: false,
     // After a background compile, scroll the PDF to what is being edited
     // when it is out of view (commands.js followCursorInPdf).
     pdfFollowCursor: true,
     // todonotes' \\todo{…}: 'wide' = a wider page that fits them, 'hidden' = off.
     todoNotes: 'wide',
+    todoLayout: 'wide', // 'wide': pages with notes grow · 'margin': notes fit the margin
     diffMarks: 'shown',
     loupeZoom: 3,
     selSyncPdfToCode: false,
@@ -359,6 +361,13 @@ const SESSION_KEY = 'pyx-session';
 export function setSession(paths) {
   try { localStorage.setItem(SESSION_KEY, JSON.stringify(paths || [])); } catch (_) {}
 }
+/** The tab that was in front when Pyx closed. */
+export function setSessionActive(path) {
+  try { localStorage.setItem(SESSION_KEY + '-active', path || ''); } catch (_) {}
+}
+export function getSessionActive() {
+  try { return localStorage.getItem(SESSION_KEY + '-active') || ''; } catch (_) { return ''; }
+}
 export function getSession() {
   try {
     const a = JSON.parse(localStorage.getItem(SESSION_KEY) || '[]');
@@ -370,4 +379,7 @@ export function getSession() {
 export function initSettings() {
   applySettings();
   applyGeneral();
+  // 2.3.2: reopening the last session's tabs is now the default — also for
+  // those whose saved settings still carry the old «off» they never chose.
+  if (general.sessionDefault !== 2) setGeneral({ restoreSession: true, sessionDefault: 2 });
 }

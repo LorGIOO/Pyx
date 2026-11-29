@@ -1,4 +1,4 @@
-import { Show } from 'solid-js';
+import { Show, createSignal, createEffect, onCleanup } from 'solid-js';
 import { state, activeDoc } from '../../core/state.js';
 import { t } from '../../core/i18n.js';
 import { general } from '../stores/settingsStore.js';
@@ -32,6 +32,21 @@ function shortExe(path) {
   return dir && !/^[a-z]:$/i.test(dir) ? `${dir} › ${file}` : file;
 }
 
+/** 59 s → «59 s»; 61 s → «1 min 1 s»; 3 723 s → «1 h 2 min 3 s». */
+export function formatElapsed(sec) {
+  const n = Math.max(0, Math.floor(sec));
+  const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
+  if (h) return `${h} h ${m} min ${s} s`;
+  if (m) return `${m} min ${s} s`;
+  return `${s} s`;
+}
+
+// How long the compile in flight has taken, ticking every second, and how
+// long the last one took. Shown when the mouse is over the compile item.
+const [compileStart, setCompileStart] = createSignal(0);
+const [now, setNow] = createSignal(Date.now());
+const [lastTook, setLastTook] = createSignal(0);
+
 const kernelLabel = () => ({
   idle: t('Kernel inactivo', 'Kernel idle'),
   starting: t('Iniciando kernel…', 'Starting kernel…'),
@@ -41,6 +56,21 @@ const kernelLabel = () => ({
 });
 
 export default function StatusBar() {
+  // the clock of the compile in flight
+  let tick = null;
+  createEffect(() => {
+    if (state.compiling) {
+      if (!compileStart()) setCompileStart(Date.now());
+      setNow(Date.now());
+      if (!tick) tick = setInterval(() => setNow(Date.now()), 1000);
+    } else {
+      if (compileStart()) setLastTook((Date.now() - compileStart()) / 1000);
+      setCompileStart(0);
+      clearInterval(tick); tick = null;
+    }
+  });
+  onCleanup(() => clearInterval(tick));
+
   // Word count, TeXstudio-style (prose only). Computed off the typing path (see
   // scheduleDerived) so a thousand-page project never stalls a keystroke.
   const words = wordCount;
@@ -103,7 +133,14 @@ export default function StatusBar() {
         </div>
       </Show>
       <Show when={compileStatus().kind !== 'idle'}>
-        <div class="status-item status-keep" title={compileStatus().detail}>
+        <div class="status-item status-keep status-timed">
+          <div class="status-pop" role="tooltip">
+            <Show when={compileStatus().detail}><div>{compileStatus().detail}</div></Show>
+            <Show when={state.compiling && compileStart()} fallback={
+              <Show when={lastTook()}><div class="status-pop-time">{t('Última compilación: ', 'Last compile: ')}{formatElapsed(lastTook())}</div></Show>}>
+              <div class="status-pop-time">{t('Tiempo: ', 'Time: ')}{formatElapsed((now() - compileStart()) / 1000)}</div>
+            </Show>
+          </div>
           <span class="value" style={{ color: VERDICT[compileStatus().kind]?.color }}>
             <Show when={VERDICT[compileStatus().kind]}>
               <span class="pyx-ico status-ico" innerHTML={VERDICT[compileStatus().kind].icon}></span>

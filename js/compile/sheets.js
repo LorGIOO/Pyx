@@ -27,6 +27,7 @@
 //
 // Every compile reads the file again if it changed: edit in Excel, save, and
 // compile.
+import { excelFormat } from './excel-format.js';
 import { protectedRanges, inTexComment } from './latex-bridge.js';
 import { t } from '../core/i18n.js';
 
@@ -165,9 +166,28 @@ export function formatNumber(v, spec = '', { comma = false } = {}) {
   return out;
 }
 
+/** A number of the workbook with the format Excel shows it with. */
+export class XlNum {
+  constructor(n, code) { this.n = n; this.code = code; }
+}
+
 /** One value with the options of its \celda applied. */
 export function formatCell(v, o) {
   let tex;
+  // No format of its own: the number as Excel shows it (9:59, 1,500, 25 %).
+  if (v instanceof XlNum) {
+    if (!o.spec && !o.template && !o.abs) {
+      const shown = excelFormat(v.n, v.code, { comma: !!o.comma });
+      if (shown != null) {
+        tex = shown;
+        if (o.math) tex = `\\ensuremath{${tex}}`;
+        for (const c of [...o.cmds].reverse()) tex = `${c}{${tex}}`;
+        if (o.color) tex = `\\textcolor{${o.color}}{${tex}}`;
+        return tex;
+      }
+    }
+    v = v.n;
+  }
   let num = typeof v === 'number' && Number.isFinite(v) ? v : null;
   if (num !== null && o.abs) num = Math.abs(num);
   // Python-style template: {} / {:spec} is the value, the rest LaTeX as written.
@@ -186,6 +206,11 @@ const ESC = { '&': '\\&', '%': '\\%', $: '\\$', '#': '\\#', _: '\\_', '{': '\\{'
 /** One cell's value as LaTeX: numbers as Excel saved them (no float noise),
  *  text escaped — a sheet holds plain text, not LaTeX. */
 export function cellTeX(v, o = {}) {
+  if (v instanceof XlNum) {
+    const shown = excelFormat(v.n, v.code, { comma: !!o.comma });
+    if (shown != null) return shown;
+    v = v.n;
+  }
   if (v == null) return '';
   if (typeof v === 'boolean') return v ? 'VERDADERO' : 'FALSO';
   if (typeof v === 'number') {
@@ -248,7 +273,11 @@ export function resolveSheets(text, inherited, valueOf) {
       const v = valueOf(r);
       if (o.errors.length) problems.push({ at: out.length, message: `\\celda[${c.opt}]{${r.ref}}: ${t('opción desconocida', 'unknown option')} ${o.errors.map((e) => `«${e}»`).join(', ')}` });
       if (v && v.ok) {
-        const grid = v.grid || [[v.tex]];
+        // each number with the format Excel shows it with, where it has one
+        const grid = (v.grid || [[v.tex]]).map((row, i) => row.map((x, j) => {
+          const code = v.formats && v.formats[i] && v.formats[i][j];
+          return code && typeof x === 'number' ? new XlNum(x, code) : x;
+        }));
         const many = grid.length > 1 || (grid[0] && grid[0].length > 1);
         const w = many ? wrapperAround(out, text.slice(c.end)) : null;
         if (w) {

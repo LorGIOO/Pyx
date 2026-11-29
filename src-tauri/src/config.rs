@@ -89,24 +89,84 @@ fn places() -> Vec<PathBuf> {
     v
 }
 
-/// A file's text; None when there is none. The app folder first; a file only
-/// the user folder still has (after an update) is copied back.
+/// A file's text; None when there is none. The NEWEST copy wins, and the
+/// other place is brought up to date with it: a file edited by hand (or from
+/// Pyx's own editor, which writes only the file it opened) in the app folder
+/// used to be overwritten at the next update by the older copy kept in the
+/// user folder.
 pub fn read_file(name: &str) -> Option<String> {
     let rel = safe(name).ok()?;
     let all = places();
-    for (i, dir) in all.iter().enumerate() {
-        if let Ok(t) = std::fs::read_to_string(dir.join(&rel)) {
-            if i > 0 {
-                let dst = all[0].join(&rel);
-                if let Some(parent) = dst.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                let _ = crate::write_atomic(&dst, t.as_bytes());
+    let newest = all
+        .iter()
+        .filter_map(|d| {
+            let p = d.join(&rel);
+            let m = std::fs::metadata(&p).ok()?.modified().ok()?;
+            Some((m, p))
+        })
+        .max_by_key(|(m, _)| *m)?;
+    let text = std::fs::read_to_string(&newest.1).ok()?;
+    for dir in &all {
+        let dst = dir.join(&rel);
+        if dst != newest.1 && std::fs::read_to_string(&dst).ok().as_deref() != Some(text.as_str()) {
+            if let Some(parent) = dst.parent() {
+                let _ = std::fs::create_dir_all(parent);
             }
-            return Some(t);
+            let _ = crate::write_atomic(&dst, text.as_bytes());
         }
     }
-    None
+    Some(text)
+}
+
+/// Every file of the folder, in both places, made the same: the newest copy
+/// of each goes to the other place. Run at start-up and right before an
+/// update is installed, so whatever was edited in the app's folder is safe in
+/// the user folder when the installer replaces the app's.
+pub fn sync_all() {
+    let all = places();
+    if all.len() < 2 {
+        return;
+    }
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else if let Ok(r) = p.strip_prefix(base) {
+                if !r.to_string_lossy().contains(".tmp") {
+                    out.push(r.to_path_buf());
+                }
+            }
+        }
+    }
+    let mut rels = Vec::new();
+    for d in &all {
+        walk(d, d, &mut rels);
+    }
+    rels.sort();
+    rels.dedup();
+    for rel in rels {
+        let copies: Vec<(std::time::SystemTime, PathBuf)> = all
+            .iter()
+            .filter_map(|d| {
+                let p = d.join(&rel);
+                Some((std::fs::metadata(&p).ok()?.modified().ok()?, p))
+            })
+            .collect();
+        let Some((_, src)) = copies.iter().max_by_key(|(m, _)| *m).cloned() else { continue };
+        let Ok(bytes) = std::fs::read(&src) else { continue };
+        for d in &all {
+            let dst = d.join(&rel);
+            if dst == src || std::fs::read(&dst).ok().as_deref() == Some(bytes.as_slice()) {
+                continue;
+            }
+            if let Some(parent) = dst.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = crate::write_atomic(&dst, &bytes);
+        }
+    }
 }
 
 /// Write a file in every place (atomically: a crash never leaves half a file).

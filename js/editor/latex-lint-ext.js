@@ -111,5 +111,10 @@ export function latexLint(docId) {
     const d = appState.documents.find((x) => x.id === docId);
     const [chk, lt] = await Promise.all([chktexDiagnostics(view), languageToolDiagnostics(view)]);
     return own.concat(compileDiagnostics(view, d && d.path), chk, lt);
-  }, { delay: 500 });
+  }, {
+    delay: 500,
+    // Selecting a word with the mouse is not asking for its explanation: the
+    // box only shows on hover with nothing selected (it covered the text).
+    tooltipFilter: (ds, state) => (state.selection.ranges.some((r) => !r.empty) ? [] : ds),
+  });
 }

@@ -10,7 +10,7 @@
 
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { StateEffect } from '@codemirror/state';
-import { findSheetCommands, parseCellOptions, gridTeX } from '../compile/sheets.js';
+import { findSheetCommands, parseCellOptions, gridTeX, XlNum } from '../compile/sheets.js';
 import { isTauri, sheetValues } from '../core/platform.js';
 import { joinPath, dirOf } from '../core/paths.js';
 import { state as appState } from '../core/state.js';
@@ -81,7 +81,12 @@ function decos(view) {
     if (!v.ok) { b.push(Decoration.widget({ widget: new Ghost(v.error, true), side: 1 }).range(c.end)); continue; }
     const o = parseCellOptions(c.opt);
     const empty = v.grid.every((row) => row.every((x) => x == null || x === ''));
-    let txt = empty ? '' : plain(gridTeX(v.grid, o.transpose, o));
+    // as Excel shows each number (its cell format), like the PDF
+    const shown = v.grid.map((row, i) => row.map((x, j) => {
+      const code = v.formats && v.formats[i] && v.formats[i][j];
+      return code && typeof x === 'number' ? new XlNum(x, code) : x;
+    }));
+    let txt = empty ? '' : plain(gridTeX(shown, o.transpose, o));
     if (empty) { b.push(Decoration.widget({ widget: new Ghost(t('celda vacía', 'empty cell'), true), side: 1 }).range(c.end)); continue; }
     if (txt.length > 40) txt = txt.slice(0, 38) + '…';
     b.push(Decoration.widget({ widget: new Ghost(txt, false), side: 1 }).range(c.end));

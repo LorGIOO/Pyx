@@ -26,7 +26,7 @@ import { lastArea, setPdfSearchOpen, setAuxOpen } from './solid/stores/previewSt
 import { ensureKernel, restartKernel } from './editor/cell-runner.js';
 import { startLinkWatch } from './editor/link-watch.js';
 import {
-  initSettings, general, gv, setGeneral, setSession, getSession,
+  initSettings, general, gv, setGeneral, setSession, getSession, setSessionActive, getSessionActive,
 } from './solid/stores/settingsStore.js';
 import {
   registerKeyHandlers, comboFromEvent, comboOf, findAction, runAction,
@@ -253,6 +253,8 @@ if (viewerBoot) {
   setInterval(() => {
     try {
       setSession(state.documents.filter((d) => !d.kind && d.path).map((d) => d.path));
+      const act = state.documents[state.activeIndex];
+      if (act && !act.kind && act.path) setSessionActive(act.path);
     } catch (_) { /* storage full / unavailable */ }
     if (gv('autosave') !== true) { lastAutosave = Date.now(); return; }
     const every = Math.max(1, Math.min(60, Math.round(+gv('autosaveMin') || 5))) * 60_000;
@@ -271,6 +273,10 @@ if (viewerBoot) {
       if (!(await pathExists(p))) continue;
       try { await openPath(p); } catch (_) { /* unreadable — skip it */ }
     }
+    // …and the tab that was in front comes back to the front.
+    const act = getSessionActive();
+    const i = act ? state.documents.findIndex((d) => d.path === act) : -1;
+    if (i >= 0) { const { switchTo } = await import('./solid/stores/docStore.js'); switchTo(i); }
   }
 
   // Settings mirrored to config.json; restored from it when the WebView's

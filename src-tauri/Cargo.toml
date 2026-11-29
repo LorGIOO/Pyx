@@ -39,6 +39,11 @@ sha2 = "0.10"
 # Excel workbooks for \hoja / \celda (sheets.rs); already in the tree through Tauri.
 quick-xml = "0.39"
 
+# Windows: the clipboard read by Pyx itself (lib.rs, clipboard_read_text), so
+# a right-click «Pegar» does not make the WebView ask for permission.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory"] }
+
 [profile.release]
 panic = "abort"
 codegen-units = 1

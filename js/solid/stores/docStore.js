@@ -691,6 +691,8 @@ export async function closeDocument(index) {
   // Results can hold megabytes of figures; a closed document keeps none.
   clearDoc(doc.id);
   syncActiveIndex();
+  // The viewer follows: another document's PDF, or nothing once all are closed.
+  import('../../compile/compiler.js').then((m) => m.showSavedPdf()).catch(() => {});
 }
 
 export function closeActive() {

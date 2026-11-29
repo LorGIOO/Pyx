@@ -329,3 +329,7 @@
 [data-theme="dark"] .editor-host .cm-cell-ghost { color: #6fcf97; }
 .editor-host .cm-cell-ghost-bad { color: #c27c0e; opacity: .9; font-style: italic; pointer-events: auto; cursor: help; }
 [data-theme="dark"] .editor-host .cm-cell-ghost-bad { color: #e0a84a; }
+
+/* Explanations of spelling/grammar/LaTeX problems: compact, never covering the page */
+.cm-tooltip.cm-tooltip-lint { max-width: min(420px, 60vw); max-height: 160px; overflow: auto; font-size: 12px; line-height: 1.35; }
+.cm-tooltip-lint .cm-diagnostic { padding: 3px 8px; }

@@ -1107,8 +1107,34 @@ def _build_pyx_module():
         rel = "xref/" + str(name) + ".png"
         if fig is None and not plt.get_fignums() and _LAST_SHOWN[0] is not None:
             fig = _LAST_SHOWN[0]   # plt.show() already showed and closed it
-        (fig or plt.gcf()).savefig(
-            os.path.join(figs_dir, str(name) + ".png"), dpi=dpi, bbox_inches="tight")
+        # Rendered in memory and written only if it CHANGED, in one atomic
+        # rename: the image never exists half-written (the PDF, the explorer
+        # and an open image tab saw it vanish while a cell re-ran), and an
+        # unchanged figure keeps its date — nothing to recompile for it.
+        import io as _io
+        buf = _io.BytesIO()
+        (fig or plt.gcf()).savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
+        data = buf.getvalue()
+        target = os.path.join(figs_dir, str(name) + ".png")
+        try:
+            with open(target, "rb") as fh:
+                if fh.read() == data:
+                    return rel
+        except OSError:
+            pass
+        tmp = target + ".pyx-tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        try:
+            os.replace(tmp, target)
+        except OSError:
+            # held open by another program (Windows): write in place instead
+            with open(target, "wb") as fh:
+                fh.write(data)
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
         return rel
 
     def figtex(name, caption=None, label=None, width=0.8, fig=None, dpi=150,

@@ -361,11 +361,13 @@ function recomputeGeometry() {
   } else {
     // One page at a time: each page gets the whole height of the viewer, so
     // the next one is never in sight (and scrolling snaps page to page).
-    const view = mode === 'single' ? Math.max(0, container.clientHeight - padY) : 0;
+    // one page at a time: a whole viewer of empty space after each page,
+    // so however far out the zoom goes the next one is never in sight
+    const view = mode === 'single' ? container.clientHeight : 0;
     for (let i = 0; i < n; i++) {
       tops[i] = y;
       lefts[i] = null;
-      y += Math.max(pageHpx(i) + GAP, view + GAP);
+      y += mode === 'single' ? Math.max(pageHpx(i), view) + view : pageHpx(i) + GAP;
     }
   }
   tops[n] = Math.max(0, y - GAP); // no trailing gap
@@ -959,8 +961,12 @@ function pageContent(doc, page, vp, canvas, n) {
     try { await alive(doc, buildTextLayer(page, vp, content)); } catch (_) {}
     try { await alive(doc, buildLinkLayer(page, vp, content)); } catch (_) {}
     // Each page's OWN size: a landscape page in a portrait report has its
-    // marks where they were drawn, not stretched to page 1's shape.
-    try { buildAnnotLayer(n, content, baseW[n - 1], baseH[n - 1]); } catch (_) {}
+    // marks where they were drawn, not stretched to page 1's shape. The
+    // marks went in with the raster (renderPage): here they only go back on
+    // top of the text layer, so drawing keeps working.
+    const ann = content.querySelectorAll(':scope > .pdf-annotlayer');
+    if (ann.length) content.append(...ann);
+    else { try { buildAnnotLayer(n, content, baseW[n - 1], baseH[n - 1]); } catch (_) {} }
   };
   return content;
 }
@@ -1043,6 +1049,7 @@ async function prefetch() {
           if (wrap.dataset.rscale !== key) {
             const old = wrap.firstChild;
             wrap.replaceChildren(content);
+            try { buildAnnotLayer(i + 1, content, baseW[i], baseH[i]); } catch (_) {}
             freeRaster(old);
             wrap.dataset.rscale = key;
             scheduleLayers();
@@ -1124,6 +1131,9 @@ async function renderPage(doc, n, wrap, s, seq) {
   // gets to it.
   const old = wrap.firstChild;
   wrap.replaceChildren(content);
+  // The annotations with the new raster at once: while zooming (or drawing)
+  // they never blink out waiting for the text layer.
+  try { buildAnnotLayer(n, content, baseW[n - 1], baseH[n - 1]); } catch (_) {}
   freeRaster(old);
   wrap.dataset.rscale = String(s);
   if (onFirstPaint) onFirstPaint();
@@ -1575,9 +1585,19 @@ function zoomAtPoint(factor, clientX, clientY) {
   settleTimer = setTimeout(() => renderVisible(), 70);
 }
 
-export function goToPage(n) {
+export function goToPage(n, fromBelow = false) {
   const i = Math.max(0, Math.min(pageCount() - 1, n - 1));
   if (!container || i < 0) return;
+  if (pdfLayout() === 'single') {
+    // the page alone in the viewer: centred when it fits, else its top (or
+    // its bottom, coming back from the next page)
+    const h = pageHpx(i), view = container.clientHeight;
+    const top = padTop + tops[i];
+    container.scrollTop = Math.max(0, h <= view ? top - (view - h) / 2 : fromBelow ? top + h - view + 8 : top - 8);
+    setCurrentPage(i + 1);
+    scheduleVisible();
+    return;
+  }
   container.scrollTop = Math.max(0, padTop + tops[i] - 8);
   setCurrentPage(i + 1);
   scheduleVisible();
@@ -1643,6 +1663,7 @@ function scheduleVisible() {
 }
 
 /* ---------- events ---------- */
+let lastFlip = 0; // one page at a time: when the wheel last turned the page
 function attachEvents(el) {
   if (!el || el.__pyxEvents) return; // per-element guard (panes remount)
   el.__pyxEvents = true;
@@ -1688,6 +1709,24 @@ function attachEvents(el) {
       // moment the button went down, so the first move after zooming in
       // jumped back to it — at the new size, pages earlier in the document.
       if (panning) { sx = e.clientX; sy = e.clientY; sl = el.scrollLeft; st = el.scrollTop; }
+      return;
+    }
+    // One page at a time: the wheel turns the page — or, on a page taller
+    // than the viewer (zoomed in), goes down it first and turns at its end.
+    if (pdfLayout() === 'single' && pageCount() && !e.shiftKey) {
+      e.preventDefault();
+      const i = currentVisiblePage() - 1;
+      const top = padTop + tops[i], bottom = top + pageHpx(i);
+      const view = el.clientHeight;
+      const step = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * view : e.deltaY;
+      const now = performance.now();
+      if (e.deltaY > 0) {
+        if (el.scrollTop + view < bottom - 2) el.scrollTop = Math.min(el.scrollTop + step, bottom - view + 8);
+        else if (now - lastFlip > 260 && i + 1 < pageCount()) { lastFlip = now; goToPage(i + 2); }
+      } else if (e.deltaY < 0) {
+        if (el.scrollTop > top - 8 + 2 && pageHpx(i) > view) el.scrollTop = Math.max(el.scrollTop + step, top - 8);
+        else if (now - lastFlip > 260 && i > 0) { lastFlip = now; goToPage(i, true); }
+      }
     }
   }, { passive: false });
   el.addEventListener('contextmenu', (e) => e.preventDefault());

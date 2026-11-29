@@ -2,6 +2,63 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.4.0] — 2026-11-29
+
+### Añadido
+
+- **Reglas sobre el PDF** (barra de anotación): regla recta, escuadra con
+  transportador y transportador circular, como los de Xournal++, a escala real
+  del papel en mm, cm, pulgadas, puntos o píxeles, con el ángulo en grados,
+  radianes o gon. Se mueven arrastrándolas y giran con su asa o con la rueda
+  (Mayús 15°, Alt 0,1°; imán a 15°). Con el lápiz, el rotulador, la línea o la
+  flecha, un trazo que empieza junto a un borde lo sigue: rectas con cualquier
+  inclinación y arcos en el transportador.
+- **Visor: una página a la vez o dos páginas** (la primera a la izquierda, la
+  siguiente a la derecha), además del continuo.
+- **Notas \todo «en el margen»**: opción para que las notas se estrechen y
+  quepan en la página sin ensancharla (Configuración → Visor PDF).
+- **\celda con el formato de Excel**: sin formato propio, cada número sale como
+  lo muestra la celda (horas, decimales, porcentajes, fechas, miles, monedas y
+  texto del formato).
+- **Vista previa rápida** (Configuración → Compilación): en la compilación en
+  vivo, imágenes y PDF incluidos como recuadros, como «Fast [draft]» de Overleaf.
+- **Tiempo de compilación en vivo** al pasar el ratón por el estado de la barra
+  (1 min 1 s…), y el de la última al terminar.
+- **Explorador estilo VS Code**: carpetas en línea fina y arrastrar archivos o
+  carpetas a otra carpeta para moverlos.
+- **Diccionario personal en `diccionario.txt`**, en la carpeta de configuración.
+- **Las pestañas vuelven al reabrir Pyx** (restaurar la sesión, ahora por
+  defecto), con la que estaba delante.
+- **Skill para asistentes de IA** en la web, con todo lo necesario para trabajar
+  con Pyx.
+- **Manual**: capítulo «Referencia completa» con todos los ajustes, atajos y
+  botones, y secciones nuevas (reglas, modos de página, panel «Por hacer»,
+  símbolos, explorador).
+
+### Cambiado
+
+- **XeLaTeX escribe el PDF una sola vez**: todas las pasadas sin PDF y
+  `xdvipdfmx` al final. Cuando hace falta otra pasada, ya no se genera un PDF
+  que se tira (en un informe de 14 páginas con 12 figuras, el motor pasa de
+  1,27 s a 0,91 s); «Tiempos de Pyx» muestra el tiempo del PDF aparte.
+
+### Corregido
+
+- **Notas \todo**: la portada (u otra página con el mismo número impreso) ya no
+  se ensancha, y en el visor las páginas con notas se alinean con las demás
+  también en documentos con muchas notas.
+- Ctrl+clic en el PDF con el visor ampliado vuelve a mostrar el editor en ese
+  punto.
+- Un documento nuevo, o sin PDF propio, ya no muestra el último PDF de otro
+  documento; tampoco al cerrar todas las pestañas.
+- Pegar con el botón derecho ya no hace que Edge pida permiso (Windows).
+- La lupa en modo noche ya no tiene el fondo blanco.
+- El globo de ortografía o gramática ya no aparece al seleccionar una palabra y
+  es más pequeño.
+- La configuración, las plantillas, el tema y los símbolos editados a mano no
+  se pierden al actualizar: se sincronizan por fecha entre la carpeta de la
+  instalación y la del usuario, al arrancar y antes de instalar.
+
 ## [2.3.1] — 2026-11-25
 
 ### Añadido

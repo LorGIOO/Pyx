@@ -2,6 +2,49 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.4.1] — 2026-11-29
+
+### Añadido
+
+- **`\celda` de otro libro u hoja, celda a celda**: `\celda[hoja=Datos]{E4}`,
+  `\celda[libro=otro.xlsx]{B2}` o simplemente `\celda[sedimentos]{E4}`.
+- **Alias en inglés**: `\sheet`, `\cell` y `\cellif` hacen lo mismo que
+  `\hoja`, `\celda` y `\celdaif`.
+- **`\celdaif{celda}{prueba}{sí}{no}`**: texto según el valor de una celda
+  (`>0.35`, `<>0`, `="muy bien"`, `vacía`…).
+- **Fórmulas de Excel sin valor guardado**: Pyx las calcula (SI anidados con
+  texto, fórmulas arrastradas, SUMAR.SI, CONTAR.SI, PROMEDIO, REDONDEAR,
+  BUSCAR por INDICE/COINCIDIR y muchas más).
+- **Cierre automático siempre**: `(`, `[`, `{`, `\[`, `\(`; con texto
+  seleccionado, un paréntesis o `$` lo envuelven, y al escribir un comando
+  (`\textbf{`) el texto vuelve dentro al cerrar la llave `}`.
+- **Una página a la vez de verdad**: la rueda y AvPág/RePág, flechas, Inicio y
+  Fin pasan de página.
+- **Actualizaciones de la misma versión**: una 2.4.1 publicada de nuevo con
+  arreglos se ofrece como actualización («corregida»).
+
+### Cambiado
+
+- `\celda` escribe el número tal cual por defecto, sin alterar sus decimales
+  según el formato de la celda; `\celda[excel]` lo muestra como Excel.
+- `\py` y `\celda` siguen la tipografía de donde estén: matemática dentro de
+  `$…$`, de texto fuera.
+- Análisis más rápido con documentos enormes: miles de `\py` o de `\celda`
+  en líneas largas o tablas largas, de segundos a milisegundos.
+
+### Corregido
+
+- Errores de Excel (`#¡REF!`, `#¡VALOR!`, `#N/A`…) se ven en el PDF y en el
+  aviso, sin detener la compilación ni el índice.
+- La fila de una tabla siguiente a otra con `\celda` de texto ya no desaparece
+  (el texto va entre llaves para siunitx).
+- Sin subrayado azul sobre `\celda`.
+- Los botones de tabla funcionan en cualquier entorno con columnas (tablas
+  propias, `tabularx`, `longtable`, columnas `P{…}`…).
+- Las anotaciones no desaparecen al hacer zoom mientras se dibuja.
+- La imagen generada por Python ya no desaparece durante la compilación.
+- `\cell` de otros paquetes se respeta cuando no hay libro definido.
+
 ## [2.4.0] — 2026-11-29
 
 ### Añadido

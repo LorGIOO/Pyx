@@ -23,6 +23,7 @@ import {
   noteWidth, noteHeight, tboxHeight, NOTE_FONT, onNoteIcon,
 } from './annot-geom.js';
 import { t } from '../core/i18n.js';
+import { rulerSnapStart, rulerSnap } from './rulers.jsx';
 
 export { mergeLineRects, smoothPath, hitTest, bbox } from './annot-geom.js';
 
@@ -548,11 +549,15 @@ export function buildAnnotLayer(n, content, w, h) {
   inks.set(n, ink);
   redraw(n, svg);
 
+  // A stroke that starts next to an edge of a ruler follows it (rulers.jsx).
+  let edge = null;
   const toPt = (e) => {
     const r = svg.getBoundingClientRect();
+    let cx = e.clientX, cy = e.clientY;
+    if (edge) [cx, cy] = rulerSnap(edge, cx, cy);
     return [
-      Math.max(0, Math.min(W, ((e.clientX - r.left) / r.width) * W)),
-      Math.max(0, Math.min(H, ((e.clientY - r.top) / r.height) * H)),
+      Math.max(0, Math.min(W, ((cx - r.left) / r.width) * W)),
+      Math.max(0, Math.min(H, ((cy - r.top) / r.height) * H)),
     ];
   };
   const scaleNow = () => pxPerPt(svg, W);
@@ -586,6 +591,7 @@ export function buildAnnotLayer(n, content, w, h) {
     if (!tool || TEXT_TOOLS.has(tool) || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    edge = ['pen', 'highlight', 'line', 'arrow'].includes(tool) ? rulerSnapStart(e.clientX, e.clientY) : null;
     const [x, y] = toPt(e);
     const k = scaleNow();
     if (tool === 'laser') {
@@ -692,6 +698,7 @@ export function buildAnnotLayer(n, content, w, h) {
   });
 
   const end = (e) => {
+    edge = null;
     if (beam) {
       // It stays long enough to be pointed at, then fades by itself.
       const path = beam.path;

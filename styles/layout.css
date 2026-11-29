@@ -1292,3 +1292,23 @@ body.pyx-file-over .editor-host { outline: 2px dashed var(--theme-accent); outli
 .ft-row .ft-icon:has(path[fill="currentColor"]) { color: var(--theme-text-muted, #8a8f98); }
 .ft-row.drop, .file-tree.drop-root { background: color-mix(in srgb, var(--theme-accent) 14%, transparent); outline: 1px dashed var(--theme-accent); outline-offset: -1px; }
 .ft-row.dragging { opacity: .5; }
+
+/* Drawing instruments over the PDF (rulers.jsx) */
+.preview-body { position: relative; }
+.pdf-rulers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; overflow: hidden; }
+.pdf-rulers .ri { pointer-events: auto; cursor: move; }
+.pdf-rulers .ri-body { fill: rgba(232, 232, 236, 0.78); stroke: #e0453a; stroke-width: 1.4; }
+.pdf-rulers .ri-tick { stroke: #2b4fd6; stroke-width: 1; }
+.pdf-rulers .ri-deg { stroke: #8e2a8e; fill: #8e2a8e; }
+.pdf-rulers .ri-mid { stroke: #2b4fd6; stroke-width: 1.6; }
+.pdf-rulers .ri-radius { stroke: #e0453a; stroke-width: 1.4; }
+.pdf-rulers .ri-num { font: 600 10px system-ui, sans-serif; fill: #2b4fd6; text-anchor: middle; user-select: none; }
+.pdf-rulers .ri-num.ri-deg { stroke: none; fill: #8e2a8e; }
+.pdf-rulers .ri-small { font-size: 8px; opacity: .8; }
+.pdf-rulers .ri-unit { font: 600 11px system-ui, sans-serif; fill: #555; text-anchor: middle; }
+.pdf-rulers .ri-rot { fill: #fff; stroke: #e0453a; stroke-width: 1.6; cursor: grab; }
+.pdf-rulers .ri-rot:hover { fill: #ffe9e6; }
+.pdf-rulers .ri-bubble { cursor: pointer; }
+.pdf-rulers .ri-bubble rect { fill: #fff; stroke: #0f8a8a; stroke-width: 1.4; }
+.pdf-rulers .ri-bubble text { font: 700 11px system-ui, sans-serif; fill: #0f8a8a; text-anchor: middle; user-select: none; }
+.annot-unit { height: 24px; font-size: 12px; margin: 0 2px; }

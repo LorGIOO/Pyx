@@ -25,6 +25,7 @@ import PdfOutline from './PdfOutline.jsx';
 import { createAnchoredPopup } from './createAnchoredPopup.js';
 import { t as tr } from '../../core/i18n.js';
 import { general, setGeneral } from '../stores/settingsStore.js';
+import { Rulers, toggleInstrument, hasInstrument, instruments, rulerUnit, setRulerUnit, angleUnit, setAngleUnit, UNITS } from '../../pdf/rulers.jsx';
 import { changes } from '../stores/structureStore.js';
 
 // Viewer toolbar icons — same hand as the ribbon and the notebook cells:
@@ -67,6 +68,9 @@ const ic = {
   layoutContinuous: `<svg ${S}><rect x="4" y="1" width="8" height="6" rx="1"/><rect x="4" y="9" width="8" height="6" rx="1"/></svg>`,
   layoutSingle: `<svg ${S}><rect x="3.5" y="1.5" width="9" height="13" rx="1"/></svg>`,
   layoutSpread: `<svg ${S}><rect x="1" y="2.5" width="6.5" height="11" rx="1"/><rect x="8.5" y="2.5" width="6.5" height="11" rx="1"/></svg>`,
+  ruler: `<svg ${S}><rect x="1" y="5" width="14" height="6" rx="1" transform="rotate(-30 8 8)"/><path d="M4.6 9.4l-.8-1.4M6.9 8.1l-.5-.9M9.2 6.8l-.8-1.4M11.5 5.5l-.5-.9" /></svg>`,
+  setsquare: `<svg ${S}><path d="M1.5 3.5h13L8 13z"/><path d="M5 3.5a3 3 0 0 0 6 0"/></svg>`,
+  protractor: `<svg ${S}><circle cx="8" cy="8" r="6.5"/><path d="M8 8h6.5M8 1.5v1.5M1.5 8H3M8 14.5V13"/></svg>`,
   todo: `<svg ${S}><rect x="1.5" y="2" width="9" height="12" rx="1"/><path d="M3.5 5h5M3.5 7.5h5M3.5 10h3"/><path d="M10.5 4.5h3.5v4h-3.5"/></svg>`, // a page with a note beside it
   note: `<svg ${S}><path d="M3 3h10a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H8.2L5 13.6v-2.4H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/></svg>`, // codicon: comment
   redo: `<svg ${S}><path d="M13.5 6.4h-7a3.8 3.8 0 0 0 0 7.6H10"/><path d="m10.4 3.3 3.1 3.1-3.1 3.1"/></svg>`,
@@ -193,6 +197,27 @@ function AnnotBar() {
             onClick={() => setAnnotTool(annotTool() === t.id ? '' : t.id)}></button>
         )}
       </For>
+      <div class="pv-sep"></div>
+      {/* Drawing instruments: ruler, set square, protractor (rulers.jsx) */}
+      <button class={`pv-btn${hasInstrument('ruler') ? ' active' : ''}`} innerHTML={ic.ruler}
+        title={tr('Regla: mide en unidades reales del papel y traza rectas con cualquier inclinación (empieza el trazo junto a su borde). Arrastra para moverla; el círculo o la rueda la giran; clic derecho la quita', 'Ruler: measures in the paper\'s real units and draws straight lines at any angle (start the stroke next to its edge). Drag to move it; the circle or the wheel turns it; right click removes it')}
+        onClick={() => toggleInstrument('ruler')}></button>
+      <button class={`pv-btn${hasInstrument('setsquare') ? ' active' : ''}`} innerHTML={ic.setsquare}
+        title={tr('Escuadra con transportador: tres bordes para trazar y los ángulos de 0 a 180°', 'Set square with protractor: three edges to draw along and the angles from 0 to 180°')}
+        onClick={() => toggleInstrument('setsquare')}></button>
+      <button class={`pv-btn${hasInstrument('protractor') ? ' active' : ''}`} innerHTML={ic.protractor}
+        title={tr('Transportador circular: ángulos de 0 a 360°, un radio graduado, y arcos al empezar el trazo junto a su borde', 'Round protractor: angles from 0 to 360°, a graduated radius, and arcs when the stroke starts at its rim')}
+        onClick={() => toggleInstrument('protractor')}></button>
+      <Show when={instruments().length}>
+        <select class="annot-unit" value={rulerUnit()} title={tr('Unidad de longitud', 'Length unit')} onChange={(e) => setRulerUnit(e.target.value)}>
+          <For each={Object.keys(UNITS)}>{(u) => <option value={u}>{UNITS[u].label}</option>}</For>
+        </select>
+        <select class="annot-unit" value={angleUnit()} title={tr('Unidad de ángulo', 'Angle unit')} onChange={(e) => setAngleUnit(e.target.value)}>
+          <option value="deg">{tr('grados', 'degrees')}</option>
+          <option value="rad">{tr('radianes', 'radians')}</option>
+          <option value="gon">gon</option>
+        </select>
+      </Show>
       <div class="pv-sep"></div>
       <For each={ANNOT_COLORS}>
         {(c) => (
@@ -574,6 +599,7 @@ export default function PreviewPane() {
           <PdfOutline />
         </Show>
         <div class={`preview-scroll tool-${tool()}${invert() ? ' pdf-invert' : ''}${annotTool() ? ` annot-active annot-tool-${annotTool()}` : ''}${TEXT_TOOLS.has(annotTool()) ? ' annot-text' : ''}`} ref={scrollRef}></div>
+        <Show when={instruments().length && hasPdf()}><Rulers /></Show>
       </div>
     </>
   );

@@ -11,7 +11,10 @@ describe('\\celda: options', () => {
     expect(parseCellOptions('cmd=\\textbf, .1f')).toMatchObject({ cmds: ['\\textbf'], spec: '.1f' });
     expect(parseCellOptions('color=red')).toMatchObject({ color: 'red' });
     expect(parseCellOptions('{:.2f}\\,kN')).toMatchObject({ template: '{:.2f}\\,kN', errors: [] });
-    expect(parseCellOptions('foo, .2f').errors).toEqual(['foo']);
+    // a word that is no option names the sheet; a file name, the workbook
+    expect(parseCellOptions('foo, .2f')).toMatchObject({ sheet: 'foo', spec: '.2f', errors: [] });
+    expect(parseCellOptions('hoja=Sedimentos, libro=otro.xlsx')).toMatchObject({ sheet: 'Sedimentos', book: 'otro.xlsx' });
+    expect(parseCellOptions('datos.xlsx')).toMatchObject({ book: 'datos.xlsx' });
   });
 });
 
@@ -21,7 +24,7 @@ describe('\\celda: numbers like Python format()', () => {
     [-1234567.891, ',.2f', {}, '-1{,}234{,}567.89'],
     [1234567.891, ',.2f', { comma: true }, '1\\,234\\,567{,}89'],
     [0.1234, '.1%', {}, '12.3\\%'],
-    [12345.678, '.3e', {}, '\\ensuremath{1.235\\times10^{4}}'],
+    [12345.678, '.3e', {}, '\\ifmmode 1.235\\times10^{4}\\else 1.235\\texttimes10\\textsuperscript{4}\\fi'],
     [42.5, '+.0f', {}, '+43'],
     [3.14159, '.3', {}, '3.14'],
   ])('%s with %s', (v, spec, o, out) => {
@@ -35,20 +38,21 @@ describe('\\celda: LaTeX around it', () => {
   const val = (r) => (r.ref === 'E4' ? one : row);
   it('a wrapper around a RANGE goes onto every cell', () => {
     expect(resolveSheets('\\hoja{a.xlsx} \\textbf{\\celda[.1f]{E1:G1}}', null, val).text)
-      .toBe('\\relax{} \\textbf{1.2} & \\textbf{-2.5} & \\textbf{a\\_b}');
+      .toBe('\\relax{} \\textbf{1.2} & \\textbf{-2.5} & \\textbf{{a\\_b}}');
     expect(resolveSheets('\\hoja{a.xlsx} $\\celda{E1:G1}$', null, val).text)
-      .toBe('\\relax{} $1.234$ & $-2.5$ & $a\\_b$');
+      .toBe('\\relax{} $1.234$ & $-2.5$ & ${a\\_b}$');
     expect(resolveSheets('\\hoja{a.xlsx} \\textcolor{red}{\\celda{E1:G1}}', null, val).text)
-      .toBe('\\relax{} \\textcolor{red}{1.234} & \\textcolor{red}{-2.5} & \\textcolor{red}{a\\_b}');
+      .toBe('\\relax{} \\textcolor{red}{1.234} & \\textcolor{red}{-2.5} & \\textcolor{red}{{a\\_b}}');
   });
   it('a single cell is plain text inside any LaTeX', () => {
     expect(resolveSheets('\\hoja{a.xlsx} $\\celda[abs,.2f]{E4}$', null, val).text).toBe('\\relax{} $12.35$');
     expect(resolveSheets('\\hoja{a.xlsx} \\celda[{:.2f}\\,kN]{E4}', null, val).text).toBe('\\relax{} -12.35\\,kN');
     expect(resolveSheets('\\hoja{a.xlsx} \\celda[coma,.3f]{E4}', null, val).text).toBe('\\relax{} -12{,}346');
   });
-  it('an unknown option is reported, the value still placed', () => {
-    const r = resolveSheets('\\hoja{a.xlsx} \\celda[raro]{E4}', null, val);
+  it('an option that is a word names the sheet of that cell', () => {
+    const seen = [];
+    const r = resolveSheets('\\hoja{a.xlsx} \\celda[Sedimentos]{E4}', null, (q) => { seen.push(q.link); return val(q); });
     expect(r.text).toBe('\\relax{} -12.3456');
-    expect(r.problems).toHaveLength(1);
+    expect(seen[0]).toEqual({ path: 'a.xlsx', sheet: 'Sedimentos' });
   });
 });

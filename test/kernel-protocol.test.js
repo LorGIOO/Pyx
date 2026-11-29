@@ -108,7 +108,7 @@ describe.skipIf(!python)('kernel protocol guarantees', { timeout: 60000 }, () =>
     expect(v['0.1 + 0.2'].value).toBe('0.3');
     expect(v['12345678901234.5'].value).toBe('12345678901234.5');
     expect(v["f'{0.25:.1%}'"].value).toBe('25.0\\%');
-    expect(v['1e-300'].value).toBe('\\ensuremath{1\\times10^{-300}}');
+    expect(v['1e-300'].value).toBe('\\ifmmode 1\\times10^{-300}\\else 1\\texttimes10\\textsuperscript{\\textminus 300}\\fi');
     expect(v['-0.0'].value).toBe('0');
     expect(v["float('nan')"].ok).toBe(false);
     expect(v["{'a': 1}"].value).toBe("\\{'a': 1\\}");

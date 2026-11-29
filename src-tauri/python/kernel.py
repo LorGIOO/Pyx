@@ -2475,7 +2475,8 @@ def _fmt(value):
                 raise TypeError("es un Quantity con un array; usa \\py{tex(...)}")
             units = format(value.units, "~L")
             num = _fmt(m)
-            return "\\ensuremath{%s\\,%s}" % (num, units) if units else num
+            # the number in the surrounding typography; the units always upright
+            return ("\\ifmmode %s\\,%s\\else %s\\,\\ensuremath{%s}\\fi" % (num, units, num, units)) if units else num
 
     if isinstance(value, int):  # bool is an int subclass → str gives True/False
         return str(value)
@@ -2491,7 +2492,10 @@ def _fmt(value):
             m, e = ("%.12e" % value).split("e")
             if "." in m:
                 m = m.rstrip("0").rstrip(".")
-            return "\\ensuremath{%s\\times10^{%d}}" % (m, int(e))
+            # math typography inside $…$, the text's outside it
+            ex = int(e)
+            sup = ("\\textminus %d" % -ex) if ex < 0 else "%d" % ex
+            return "\\ifmmode %s\\times10^{%d}\\else %s\\texttimes10\\textsuperscript{%s}\\fi" % (m, ex, m, sup)
         if abs(value) >= 1e12:
             # 12 significant digits would pad the integer part with FAKE
             # zeros (12345678901234.5 -> "12345678901200"): use the shortest

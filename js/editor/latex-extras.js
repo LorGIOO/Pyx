@@ -206,6 +206,9 @@ export function compileDiagnostics(view, path) {
   const out = [];
   for (const p of problemsOf() || []) {
     if (!p.line || !p.file) continue;
+    // Notes (Pyx's own remarks, overfull boxes) stay in the problems panel:
+    // underlining every line with a \celda or a wide table only got in the way.
+    if (p.severity !== 'error' && p.severity !== 'warning') continue;
     if (String(p.file).split(/[\\/]/).pop().toLowerCase() !== base) continue;
     if (p.line > doc.lines) continue;
     const line = doc.line(p.line);

@@ -730,6 +730,10 @@ export function safetyPreamble({ envs, styles, usesPy, usesGraphics, usesRender,
     // could not be read prints nothing either (Pyx reports why).
     guards.push('\\providecommand\\hoja[2][]{}');
     guards.push('\\providecommand\\celda[2][]{}');
+    guards.push('\\providecommand\\sheet[2][]{}');
+    guards.push('\\providecommand\\cell[2][]{}');
+    guards.push('\\providecommand\\celdaif[4][]{}');
+    guards.push('\\providecommand\\cellif[4][]{}');
   }
   if (floatBarrier) {
     // Figures and tables stay in the section they were written in. LaTeX

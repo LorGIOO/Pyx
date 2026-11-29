@@ -640,7 +640,7 @@ function analyzeFile(path, content) {
     usesPy: content.indexOf('\\py') >= 0,
     usesGraphics: content.indexOf('\\includegraphics') >= 0,
     // \hoja / \celda: cells of an Excel workbook (compile/sheets.js).
-    usesSheets: content.indexOf('\\celda') >= 0 || content.indexOf('\\hoja') >= 0,
+    usesSheets: /\\(?:celda|hoja|cell|sheet)(?![A-Za-z@])/.test(content),
     // Does this file need a processed .build copy of its own?
     //
     // A .pltx ALWAYS does, cells or not. On disk it is a zip, and the engine
@@ -1586,7 +1586,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
           const res = await sheetValues(file, sheet || null, list.map(([, r]) => r.ref));
           list.forEach(([key, r], i) => {
             const v = res[i] || {};
-            sheetVals.set(key, v.ok ? { ok: true, grid: v.grid, formats: v.formats } : { ok: false, error: v.error });
+            sheetVals.set(key, v.ok ? { ok: true, grid: v.grid, formats: v.formats, error: v.error || '' } : { ok: false, error: v.error });
           });
         } catch (err) {
           for (const [key] of list) sheetVals.set(key, { ok: false, error: String(err && err.message || err) });

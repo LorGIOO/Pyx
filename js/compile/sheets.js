@@ -25,14 +25,51 @@
 // $\celda{E4}$, \textcolor{red}{\celda{E4}}. Around a RANGE (whose cells
 // are separated by & and \\) such a wrapper is applied to each cell.
 //
+// English names, the same commands: \sheet = \hoja, \cell = \celda,
+// \cellif = \celdaif.
+//
+// Another sheet or workbook for ONE cell, in the optional argument:
+//   \celda[Sedimentos]{E4}            a word that is not an option is the
+//                                      sheet (a file name: the workbook)
+//   \celda[hoja=Sedimentos]{E4}       the same, explicit (sheet=…)
+//   \celda[libro=otro.xlsx]{E4}       another workbook (book=…), first sheet
+//                                      or the one given with hoja=
+//
+// A text that depends on a cell:
+//   \celdaif{E4}{>0.35}{bien}{mal}    test: > < >= <= = <> (== !=), a number
+//                                      or a text; a text alone means «=»;
+//                                      «vacía»/«empty» tests an empty cell.
+//                                      The branches may hold \celda.
+//
+// Numbers come out as Excel SAVED them (no rounding, no format), except
+// dates and times, written as dates and times. \celda[excel]{…} writes
+// the value exactly as Excel shows it (decimals, thousands, %, units).
+// A text is written between braces, so a siunitx S column takes it as text.
+// A cell with an error (#REF!, #DIV/0!) shows the error; nothing is hidden.
+//
 // Every compile reads the file again if it changed: edit in Excel, save, and
 // compile.
 import { excelFormat } from './excel-format.js';
 import { protectedRanges, inTexComment } from './latex-bridge.js';
 import { t } from '../core/i18n.js';
 
-const HOJA_RE = /\\hoja\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g;
-const CELDA_RE = /\\celda\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g;
+const HOJA_RE = /\\(?:hoja|sheet)(?![A-Za-z@])\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g;
+const CELDA_RE = /\\(?:celda|cell)(?![A-Za-z@])\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g;
+const IF_RE = /\\(?:celdaif|cellif)(?![A-Za-z@])\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g;
+
+/** A balanced {…} group at text[i] (after spaces): { inner, end } or null. */
+function groupAt(text, i) {
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (text[i] !== '{') return null;
+  let depth = 0;
+  for (let k = i; k < text.length; k++) {
+    const c = text[k];
+    if (c === '\\') { k++; continue; }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return { inner: text.slice(i + 1, k), end: k + 1 };
+  }
+  return null;
+}
 
 function inRanges(ranges, i) {
   for (const [a, b] of ranges) if (i >= a && i < b) return true;
@@ -41,18 +78,39 @@ function inRanges(ranges, i) {
 
 /** Every \hoja and \celda of a text, in order, outside verbatim and comments. */
 export function findSheetCommands(text) {
-  if (text.indexOf('\\hoja') < 0 && text.indexOf('\\celda') < 0) return [];
+  if (!/\\(?:hoja|sheet|celda|cell)/.test(text)) return [];
   const skip = protectedRanges(text);
   const out = [];
-  for (const [re, kind] of [[HOJA_RE, 'hoja'], [CELDA_RE, 'celda']]) {
+  for (const [re, kind] of [[HOJA_RE, 'hoja'], [CELDA_RE, 'celda'], [IF_RE, 'celdaif']]) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(text))) {
       if (inRanges(skip, m.index) || inTexComment(text, m.index)) continue;
-      out.push({ kind, start: m.index, end: m.index + m[0].length, opt: (m[1] || '').trim(), arg: m[2].trim() });
+      const c = { kind, start: m.index, end: m.index + m[0].length, opt: (m[1] || '').trim(), arg: m[2].trim() };
+      if (kind === 'celdaif') {
+        // {test}{then}[{else}]
+        const test = groupAt(text, c.end);
+        const yes = test && groupAt(text, test.end);
+        if (!test || !yes) continue;
+        const no = groupAt(text, yes.end);
+        c.test = test.inner.trim();
+        c.then = yes.inner;
+        c.otherwise = no ? no.inner : '';
+        c.thenStart = text.indexOf('{', test.end) + 1;
+        c.end = no ? no.end : yes.end;
+      }
+      out.push(c);
     }
   }
   return out.sort((a, b) => a.start - b.start);
+}
+
+/** The link of ONE \celda: the one in force, or the sheet / workbook its
+ *  options name (\celda[Sedimentos]{E4}, [hoja=…], [libro=…]). */
+export function linkFor(link, o) {
+  if (!o || (!o.sheet && !o.book)) return link;
+  if (o.book) return { path: o.book, sheet: o.sheet || '' };
+  return { path: (link && link.path) || '', sheet: o.sheet };
 }
 
 /**
@@ -66,7 +124,10 @@ export function sheetRequests(text, inherited = null) {
   const reqs = [];
   for (const c of findSheetCommands(text)) {
     if (c.kind === 'hoja') link = { path: c.arg, sheet: c.opt };
-    else reqs.push({ link, ref: c.arg, transpose: parseCellOptions(c.opt).transpose, cmd: c });
+    else {
+      const o = parseCellOptions(c.opt);
+      reqs.push({ link: linkFor(link, o), ref: c.arg, transpose: o.transpose, cmd: c });
+    }
   }
   return { reqs, last: link };
 }
@@ -79,6 +140,8 @@ const TOKEN_RES = [
   ['transpose', /^t(?=\s*(?:,|$))/i],
   ['abs', /^abs(?=\s*(?:,|$))/i],
   ['excel', /^excel(?=\s*(?:,|$))/i],
+  ['sheet', /^(?:hoja|sheet)\s*=\s*([^,]+)/i],
+  ['book', /^(?:libro|book|archivo|file)\s*=\s*([^,]+)/i],
   ['math', /^(?:math|\$)(?=\s*(?:,|$))/i],
   ['comma', /^(?:coma|comma|dec\s*=\s*,)(?=\s*(?:,|$))/i],
   ['dot', /^dec\s*=\s*\.(?=\s*(?:,|$))/i],
@@ -92,7 +155,7 @@ const TOKEN_RES = [
 
 /** `T, .3f, abs, cmd=\textbf` -> { transpose, spec, abs, comma, wrap[], template, errors[] } */
 export function parseCellOptions(opt) {
-  const o = { transpose: false, excel: false, spec: '', abs: false, comma: null, math: false, cmds: [], color: '', template: '', errors: [] };
+  const o = { transpose: false, excel: false, sheet: '', book: '', spec: '', abs: false, comma: null, math: false, cmds: [], color: '', template: '', errors: [] };
   let rest = String(opt || '').trim();
   while (rest) {
     rest = rest.replace(/^\s+/, '');
@@ -106,6 +169,8 @@ export function parseCellOptions(opt) {
       if (kind === 'transpose') o.transpose = true;
       else if (kind === 'abs') o.abs = true;
       else if (kind === 'excel') o.excel = true;
+      else if (kind === 'sheet') o.sheet = m[1].trim().replace(/^["']|["']$/g, '');
+      else if (kind === 'book') o.book = m[1].trim().replace(/^["']|["']$/g, '');
       else if (kind === 'math') o.math = true;
       else if (kind === 'comma') o.comma = true;
       else if (kind === 'dot') o.comma = false;
@@ -118,7 +183,11 @@ export function parseCellOptions(opt) {
     }
     if (!hit) {
       const bad = rest.split(',')[0].trim();
-      o.errors.push(bad);
+      // A word that is no option names the sheet — or, with an extension,
+      // the workbook: \celda[Sedimentos]{E4}, \celda[datos.xlsx]{E4}.
+      if (/\.(xlsx|xlsm|csv|tsv|txt)$/i.test(bad) && !o.book) o.book = bad;
+      else if (bad && !o.sheet && !/[{}\\]/.test(bad)) o.sheet = bad.replace(/^["']|["']$/g, '');
+      else o.errors.push(bad);
       rest = rest.slice(rest.indexOf(bad) + bad.length).replace(/^\s*,/, '');
     }
   }
@@ -160,7 +229,8 @@ export function formatNumber(v, spec = '', { comma = false } = {}) {
   let [int, frac] = body.split('.');
   if (group) int = groupDigits(int, comma ? '\\,' : '{,}');
   let out = frac !== undefined ? `${int}${comma ? '{,}' : '.'}${frac}` : int;
-  if (exp !== null) out = `\\ensuremath{${out}\\times10^{${exp}}}`;
+  // math typography inside $…$, the text's outside it
+  if (exp !== null) out = `\\ifmmode ${out}\\times10^{${exp}}\\else ${out}\\texttimes10\\textsuperscript{${exp < 0 ? `\\textminus ${-exp}` : exp}}\\fi`;
   if (pct) out += '\\%';
   const sg = neg && +body !== 0 ? '-' : (sign === '+' ? '+' : sign === ' ' ? '~' : '');
   out = sg + out;
@@ -222,7 +292,11 @@ export function cellTeX(v, o = {}) {
     const t = /e/i.test(s) ? v.toFixed(10).replace(/0+$/, '') : s;
     return o.comma ? t.replace('.', '{,}') : t;
   }
-  return String(v).replace(/[&%$#_{}~^\\]/g, (c) => ESC[c]);
+  const s = String(v);
+  if (s === '') return '';
+  // Between braces: a siunitx S column then takes it as text instead of
+  // failing on it (and losing the rest of the row).
+  return `{${s.replace(/[&%$#_{}~^\\]/g, (c) => ESC[c])}}`;
 }
 
 /** A grid of values as LaTeX: one value, a row (`a & b`), a column
@@ -254,6 +328,25 @@ function wrapperAround(before, after) {
   return { openLen: m[1].length, closeLen: c[0].length, open, close: c[0].trim() };
 }
 
+/** \celdaif's test on a cell's value: «>0.35», «<=2», «<>0», «bien»,
+ *  «="muy bien"», «vacía» / «empty». */
+export function cellTest(x, test) {
+  const tst = String(test || '').trim();
+  const empty = x == null || x === '';
+  if (/^(vac[ií]a|vac[ií]o|empty|blank)$/i.test(tst)) return empty;
+  if (/^!\s*(vac[ií]a|vac[ií]o|empty|blank)$|^no\s+(vac[ií]a|vac[ií]o)$|^not\s+empty$/i.test(tst)) return !empty;
+  const m = /^(<>|!=|>=|<=|==|=|<|>)?\s*(.*)$/s.exec(tst);
+  const op = (m[1] || '=').replace('==', '=').replace('!=', '<>');
+  const rhsRaw = m[2].trim().replace(/^["']|["']$/g, '');
+  const rn = Number(rhsRaw.replace(',', '.'));
+  const xn = typeof x === 'number' ? x : Number(String(x ?? '').replace(',', '.'));
+  if (rhsRaw !== '' && Number.isFinite(rn) && Number.isFinite(xn) && !empty) {
+    return { '=': xn === rn, '<>': xn !== rn, '<': xn < rn, '>': xn > rn, '<=': xn <= rn, '>=': xn >= rn }[op];
+  }
+  const a = String(x ?? '').trim().toLowerCase(), b = rhsRaw.toLowerCase();
+  return { '=': a === b, '<>': a !== b, '<': a < b, '>': a > b, '<=': a <= b, '>=': a >= b }[op];
+}
+
 /** Replace each \celda of `text` with its value, and each \hoja with
  *  \relax: in the copy LaTeX reads, a \hoja may sit in the preamble, before
  *  any definition of it could. `valueOf` maps a request to {ok, tex, error}. */
@@ -266,13 +359,31 @@ export function resolveSheets(text, inherited, valueOf) {
   let at = 0;
   for (const c of cmds) {
     out += text.slice(at, c.start);
+    if (c.start < at) continue; // inside a \celdaif's branch: resolved with it
     if (c.kind === 'hoja') {
       link = { path: c.arg, sheet: c.opt };
       out += '\\relax{}';
+    } else if (c.kind === 'celdaif') {
+      const o = parseCellOptions(c.opt);
+      const r = { link: linkFor(link, o), ref: c.arg, transpose: false, cmd: c };
+      const v = valueOf(r);
+      let pick = c.otherwise;
+      if (v && v.ok) {
+        const x = (v.grid && v.grid[0] && v.grid[0][0]);
+        pick = cellTest(x, c.test) ? c.then : c.otherwise;
+      } else problems.push({ at: out.length, message: `\\celdaif{${r.ref}}: ${(v && v.error) || t('sin valor', 'no value')}` });
+      // the branch may hold \celda: resolved with the same link
+      const inner = resolveSheets(pick, link, valueOf);
+      problems.push(...inner.problems.map((pb) => ({ ...pb, at: out.length })));
+      out += inner.text;
+      at = c.end;
+      continue;
     } else {
       const o = parseCellOptions(c.opt);
-      const r = { link, ref: c.arg, transpose: o.transpose, cmd: c };
+      const r = { link: linkFor(link, o), ref: c.arg, transpose: o.transpose, cmd: c };
       const v = valueOf(r);
+      // a formula Pyx could not work out: its cells show the error, and why
+      if (v && v.ok && v.error) problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${v.error}` });
       if (o.errors.length) problems.push({ at: out.length, message: `\\celda[${c.opt}]{${r.ref}}: ${t('opción desconocida', 'unknown option')} ${o.errors.map((e) => `«${e}»`).join(', ')}` });
       if (v && v.ok) {
         // each number with the format Excel shows it with, where it has one
@@ -289,10 +400,7 @@ export function resolveSheets(text, inherited, valueOf) {
           at = c.end + w.closeLen;
           continue;
         }
-        // An empty cell writes nothing: say so, instead of a silent gap.
-        if (v.grid && grid.every((row) => row.every((x) => x == null || x === ''))) {
-          problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${t('la celda está vacía en el libro (¿una celda combinada o una fórmula sin resultado guardado?)', 'the cell is empty in the workbook (a merged cell, or a formula with no saved result?)')}` });
-        }
+        // An empty cell writes nothing — and that is no problem: it is empty.
         out += v.grid ? gridTeX(grid, o.transpose, o) : v.tex;
       } else problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${(v && v.error) || t('sin valor', 'no value')}` });
     }

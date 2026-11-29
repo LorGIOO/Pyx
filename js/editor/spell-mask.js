@@ -33,7 +33,7 @@ export const NOPROSE = new RegExp(
   'begin|end|pyfile|py|textcolor|definecolor|color|thispagestyle|pagestyle|' +
   'renewcommand|providecommand|newcommand|def|let|graphicspath|geometry|' +
   'setlength|setcounter|usetikzlibrary|lstinputlisting|lstset|verb|' +
-  'hoja|celda|pynotebook|subfile|pyif' +
+  'hoja|celda|sheet|cell|celdaif|cellif|pynotebook|subfile|pyif' +
   ')(?![a-zA-Z])\\*?\\s*(?:\\[[^\\]]*\\])?\\s*(?:\\{[^{}]*\\})?',
   'g',
 );

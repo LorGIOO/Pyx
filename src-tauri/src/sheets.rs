@@ -46,6 +46,11 @@ struct SheetExtra {
     formulas: Vec<((u32, u32), String)>,
     /// The style (index into cellXfs) of each cell that has one.
     styles: HashMap<(u32, u32), usize>,
+    /// Shared formulas (a formula dragged across cells): si -> (master cell,
+    /// formula text), and the cells that use one: (cell, si). Only the first
+    /// cell carries the text; the others are «the same, shifted».
+    shared_master: HashMap<String, ((u32, u32), String)>,
+    shared_uses: Vec<((u32, u32), String)>,
 }
 
 /// The UI language, for the messages that end up in the problems panel.
@@ -176,6 +181,8 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
     let mut extra = SheetExtra::default();
     let (mut pos, mut kind, mut text, mut formula) = (None::<(u32, u32)>, String::new(), String::new(), String::new());
     let (mut in_v, mut in_t, mut in_f) = (false, false, false);
+    // the <f t="shared" si="…"> of the cell being read
+    let mut shared_si: Option<String> = None;
     // A <row> or <c> without its r="…" (some programs leave them out): the
     // next row / the next column, as Excel reads them.
     let (mut row_no, mut col_no) = (0u32, 0u32);
@@ -201,10 +208,14 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
                     kind = attr(&e, b"t").unwrap_or_default();
                     text.clear();
                     formula.clear();
+                    shared_si = None;
                 }
                 b"v" => in_v = true,
                 b"t" => in_t = true,
-                b"f" => in_f = true,
+                b"f" => {
+                    in_f = true;
+                    shared_si = (attr(&e, b"t").as_deref() == Some("shared")).then(|| attr(&e, b"si")).flatten();
+                }
                 _ => {}
             },
             Ok(Event::Empty(e)) => match e.local_name().as_ref() {
@@ -214,6 +225,11 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
                 }
                 b"c" => {
                     let _ = open_cell(&e, row_no, &mut col_no);
+                }
+                b"f" => {
+                    if attr(&e, b"t").as_deref() == Some("shared") {
+                        shared_si = attr(&e, b"si");
+                    }
                 }
                 b"mergeCell" => {
                     if let Some(rf) = attr(&e, b"ref") {
@@ -238,6 +254,12 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
                             _ if text.trim().is_empty() => None,
                             _ => Some(number(&text)),
                         };
+                        if let Some(si) = shared_si.take() {
+                            if !formula.trim().is_empty() {
+                                extra.shared_master.insert(si.clone(), (p, formula.trim().to_string()));
+                            }
+                            extra.shared_uses.push((p, si));
+                        }
                         match v {
                             Some(v) if v != Value::String(String::new()) => {
                                 g.insert(p, v);
@@ -362,6 +384,12 @@ impl<'a> Eval<'a> {
             if s == op {
                 self.i += op.len();
                 let b = self.concat()?;
+                // texts compare as texts (case-insensitive, as in Excel)
+                let is_txt = |v: &Fv| matches!(v, Fv::S(s) if !s.trim().is_empty() && s.trim().replace(',', ".").parse::<f64>().is_err());
+                if is_txt(&a) || is_txt(&b) {
+                    let (x, y) = (fv_text(&a).to_lowercase(), fv_text(&b).to_lowercase());
+                    return Ok(Fv::B(match op { "<>" => x != y, ">=" => x >= y, "<=" => x <= y, "=" => x == y, "<" => x < y, _ => x > y }));
+                }
                 let (x, y) = (fv_num(&a).unwrap_or(f64::NAN), fv_num(&b).unwrap_or(f64::NAN));
                 return Ok(Fv::B(match op {
                     "<>" => x != y,
@@ -379,13 +407,7 @@ impl<'a> Eval<'a> {
         let mut a = self.add()?;
         while self.eat('&') {
             let b = self.add()?;
-            let s = |v: &Fv| match v {
-                Fv::S(s) => s.clone(),
-                Fv::N(n) => if n.fract() == 0.0 { format!("{}", *n as i64) } else { format!("{n}") },
-                Fv::B(b) => if *b { "TRUE".into() } else { "FALSE".into() },
-                Fv::L(_) => String::new(),
-            };
-            a = Fv::S(s(&a) + &s(&b));
+            a = Fv::S(fv_text(&a) + &fv_text(&b));
         }
         Ok(a)
     }
@@ -513,6 +535,18 @@ impl<'a> Eval<'a> {
         let fname = upper.trim_start_matches("_XLFN.").to_string();
         if sheet.is_none() && self.peek() == Some('(') {
             self.i += 1;
+            if fname == "IFERROR" || fname == "IFNA" {
+                // the first argument may fail: then the second one
+                let first = self.expr();
+                if !self.eat(',') && !self.eat(';') {
+                    return Err("falta «,»".into());
+                }
+                let second = self.expr()?;
+                if !self.eat(')') {
+                    return Err("falta «)»".into());
+                }
+                return Ok(match first { Ok(v) => v, Err(_) => second });
+            }
             let mut args = Vec::new();
             if !self.eat(')') {
                 loop {
@@ -556,6 +590,127 @@ impl<'a> Eval<'a> {
     }
 }
 
+/// A formula's relative references moved by (rows, cols): what Excel does
+/// when a formula is dragged. `$` keeps a row or a column fixed; text in
+/// quotes, function names and sheet names are left alone.
+fn shift_refs(f: &str, dr: i64, dc: i64) -> String {
+    let t: Vec<char> = f.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < t.len() {
+        let c = t[i];
+        if c == '"' {
+            // a text: copied as it is
+            let st = i;
+            i += 1;
+            while i < t.len() {
+                if t[i] == '"' {
+                    if t.get(i + 1) == Some(&'"') { i += 2; continue; }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.extend(&t[st..i]);
+            continue;
+        }
+        if c == '\'' {
+            // 'Sheet name'
+            let st = i;
+            i += 1;
+            while i < t.len() && !(t[i] == '\'' && t.get(i + 1) != Some(&'\'')) { i += if t[i] == '\'' { 2 } else { 1 }; }
+            i = (i + 1).min(t.len());
+            out.extend(&t[st..i]);
+            continue;
+        }
+        let prev_word = i > 0 && (t[i - 1].is_alphanumeric() || t[i - 1] == '_' || t[i - 1] == '.');
+        if !prev_word && (c == '$' || c.is_ascii_alphabetic()) {
+            // [$]LETTERS[$]DIGITS, not followed by a letter, «(» or «!»
+            let mut j = i;
+            let abs_c = t.get(j) == Some(&'$');
+            if abs_c { j += 1; }
+            let cs = j;
+            while j < t.len() && t[j].is_ascii_alphabetic() { j += 1; }
+            let col: String = t[cs..j].iter().collect();
+            let abs_r = t.get(j) == Some(&'$');
+            if abs_r { j += 1; }
+            let rs = j;
+            while j < t.len() && t[j].is_ascii_digit() { j += 1; }
+            let row: String = t[rs..j].iter().collect();
+            let next = t.get(j).copied();
+            let is_ref = !col.is_empty() && col.len() <= 3 && !row.is_empty()
+                && !matches!(next, Some(ch) if ch.is_alphanumeric() || ch == '(' || ch == '!' || ch == '_' || ch == '.');
+            if is_ref {
+                let mut cn: i64 = 0;
+                for ch in col.to_ascii_uppercase().chars() { cn = cn * 26 + (ch as i64 - 'A' as i64 + 1); }
+                let mut rn: i64 = row.parse().unwrap_or(1);
+                if !abs_c { cn += dc; }
+                if !abs_r { rn += dr; }
+                let (cn, rn) = (cn.max(1), rn.max(1));
+                let mut letters = String::new();
+                let mut n = cn;
+                while n > 0 { let r = ((n - 1) % 26) as u8; letters.insert(0, (b'A' + r) as char); n = (n - 1) / 26; }
+                if abs_c { out.push('$'); }
+                out.push_str(&letters);
+                if abs_r { out.push('$'); }
+                out.push_str(&rn.to_string());
+                i = j;
+                continue;
+            }
+            // not a reference: copy the word whole
+            let mut k = i;
+            while k < t.len() && (t[k].is_alphanumeric() || matches!(t[k], '_' | '.' | '$')) { k += 1; }
+            out.extend(&t[i..k.max(i + 1)]);
+            i = k.max(i + 1);
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn fv_text(v: &Fv) -> String {
+    match v {
+        Fv::S(s) => s.clone(),
+        Fv::N(n) => if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", *n as i64) } else { format!("{n}") },
+        Fv::B(b) => if *b { "TRUE".into() } else { "FALSE".into() },
+        Fv::L(l) => l.first().map(fv_text).unwrap_or_default(),
+    }
+}
+fn fv_bool(v: &Fv) -> Result<bool, String> {
+    match v {
+        Fv::B(b) => Ok(*b),
+        Fv::S(s) if s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("verdadero") => Ok(true),
+        Fv::S(s) if s.eq_ignore_ascii_case("false") || s.eq_ignore_ascii_case("falso") => Ok(false),
+        other => Ok(fv_num(other)? != 0.0),
+    }
+}
+/// Every value of the arguments, ranges flattened (texts kept).
+fn all_vals(args: &[Fv]) -> Vec<Fv> {
+    let mut out = Vec::new();
+    fn go(v: &Fv, out: &mut Vec<Fv>) {
+        match v { Fv::L(l) => l.iter().for_each(|x| go(x, out)), x => out.push(x.clone()) }
+    }
+    args.iter().for_each(|a| go(a, &mut out));
+    out
+}
+/// A COUNTIF/SUMIF criterion: «>5», «<=2», «<>0», «bien», 3…
+fn criterion(c: &Fv) -> impl Fn(&Fv) -> bool {
+    let txt = fv_text(c);
+    let (op, rest) = ["<>", ">=", "<=", "=", "<", ">"].iter().find(|o| txt.starts_with(**o)).map(|o| (o.to_string(), txt[o.len()..].to_string())).unwrap_or(("=".into(), txt.clone()));
+    let num = rest.trim().replace(',', ".").parse::<f64>().ok();
+    move |v: &Fv| {
+        if let (Some(n), Ok(x)) = (num, fv_num(v)) {
+            if !matches!(v, Fv::S(s) if s.trim().is_empty()) {
+                return match op.as_str() { "<>" => x != n, ">=" => x >= n, "<=" => x <= n, "<" => x < n, ">" => x > n, _ => x == n };
+            }
+        }
+        let s = fv_text(v);
+        match op.as_str() { "<>" => !s.eq_ignore_ascii_case(rest.trim()), "=" => s.eq_ignore_ascii_case(rest.trim()), _ => false }
+    }
+}
+
 fn call(f: &str, args: Vec<Fv>) -> Result<Fv, String> {
     let nums = |args: &[Fv]| {
         let mut v = Vec::new();
@@ -563,33 +718,126 @@ fn call(f: &str, args: Vec<Fv>) -> Result<Fv, String> {
         v
     };
     let arg = |i: usize| args.get(i).map(fv_num).unwrap_or(Ok(0.0));
+    let txt = |i: usize| args.get(i).map(fv_text).unwrap_or_default();
     let round = |x: f64, d: f64, mode: i8| {
         let k = 10f64.powi(d as i32);
         let y = x * k;
         let r = match mode { 0 => y.abs().round().copysign(y), 1 => y.abs().ceil().copysign(y), _ => y.abs().floor().copysign(y) };
         r / k
     };
+    let stat = |v: &[f64], sample: bool| -> Result<f64, String> {
+        let n = v.len() as f64;
+        if n < if sample { 2.0 } else { 1.0 } { return Err("#¡DIV/0!".into()); }
+        let m = v.iter().sum::<f64>() / n;
+        Ok(v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / if sample { n - 1.0 } else { n })
+    };
+    let percentile = |mut v: Vec<f64>, k: f64| -> Result<f64, String> {
+        if v.is_empty() || !(0.0..=1.0).contains(&k) { return Err("#¡NUM!".into()); }
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let r = k * (v.len() - 1) as f64;
+        let (lo, hi) = (r.floor() as usize, r.ceil() as usize);
+        Ok(v[lo] + (v[hi] - v[lo]) * (r - lo as f64))
+    };
     Ok(Fv::N(match f {
         "SUM" => nums(&args).iter().sum(),
         "AVERAGE" => { let v = nums(&args); if v.is_empty() { return Err("#¡DIV/0!".into()) } v.iter().sum::<f64>() / v.len() as f64 }
-        "MIN" => nums(&args).into_iter().fold(f64::INFINITY, f64::min),
-        "MAX" => nums(&args).into_iter().fold(f64::NEG_INFINITY, f64::max),
+        "MIN" => { let v = nums(&args); if v.is_empty() { 0.0 } else { v.into_iter().fold(f64::INFINITY, f64::min) } }
+        "MAX" => { let v = nums(&args); if v.is_empty() { 0.0 } else { v.into_iter().fold(f64::NEG_INFINITY, f64::max) } }
         "COUNT" => nums(&args).len() as f64,
+        "COUNTA" => all_vals(&args).iter().filter(|v| !matches!(v, Fv::S(s) if s.is_empty())).count() as f64,
+        "COUNTBLANK" => all_vals(&args).iter().filter(|v| matches!(v, Fv::S(s) if s.is_empty())).count() as f64,
         "PRODUCT" => nums(&args).iter().product(),
+        "SUMSQ" => nums(&args).iter().map(|x| x * x).sum(),
+        "MEDIAN" => percentile(nums(&args), 0.5)?,
+        "PERCENTILE" | "PERCENTILE.INC" => percentile(nums(&args[..1.min(args.len())]), arg(1)?)?,
+        "QUARTILE" | "QUARTILE.INC" => percentile(nums(&args[..1.min(args.len())]), arg(1)? / 4.0)?,
+        "STDEV" | "STDEV.S" => stat(&nums(&args), true)?.sqrt(),
+        "STDEVP" | "STDEV.P" => stat(&nums(&args), false)?.sqrt(),
+        "VAR" | "VAR.S" => stat(&nums(&args), true)?,
+        "VARP" | "VAR.P" => stat(&nums(&args), false)?,
+        "SUMPRODUCT" => {
+            let cols: Vec<Vec<f64>> = args.iter().map(|a| { let mut v = Vec::new(); match a { Fv::L(l) => l.iter().for_each(|x| v.push(fv_num(x).unwrap_or(0.0))), x => v.push(fv_num(x).unwrap_or(0.0)) } v }).collect();
+            let n = cols.iter().map(|c| c.len()).min().unwrap_or(0);
+            (0..n).map(|i| cols.iter().map(|c| c[i]).product::<f64>()).sum()
+        }
+        "COUNTIF" => { let ok = criterion(args.get(1).unwrap_or(&Fv::S(String::new()))); all_vals(&args[..1.min(args.len())]).iter().filter(|v| ok(v)).count() as f64 }
+        "SUMIF" | "AVERAGEIF" => {
+            let ok = criterion(args.get(1).unwrap_or(&Fv::S(String::new())));
+            let test = all_vals(&args[..1.min(args.len())]);
+            let sum_range = if args.len() > 2 { all_vals(&args[2..3]) } else { test.clone() };
+            let picked: Vec<f64> = test.iter().zip(sum_range.iter()).filter(|(t, _)| ok(t)).filter_map(|(_, s)| fv_num(s).ok()).collect();
+            if f == "SUMIF" { picked.iter().sum() } else if picked.is_empty() { return Err("#¡DIV/0!".into()) } else { picked.iter().sum::<f64>() / picked.len() as f64 }
+        }
         "ROUND" => round(arg(0)?, arg(1)?, 0),
         "ROUNDUP" => round(arg(0)?, arg(1)?, 1),
-        "ROUNDDOWN" => round(arg(0)?, arg(1)?, 2),
+        "ROUNDDOWN" | "TRUNC" => round(arg(0)?, if args.len() > 1 { arg(1)? } else { 0.0 }, 2),
+        "MROUND" => { let m = arg(1)?; if m == 0.0 { 0.0 } else { (arg(0)? / m).round() * m } }
+        "CEILING" | "CEILING.MATH" => { let m = if args.len() > 1 { arg(1)? } else { 1.0 }; if m == 0.0 { 0.0 } else { (arg(0)? / m).ceil() * m } }
+        "FLOOR" | "FLOOR.MATH" => { let m = if args.len() > 1 { arg(1)? } else { 1.0 }; if m == 0.0 { 0.0 } else { (arg(0)? / m).floor() * m } }
         "ABS" => arg(0)?.abs(),
-        "SQRT" => arg(0)?.sqrt(),
+        "SIGN" => { let x = arg(0)?; if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }
+        "SQRT" => { let x = arg(0)?; if x < 0.0 { return Err("#¡NUM!".into()) } x.sqrt() }
         "POWER" => arg(0)?.powf(arg(1)?),
+        "MOD" => { let d = arg(1)?; if d == 0.0 { return Err("#¡DIV/0!".into()) } let x = arg(0)?; x - d * (x / d).floor() }
+        "QUOTIENT" => { let d = arg(1)?; if d == 0.0 { return Err("#¡DIV/0!".into()) } (arg(0)? / d).trunc() }
         "PI" => std::f64::consts::PI,
         "EXP" => arg(0)?.exp(),
-        "LN" => arg(0)?.ln(),
-        "LOG10" => arg(0)?.log10(),
+        "LN" => { let x = arg(0)?; if x <= 0.0 { return Err("#¡NUM!".into()) } x.ln() }
+        "LOG10" => { let x = arg(0)?; if x <= 0.0 { return Err("#¡NUM!".into()) } x.log10() }
+        "LOG" => { let x = arg(0)?; let b = if args.len() > 1 { arg(1)? } else { 10.0 }; if x <= 0.0 || b <= 0.0 || b == 1.0 { return Err("#¡NUM!".into()) } x.ln() / b.ln() }
         "INT" => arg(0)?.floor(),
+        "SIN" => arg(0)?.sin(), "COS" => arg(0)?.cos(), "TAN" => arg(0)?.tan(),
+        "ASIN" => arg(0)?.asin(), "ACOS" => arg(0)?.acos(), "ATAN" => arg(0)?.atan(),
+        "ATAN2" => arg(1)?.atan2(arg(0)?),
+        "SINH" => arg(0)?.sinh(), "COSH" => arg(0)?.cosh(), "TANH" => arg(0)?.tanh(),
+        "DEGREES" => arg(0)?.to_degrees(), "RADIANS" => arg(0)?.to_radians(),
+        "LEN" => txt(0).chars().count() as f64,
+        "VALUE" => fv_num(&Fv::S(txt(0)))?,
+        "TRUE" => return Ok(Fv::B(true)),
+        "FALSE" => return Ok(Fv::B(false)),
         "IF" => {
-            let c = args.first().map(fv_num).unwrap_or(Ok(0.0))? != 0.0;
+            let c = fv_bool(args.first().unwrap_or(&Fv::B(false)))?;
             return Ok(args.get(if c { 1 } else { 2 }).cloned().unwrap_or(Fv::B(c)));
+        }
+        "IFS" => {
+            for pair in args.chunks(2) {
+                if pair.len() == 2 && fv_bool(&pair[0])? { return Ok(pair[1].clone()); }
+            }
+            return Err("#N/A".into());
+        }
+        "AND" => return Ok(Fv::B(all_vals(&args).iter().map(fv_bool).collect::<Result<Vec<_>, _>>()?.iter().all(|b| *b))),
+        "OR" => return Ok(Fv::B(all_vals(&args).iter().map(fv_bool).collect::<Result<Vec<_>, _>>()?.iter().any(|b| *b))),
+        "NOT" => return Ok(Fv::B(!fv_bool(args.first().unwrap_or(&Fv::B(false)))?)),
+        "CHOOSE" => { let k = arg(0)? as usize; return args.get(k).cloned().ok_or_else(|| "#¡VALOR!".to_string()) }
+        "CONCATENATE" | "CONCAT" | "TEXTJOIN" if f != "TEXTJOIN" => return Ok(Fv::S(all_vals(&args).iter().map(fv_text).collect())),
+        "TEXTJOIN" => { let sep = txt(0); let skip = args.get(1).map(fv_bool).transpose()?.unwrap_or(true); let parts: Vec<String> = all_vals(&args[2.min(args.len())..]).iter().map(fv_text).filter(|s| !(skip && s.is_empty())).collect(); return Ok(Fv::S(parts.join(&sep))) }
+        "UPPER" => return Ok(Fv::S(txt(0).to_uppercase())),
+        "LOWER" => return Ok(Fv::S(txt(0).to_lowercase())),
+        "TRIM" => return Ok(Fv::S(txt(0).split_whitespace().collect::<Vec<_>>().join(" "))),
+        "LEFT" => { let n = if args.len() > 1 { arg(1)? as usize } else { 1 }; return Ok(Fv::S(txt(0).chars().take(n).collect())) }
+        "RIGHT" => { let n = if args.len() > 1 { arg(1)? as usize } else { 1 }; let s: Vec<char> = txt(0).chars().collect(); return Ok(Fv::S(s[s.len().saturating_sub(n)..].iter().collect())) }
+        "MID" => { let st = (arg(1)? as usize).max(1) - 1; let n = arg(2)? as usize; return Ok(Fv::S(txt(0).chars().skip(st).take(n).collect())) }
+        "TEXT" => return Ok(Fv::S(fv_text(args.first().unwrap_or(&Fv::S(String::new()))))),
+        "ISBLANK" => return Ok(Fv::B(matches!(args.first(), Some(Fv::S(s)) if s.is_empty()))),
+        "ISNUMBER" => return Ok(Fv::B(matches!(args.first(), Some(Fv::N(_))))),
+        "ISTEXT" => return Ok(Fv::B(matches!(args.first(), Some(Fv::S(s)) if !s.is_empty()))),
+        "NA" => return Err("#N/A".into()),
+        "INDEX" => {
+            let l = all_vals(&args[..1.min(args.len())]);
+            let k = (arg(1)? as usize).max(1) - 1;
+            return l.get(k).cloned().ok_or_else(|| "#¡REF!".to_string());
+        }
+        "MATCH" => {
+            let want = args.first().cloned().unwrap_or(Fv::S(String::new()));
+            let l = all_vals(&args[1.min(args.len())..2.min(args.len())]);
+            let exact = args.len() > 2 && arg(2)? == 0.0;
+            let wn = fv_num(&want).ok();
+            let pos = if exact || wn.is_none() {
+                l.iter().position(|v| fv_text(v).eq_ignore_ascii_case(&fv_text(&want)) || (wn.is_some() && fv_num(v).ok() == wn))
+            } else {
+                l.iter().rposition(|v| fv_num(v).map(|x| x <= wn.unwrap_or(f64::NAN)).unwrap_or(false))
+            };
+            pos.map(|p| (p + 1) as f64).ok_or_else(|| "#N/A".to_string())?
         }
         _ => return Err(format!("la función {f} no se puede calcular")),
     }))
@@ -631,6 +879,12 @@ fn resolve_formulas(book: &mut Book) {
                 }
             }
             Err(e) => {
+                // shown in the document as Excel would show an error, so a
+                // table keeps its columns (and the reason goes to the log)
+                let shown = e.rsplit(": ").next().filter(|x| x.starts_with('#')).unwrap_or("#¡VALOR!").to_string();
+                if let Some(g) = book.sheets.get_mut(&sheet) {
+                    g.insert(p, Value::String(shown));
+                }
                 book.why_empty.insert((sheet, p), tr(
                     format!("la fórmula no tiene resultado guardado y Pyx no la sabe calcular ({e}). Ábrelo en Excel y guárdalo."),
                     format!("the formula has no saved result and Pyx cannot work it out ({e}). Open it in Excel and save it."),
@@ -778,6 +1032,17 @@ fn read_xlsx(p: &Path) -> Result<Book, String> {
         let (grid, extra) = zip_text(&mut z, &part).map(|x| sheet_cells(&x, &strings)).unwrap_or_default();
         for (p, f) in extra.formulas {
             pending.insert((n.clone(), p), f);
+        }
+        // A dragged formula: the cells after the first carry no text of their
+        // own; theirs is the first one's, its relative references shifted.
+        for (p, si) in &extra.shared_uses {
+            if grid.contains_key(p) || pending.contains_key(&(n.clone(), *p)) {
+                continue;
+            }
+            if let Some((m, f)) = extra.shared_master.get(si) {
+                let shifted = shift_refs(f, p.0 as i64 - m.0 as i64, p.1 as i64 - m.1 as i64);
+                pending.insert((n.clone(), *p), shifted);
+            }
         }
         merges.push((n.clone(), extra.merges));
         let f: HashMap<(u32, u32), String> = extra
@@ -932,16 +1197,17 @@ pub fn values(path: &str, sheet: Option<String>, refs: &[String]) -> Result<Vec<
             if (r2 - r1 + 1) as u64 * (c2 - c1 + 1) as u64 > 200_000 {
                 return fail(tr(format!("El rango {r} es demasiado grande."), format!("The range {r} is too large.")));
             }
-            // One cell that has no value because of its formula: say why.
-            if r1 == r2 && c1 == c2 && !grid.contains_key(&(r1, c1)) {
-                if let Some(why) = book.why_empty.get(&(name.clone(), (r1, c1))) {
-                    return fail(why.clone());
-                }
-            }
+            // Formulas Pyx could not work out: their cells show the error, and
+            // the reason travels with the value (a warning, not a failure).
+            let why: Vec<String> = (r1..=r2)
+                .flat_map(|row| (c1..=c2).map(move |col| (row, col)))
+                .filter_map(|pos| book.why_empty.get(&(name.clone(), pos)).cloned())
+                .take(3)
+                .collect();
             let rows = (r1..=r2).map(|row| (c1..=c2).map(|col| grid.get(&(row, col)).cloned().unwrap_or(Value::Null)).collect()).collect();
             let fm = book.formats.get(&name);
             let formats = (r1..=r2).map(|row| (c1..=c2).map(|col| fm.and_then(|m| m.get(&(row, col)).cloned())).collect()).collect();
-            Cells { ok: true, grid: rows, formats, error: String::new() }
+            Cells { ok: true, grid: rows, formats, error: why.join(" · ") }
         })
         .collect())
 }
@@ -973,6 +1239,38 @@ mod tests {
         put(&mut z, "xl/worksheets/sheet1.xml", r#"<worksheet><sheetData><row r="4"><c r="E4"><v>12.5</v></c><c r="F4" t="s"><v>0</v></c></row><row r="5"><c r="E5"><f>E4*2</f><v>25</v></c><c r="F5" t="s"><v>1</v></c></row></sheetData></worksheet>"#);
         put(&mut z, "xl/worksheets/sheet2.xml", r#"<worksheet><sheetData><row r="2"><c r="B2" t="inlineStr"><is><t>sobrecarga</t></is></c><c r="C2"><v>3.75</v></c></row></sheetData></worksheet>"#);
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn works_out_dragged_formulas_nested_ifs_with_text_and_errors() {
+        let p = tmp("formulas.xlsx");
+        {
+            let f = std::fs::File::create(&p).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let o = zip::write::SimpleFileOptions::default();
+            let put = |z: &mut zip::ZipWriter<std::fs::File>, n: &str, s: &str| { z.start_file(n, o).unwrap(); z.write_all(s.as_bytes()).unwrap(); };
+            put(&mut z, "xl/workbook.xml", r#"<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#);
+            put(&mut z, "xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#);
+            // row 65: sigma values; row 66: a nested IF dragged from D66 to G66 (shared formula, no saved results)
+            put(&mut z, "xl/worksheets/sheet1.xml", r#"<worksheet><sheetData>
+<row r="65"><c r="D65"><v>0.2</v></c><c r="E65"><v>0.45</v></c><c r="F65"><v>0.9</v></c><c r="G65"><v>3</v></c></row>
+<row r="66"><c r="D66" t="str"><f t="shared" ref="D66:G66" si="0">IF(D65&lt;0.35,"muy bien",IF(D65&lt;0.5,"bien",IF(D65&lt;1,"moderadam.","mal")))</f></c><c r="E66" t="str"><f t="shared" si="0"/></c><c r="F66" t="str"><f t="shared" si="0"/></c><c r="G66" t="str"><f t="shared" si="0"/></c></row>
+<row r="67"><c r="D67"><f>LOG(8,2)</f></c><c r="E67"><f>IFERROR(1/0,"—")</f></c><c r="F67"><f>1/0</f></c><c r="G67"><f>IF(D66="muy bien",1,0)</f></c><c r="H67"><f>STDEV.S(D65:G65)</f></c></row>
+</sheetData></worksheet>"#);
+            z.finish().unwrap();
+        }
+        let c = values(p.to_str().unwrap(), None, &["D66:G66".into(), "D67:H67".into()]).unwrap();
+        let row = |i: usize| c[i].grid[0].iter().map(|v| match v { Value::String(s) => s.clone(), Value::Number(n) => format!("{}", n.as_f64().unwrap()), other => format!("{other}") }).collect::<Vec<_>>();
+        assert_eq!(row(0), vec!["muy bien", "bien", "moderadam.", "mal"]);
+        let r1 = row(1);
+        assert_eq!(&r1[..4], &["3", "—", "#¡DIV/0!", "1"]);
+        assert!(r1[4].starts_with("1.27"), "{r1:?}");
+    }
+
+    #[test]
+    fn shifts_relative_references_only() {
+        assert_eq!(shift_refs("IF(D65<0.35,\"A1\",$B$2+C$3+$D4+SUM(E1:E3))", 1, 2), "IF(F66<0.35,\"A1\",$B$2+E$3+$D5+SUM(G2:G4))");
+        assert_eq!(shift_refs("'Hoja 1'!A1*LOG10(B2)", 0, 1), "'Hoja 1'!B1*LOG10(C2)");
     }
 
     #[test]
@@ -1049,7 +1347,8 @@ mod tests {
         assert_eq!(v[2].grid, vec![vec![serde_json::json!("arena")]]);
         assert_eq!(v[3].grid, vec![vec![serde_json::json!(11.0)]]);
         assert_eq!(v[4].grid, vec![vec![serde_json::json!("1.57 kg")]]);
-        assert!(!v[5].ok && v[5].error.contains("VLOOKUP"));
+        // shown as an error in the document (the table keeps its columns), with the reason
+        assert!(v[5].ok && v[5].error.contains("VLOOKUP") && v[5].grid == vec![vec![serde_json::json!("#¡VALOR!")]], "{:?}", v[5].grid);
     }
 
     #[test]

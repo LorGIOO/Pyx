@@ -10,7 +10,7 @@
 
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { StateEffect } from '@codemirror/state';
-import { findSheetCommands, parseCellOptions, gridTeX, XlNum } from '../compile/sheets.js';
+import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest } from '../compile/sheets.js';
 import { isTauri, sheetValues } from '../core/platform.js';
 import { joinPath, dirOf } from '../core/paths.js';
 import { state as appState } from '../core/state.js';
@@ -30,7 +30,8 @@ function plain(tex) {
     .replace(/\\%/g, '%').replace(/\\([&$#_{}])/g, '$1')
     .replace(/\\textbackslash\{\}/g, '\\')
     .replace(/\\\\/g, '⏎').replace(/\s*&\s*/g, ' │ ')
-    .replace(/\\[a-zA-Z]+\{([^{}]*)\}/g, '$1');
+    .replace(/\\[a-zA-Z]+\{([^{}]*)\}/g, '$1')
+    .replace(/(^|[^\\])[{}]/g, '$1'); // the braces around a text
 }
 
 class Ghost extends WidgetType {
@@ -50,12 +51,13 @@ const rootDirOf = new Map(); // doc id -> main document folder
 
 function cellsIn(view) {
   const text = view.state.doc.toString();
-  if (text.indexOf('\\celda') < 0) return [];
+  if (!/\\(?:celda|cell)/.test(text)) return [];
   let link = null;
   const out = [];
   for (const c of findSheetCommands(text)) {
     if (c.kind === 'hoja') link = { path: c.arg, sheet: c.opt };
-    else out.push({ ...c, link });
+    // each cell with its own sheet / workbook when its options name one
+    else out.push({ ...c, link: linkFor(link, parseCellOptions(c.opt)) });
   }
   return out;
 }
@@ -79,6 +81,13 @@ function decos(view) {
     const v = k && cache.get(k);
     if (!v) continue;
     if (!v.ok) { b.push(Decoration.widget({ widget: new Ghost(v.error, true), side: 1 }).range(c.end)); continue; }
+    if (c.kind === 'celdaif') {
+      // the test and which branch it picks: «0.42 → sí» / «0.42 → no»
+      const x = v.grid && v.grid[0] && v.grid[0][0];
+      const yes = cellTest(x, c.test);
+      b.push(Decoration.widget({ widget: new Ghost(`${x ?? '∅'} ${c.test} → ${yes ? t('sí', 'yes') : t('no', 'no')}`, false), side: 1 }).range(c.end));
+      continue;
+    }
     const o = parseCellOptions(c.opt);
     const empty = v.grid.every((row) => row.every((x) => x == null || x === ''));
     // as Excel shows each number (its cell format), like the PDF

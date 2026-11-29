@@ -208,15 +208,9 @@ export function excelFormat(v, code, { comma = false, en = false, safe = false }
     let out;
     if (isDateCode(codeOnly) && !/[0#?]/.test(codeOnly.replace(/\.0+/g, ''))) out = formatDate(x, toks, en);
     else if (safe) {
-      // the number with the format's decimals, and nothing else
-      if (/%/.test(codeOnly) || /E[+-]/i.test(codeOnly)) return null;
-      const dec = ((codeOnly.split('.')[1] || '').match(/^[0#?]*/) || [''])[0];
-      const minDec = (dec.match(/0/g) || []).length;
-      let t = Math.abs(v).toFixed(dec.length);
-      if (dec.length > minDec) t = t.replace(new RegExp(`\\.?0{0,${dec.length - minDec}}$`), (m) => (m.startsWith('.') && minDec === 0 ? '' : m.replace(/0+$/, '')));
-      t = t.replace(/\.$/, '');
-      out = (v < 0 ? '-' : '') + (comma ? t.replace('.', '{,}') : t);
-      return out;
+      // a number stays as Excel SAVED it: the document decides its look
+      // (siunitx columns, \\num, a format of its own in the brackets)
+      return null;
     } else {
       out = formatNumberCode(x, toks, { comma });
       // a negative number in the positive section keeps its minus sign

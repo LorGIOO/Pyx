@@ -2,80 +2,124 @@
 // delete rows and columns (keeping the column spec in sync), toggle \hline.
 // Operates on the innermost tabular-like environment around the caret.
 
-const TABLE_ENVS = ['tabular', 'tabularx', 'array', 'longtable', 'supertabular', 'matrix',
-  'pmatrix', 'bmatrix', 'vmatrix', 'Bmatrix', 'Vmatrix'];
+const TABLE_ENVS = ['tabular', 'tabularx', 'tabulary', 'tabular*', 'array', 'longtable', 'xltabular', 'supertabular',
+  'tabu', 'longtabu', 'tblr', 'longtblr', 'talltblr', 'NiceTabular', 'NiceArray', 'NiceTabularX',
+  'matrix', 'pmatrix', 'bmatrix', 'vmatrix', 'Bmatrix', 'Vmatrix', 'smallmatrix', 'cases', 'aligned', 'align', 'align*'];
 
-// Split a row into cells on unescaped & (so \& stays inside a cell).
-function splitCells(row) {
-  return row.split(/(?<!\\)&/);
+/** Top-level pieces of `text`, split where `isSep(text, i)` returns the
+ *  separator's length: never inside braces or after a backslash. Returns
+ *  { parts, seps } with the separators as written (so \\[2pt] survives). */
+function splitTop(text, isSep) {
+  const parts = [];
+  const seps = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\') {
+      const n = depth === 0 ? isSep(text, i) : 0;
+      if (n) { parts.push(text.slice(from, i)); seps.push(text.slice(i, i + n)); i += n - 1; from = i + 1; continue; }
+      i++; // an escaped character: \& \{ \\…
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}') depth = Math.max(0, depth - 1);
+    else if (depth === 0) {
+      const n = isSep(text, i);
+      if (n) { parts.push(text.slice(from, i)); seps.push(text.slice(i, i + n)); i += n - 1; from = i + 1; }
+    }
+  }
+  parts.push(text.slice(from));
+  return { parts, seps };
 }
-// Split a body into rows on \\ (with optional [len]); keep no empty tail logic here.
-function splitRows(body) {
-  return body.split(/\\\\(?:\s*\[[^\]]*\])?/);
+// rows end at \\ (with an optional [length]) or \tabularnewline
+const rowSep = (t, i) => {
+  if (t.startsWith('\\\\', i)) { const m = /^\\\\\*?(?:\s*\[[^\]]*\])?/.exec(t.slice(i)); return m[0].length; }
+  if (t.startsWith('\\tabularnewline', i) && !/[A-Za-z]/.test(t[i + 15] || '')) return 15;
+  return 0;
+};
+const cellSep = (t, i) => (t[i] === '&' ? 1 : 0);
+const join = ({ parts, seps }, sepDefault) => parts.map((p, k) => p + (k < parts.length - 1 ? (seps[k] ?? sepDefault) : '')).join('');
+
+function splitCells(row) { return splitTop(row, cellSep).parts; }
+
+/** Does a brace group look like a column specification (|l|P{1}{3}|S[…]|)? */
+function isSpec(str) {
+  let t = String(str);
+  let prev;
+  do { prev = t; t = t.replace(/\{[^{}]*\}/g, ''); } while (t !== prev); // drop {…} arguments
+  t = t.replace(/\[[^\]]*\]/g, '').replace(/\\[A-Za-z@]+/g, '');
+  return /^[\s|A-Za-z!@<>*:.0-9-]*$/.test(t) && /[A-Za-z]/.test(t) && !/^\s*[0-9.]/.test(t);
 }
 
-// Locate the innermost table environment containing `pos`. Returns null or
-// { envFrom, envTo, name, specFrom, specTo, bodyFrom, bodyTo }.
+// Locate the innermost table environment containing `pos`: a known one, or
+// any environment whose body has cells (& … \\) — \begin{tablagris}{…}.
 function findTable(text, pos) {
-  const begin = /\\begin\{(tabular\*?|tabularx|array|longtable|supertabular|[pbvB]?matrix|Vmatrix)\}/g;
+  const begin = /\\begin\{([A-Za-z@]+\*?)\}/g;
   let m, best = null;
   while ((m = begin.exec(text))) {
-    const name = m[1].replace('*', '');
-    if (!TABLE_ENVS.includes(name)) continue;
-    // Match the corresponding \end (nesting-aware for the same name).
-    const endRe = new RegExp(`\\\\(begin|end)\\{${name}\\*?\\}`, 'g');
+    if (m.index > pos) break;
+    const name = m[1];
+    if (['document', 'table', 'figure', 'center', 'itemize', 'enumerate', 'description', 'equation', 'minipage'].includes(name.replace('*', ''))) continue;
+    // its \end, counting nested ones of the same name
+    const esc = name.replace('*', '\\*');
+    const endRe = new RegExp(`\\\\(begin|end)\\{${esc}\\}`, 'g');
     endRe.lastIndex = m.index;
     let depth = 0, endIdx = -1, em;
     while ((em = endRe.exec(text))) {
       if (em[1] === 'begin') depth++;
       else if (--depth === 0) { endIdx = em.index; break; }
     }
-    if (endIdx < 0) continue;
-    if (pos < m.index || pos > endIdx) continue;
-    // Parse args after \begin{name}: optional [pos], tabularx width {..},
-    // then the column spec {..}.
+    if (endIdx < 0 || pos < m.index || pos > endIdx) continue;
+    // its arguments: [pos] and brace groups; the column spec is the last
+    // group that looks like one (a width such as {\textwidth} is skipped)
     let i = m.index + m[0].length;
-    const skipWs = () => { while (i < text.length && /\s/.test(text[i])) i++; };
-    const skipBracket = () => { skipWs(); if (text[i] === '[') { const c = text.indexOf(']', i); i = c < 0 ? i : c + 1; } };
-    const readBrace = () => {
-      skipWs();
-      if (text[i] !== '{') return null;
-      let d = 0, s = i;
-      for (; i < text.length; i++) { if (text[i] === '{') d++; else if (text[i] === '}' && --d === 0) { i++; break; } }
-      return [s + 1, i - 1];
-    };
-    skipBracket();
-    if (name === 'tabularx' || name === 'tabular*') readBrace(); // width arg
+    const skipWs = () => { while (i < text.length && /[ \t]/.test(text[i])) i++; };
     let spec = null;
-    if (!name.endsWith('matrix')) spec = readBrace(); // matrices have no spec
-    const bodyFrom = i;
+    for (let guard = 0; guard < 4; guard++) {
+      skipWs();
+      if (text[i] === '[') { const c = text.indexOf(']', i); if (c < 0) break; i = c + 1; continue; }
+      if (text[i] !== '{') break;
+      let d = 0, s0 = i;
+      for (; i < text.length; i++) { if (text[i] === '\\') { i++; continue; } if (text[i] === '{') d++; else if (text[i] === '}' && --d === 0) { i++; break; } }
+      const inner = [s0 + 1, i - 1];
+      if (isSpec(text.slice(inner[0], inner[1]))) spec = inner;
+    }
+    const known = TABLE_ENVS.includes(name);
+    const bodyText = text.slice(i, endIdx);
+    if (!known && !(spec && /&|\\\\/.test(bodyText))) continue;
     best = {
-      envFrom: m.index, envTo: endIdx, name,
+      envFrom: m.index, envTo: endIdx, name: name.replace('*', ''),
       specFrom: spec ? spec[0] : -1, specTo: spec ? spec[1] : -1,
-      bodyFrom, bodyTo: endIdx,
+      bodyFrom: i, bodyTo: endIdx,
     };
   }
   return best;
 }
 
-// Walk the column letters of a spec like |l|p{2cm}r|, calling cb(n, i, end)
-// per column: n = column index, [i, end) covers the letter AND its {width}
-// group for p/m/b columns. cb returning true stops the walk. ONE scanner —
-// insert/remove/align all count columns identically (they used to diverge).
+// Walk the columns of a spec like |l|p{2cm}r|P{1}{3}S[…]|, calling
+// cb(n, i, end) per column: [i, end) covers the letter and its {…}/[…]
+// arguments. >{…} <{…} @{…} !{…} and | are not columns. ONE scanner —
+// insert/remove/align all count columns identically.
 function scanSpec(spec, cb) {
   let count = -1;
-  for (let i = 0; i < spec.length; i++) {
-    const ch = spec[i];
-    if (!'lcrpmb'.includes(ch)) continue;
-    count++;
-    let end = i + 1;
-    if ('pmb'.includes(ch) && spec[end] === '{') {
+  const skipGroups = (j) => {
+    while (j < spec.length && (spec[j] === '{' || spec[j] === '[')) {
+      const open = spec[j], close = open === '{' ? '}' : ']';
       let d = 0;
-      for (let j = end; j < spec.length; j++) {
-        if (spec[j] === '{') d++;
-        else if (spec[j] === '}' && --d === 0) { end = j + 1; break; }
+      for (; j < spec.length; j++) {
+        if (spec[j] === open) d++;
+        else if (spec[j] === close && --d === 0) { j++; break; }
       }
     }
+    return j;
+  };
+  for (let i = 0; i < spec.length; i++) {
+    const ch = spec[i];
+    if ('<>@!'.includes(ch)) { i = skipGroups(i + 1) - 1; continue; }
+    if (ch === '*') { i = skipGroups(i + 1) - 1; continue; } // *{n}{…}: left alone
+    if (!/[A-Za-z]/.test(ch)) continue;
+    count++;
+    const end = skipGroups(i + 1);
     if (cb(count, i, end) === true) return;
     i = end - 1;
   }
@@ -85,28 +129,27 @@ function scanSpec(spec, cb) {
 function locate(table, text, pos) {
   const body = text.slice(table.bodyFrom, table.bodyTo);
   const rel = Math.max(0, pos - table.bodyFrom);
-  const rows = splitRows(body);
-  let acc = 0, rowIdx = 0;
+  const split = splitTop(body, rowSep);
+  const rows = split.parts;
+  let acc = 0, rowIdx = rows.length - 1;
   for (let r = 0; r < rows.length; r++) {
-    const len = rows[r].length + 2; // approx for the \\ delimiter
-    if (rel <= acc + len) { rowIdx = r; break; }
-    acc += len;
-    rowIdx = r;
+    const end = acc + rows[r].length + (split.seps[r] || '').length;
+    if (rel <= acc + rows[r].length || rel < end) { rowIdx = r; break; }
+    acc = end;
   }
-  const within = rel - acc;
-  const cells = splitCells(rows[rowIdx] || '');
-  let cacc = 0, colIdx = 0;
-  for (let c = 0; c < cells.length; c++) {
-    const len = cells[c].length + 1;
-    if (within <= cacc + len) { colIdx = c; break; }
-    cacc += len; colIdx = c;
+  const within = Math.max(0, rel - acc);
+  const cells = splitTop(rows[rowIdx] || '', cellSep);
+  let cacc = 0, colIdx = cells.parts.length - 1;
+  for (let c = 0; c < cells.parts.length; c++) {
+    if (within <= cacc + cells.parts[c].length) { colIdx = c; break; }
+    cacc += cells.parts[c].length + 1;
   }
-  return { body, rows, rowIdx, colIdx };
+  return { body, rows, seps: split.seps, rowIdx, colIdx };
 }
 
 // Is this row segment a real data row (has cells) vs just \hline/whitespace?
 function isDataRow(seg) {
-  return splitCells(seg).some((c) => c.replace(/\\hline|\\toprule|\\midrule|\\bottomrule|\s/g, '') !== '');
+  return splitCells(seg).some((c) => c.replace(/\\(hline|toprule|midrule|bottomrule|cline\{[^}]*\}|cmidrule(\([^)]*\))?\{[^}]*\}|addlinespace(\[[^\]]*\])?)|%[^\n]*|\s/g, '') !== '');
 }
 
 function rebuild(view, table, newBody, newSpec) {
@@ -127,23 +170,36 @@ function withTable(view, fn) {
   return true;
 }
 
+/** Cells in a data row near `rowIdx` (the current row may be a rule line). */
+function columnsNear(rows, rowIdx, specCols) {
+  for (const r of [rowIdx, rowIdx - 1, rowIdx + 1, ...rows.keys()]) {
+    if (rows[r] != null && isDataRow(rows[r])) return Math.max(1, splitCells(rows[r]).length);
+  }
+  return Math.max(1, specCols || 1);
+}
+function specColumns(table, text) {
+  if (table.specFrom < 0) return 0;
+  let n = 0;
+  scanSpec(text.slice(table.specFrom, table.specTo), () => { n++; });
+  return n;
+}
+
 /* ---------------- operations ---------------- */
 export function tableAddRow(view, above = false) {
   return withTable(view, (v, table, text, pos) => {
-    const { rows, rowIdx } = locate(table, text, pos);
-    const cols = Math.max(1, splitCells(rows[rowIdx] || '').length);
-    const empty = ' ' + Array(cols).fill('').join(' & ') + ' ';
-    // Insert "<empty> \\\n" after (or before) the current row's \\.
-    const rowsOut = rows.slice();
+    const { rows, seps, rowIdx } = locate(table, text, pos);
+    const cols = columnsNear(rows, rowIdx, specColumns(table, text));
+    const empty = '\n  ' + Array(cols).fill('').join(' & ') + ' ';
     const insAt = above ? rowIdx : rowIdx + 1;
-    rowsOut.splice(insAt, 0, '\n' + empty);
-    rebuild(v, table, rowsOut.join('\\\\'));
+    rows.splice(insAt, 0, empty);
+    seps.splice(insAt, 0, '\\\\');
+    rebuild(v, table, join({ parts: rows, seps }, '\\\\'));
   });
 }
 
 export function tableAddColumn(view) {
   return withTable(view, (v, table, text, pos) => {
-    const { rows, colIdx } = locate(table, text, pos);
+    const { rows, seps, colIdx } = locate(table, text, pos);
     const out = rows.map((seg) => {
       if (!isDataRow(seg)) return seg;
       const cells = splitCells(seg);
@@ -155,23 +211,25 @@ export function tableAddColumn(view) {
       const s = text.slice(table.specFrom, table.specTo);
       spec = insertSpecColumn(s, colIdx);
     }
-    rebuild(v, table, out.join('\\\\'), spec);
+    rebuild(v, table, join({ parts: out, seps }, '\\\\'), spec);
   });
 }
 
 export function tableDeleteRow(view) {
   return withTable(view, (v, table, text, pos) => {
-    const { rows, rowIdx } = locate(table, text, pos);
+    const { rows, seps, rowIdx } = locate(table, text, pos);
     if (!isDataRow(rows[rowIdx])) return;
-    const out = rows.slice();
-    out.splice(rowIdx, 1);
-    rebuild(v, table, out.join('\\\\'));
+    // the row and the \\ that ends it (the last row: the one before it)
+    const k = rowIdx < seps.length ? rowIdx : rowIdx - 1;
+    rows.splice(rowIdx, 1);
+    if (k >= 0) seps.splice(k, 1);
+    rebuild(v, table, join({ parts: rows, seps }, '\\\\'));
   });
 }
 
 export function tableDeleteColumn(view) {
   return withTable(view, (v, table, text, pos) => {
-    const { rows, colIdx } = locate(table, text, pos);
+    const { rows, seps, colIdx } = locate(table, text, pos);
     const out = rows.map((seg) => {
       if (!isDataRow(seg)) return seg;
       const cells = splitCells(seg);
@@ -181,18 +239,18 @@ export function tableDeleteColumn(view) {
     });
     let spec = null;
     if (table.specFrom >= 0) spec = removeSpecColumn(text.slice(table.specFrom, table.specTo), colIdx);
-    rebuild(v, table, out.join('\\\\'), spec);
+    rebuild(v, table, join({ parts: out, seps }, '\\\\'), spec);
   });
 }
 
 // Insert/remove a \hline at the start of the current row.
 export function tableToggleHline(view) {
   return withTable(view, (v, table, text, pos) => {
-    const { rows, rowIdx } = locate(table, text, pos);
+    const { rows, seps, rowIdx } = locate(table, text, pos);
     const out = rows.slice();
     if (/\\hline/.test(out[rowIdx])) out[rowIdx] = out[rowIdx].replace(/\s*\\hline/, '');
     else out[rowIdx] = out[rowIdx].replace(/^(\s*)/, '$1\\hline\n');
-    rebuild(v, table, out.join('\\\\'));
+    rebuild(v, table, join({ parts: out, seps }, '\\\\'));
   });
 }
 
@@ -227,7 +285,12 @@ function insertSpecColumn(spec, afterCol) {
 function removeSpecColumn(spec, col) {
   let out = null;
   scanSpec(spec, (n, i, end) => {
-    if (n === col) { out = spec.slice(0, i) + spec.slice(end); return true; }
+    if (n === col) {
+      // |l|X|r| without X is |l|r|, not |l||r|
+      const cut = spec[i - 1] === '|' && spec[end] === '|' ? end + 1 : end;
+      out = spec.slice(0, i) + spec.slice(cut);
+      return true;
+    }
   });
   return out ?? spec;
 }

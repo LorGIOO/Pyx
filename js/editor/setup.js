@@ -46,6 +46,7 @@ import {
 import { bookmarks, toggleBookmarkAtCursor, nextBookmark, prevBookmark } from './bookmarks.js';
 import { calcCompletions, pyBraceTrigger } from './autocomplete.js';
 import { pyGhost } from './py-ghost.js';
+import { latexPairs } from './latex-pairs.js';
 import { symbolRender } from './symbol-render.js';
 import { cellGhost } from './cell-ghost.js';
 import { pyLint } from './py-lint.js';
@@ -150,7 +151,9 @@ function editorOptions() {
   if (gv('indentGuidesOn') !== false) ext.push(indentGuides);
   if (gv('activeLine') !== false) ext.push(highlightActiveLine(), highlightActiveLineGutter());
   if (gv('matchBrackets') !== false) ext.push(bracketMatching());
-  if (gv('closeBrackets') !== false) ext.push(closeBrackets());
+  // ( [ { always close (and \[ \]), a selection goes inside a bracket or
+  // a command; CodeMirror's own closeBrackets still does the quotes.
+  if (gv('closeBrackets') !== false) ext.push(latexPairs, closeBrackets());
   if (gv('selectionMatches') !== false) ext.push(highlightSelectionMatches());
   if (gv('showWhitespace') === true) ext.push(highlightWhitespace());
   if (gv('showTrailingWs') === true) ext.push(highlightTrailingWhitespace());

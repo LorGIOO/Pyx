@@ -728,11 +728,15 @@ function applyFit() {
   const i = Math.max(0, Math.min(pageCount() - 1, currentVisiblePage() - 1));
   let s = getScale();
   // A page grown for margin notes fits like the usual page.
-  const w = isGrown(i, pageWpx(i)) && s ? usualW / s : baseW[i], h = baseH[i];
-  if (mode === 'width') s = availW / w;
+  let w = isGrown(i, pageWpx(i)) && s ? usualW / s : baseW[i];
+  const h = baseH[i];
+  // Two pages side by side: the pair fits, not one page.
+  let room = availW;
+  if (pdfLayout() === 'spread') { w *= 2; room = availW - GAP; }
+  if (mode === 'width') s = room / w;
   else if (mode === 'height') s = availH / h;
-  else if (mode === 'page') s = Math.min(availW / w, availH / h);
-  else if (mode === 'text') s = availW / (w * 0.74);
+  else if (mode === 'page') s = Math.min(room / w, availH / h);
+  else if (mode === 'text') s = room / (w * 0.74);
   setScale(clampScale(s));
 }
 
@@ -2144,7 +2148,9 @@ createRoot(() => createEffect(on(() => general.pdfLayout, () => {
   const pg = currentVisiblePage();
   if (getFitMode() !== 'none') applyFit();
   recomputeGeometry();
+  if (getFitMode() !== 'none') { applyFit(); recomputeGeometry(); }
   goToPage(pg);
+  centerHorizontally();
   renderVisible();
 }, { defer: true })));
 

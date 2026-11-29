@@ -1549,7 +1549,10 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       // A document made by «Comparar versiones» with its corrections hidden:
       // the current version alone. These come before the document's own
       // \providecommand definitions, which then leave them alone.
-      + (general.diffMarks === 'hidden' && allText.includes('%DIF PREAMBLE EXTENSION ADDED BY PYX') ? DIFF_HIDE : '');
+      + (general.diffMarks === 'hidden' && allText.includes('%DIF PREAMBLE EXTENSION ADDED BY PYX') ? DIFF_HIDE : '')
+      // «Vista previa rápida»: a live compile draws images as boxes of their
+      // size (graphicx / pdfpages in draft) — the layout is the same.
+      + (!showViewer && general.liveDraft === true ? '\\PassOptionsToPackage{draft}{graphicx}\\PassOptionsToPackage{draft}{pdfpages}' : '');
 
     /* \hoja / \celda: read every cell the project places, one call per
      * workbook and sheet, before the copies are written. A chapter with no
@@ -1892,6 +1895,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       + `${tm.warm ? ', preámbulo ya cargado' : ''})\n`
       + (passesMs ? `  pasadas     : ${passesMs}`
         + `${tm.tools_ms ? `; bibliografía e índices ${tm.tools_ms} ms` : ''}`
+        + `${tm.driver_ms ? `; PDF (xdvipdfmx, una vez) ${tm.driver_ms} ms` : ''}`
         + `; antes ${tm.prep_ms || 0} ms; PDF y lista de archivos ${tm.finish_ms || 0} ms`
         + `${tm.wait_ms > 20 ? `; en espera ${tm.wait_ms} ms` : ''}\n` : '')
       + `Preparación   : ${Math.round(phase.prep)} ms leer el proyecto, ${Math.round(phase.build)} ms escribir las copias\n`

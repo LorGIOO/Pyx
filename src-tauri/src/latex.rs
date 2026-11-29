@@ -64,6 +64,8 @@ pub struct Timings {
     pub passes_ms: Vec<u64>,
     /// BibTeX, Biber, makeindex.
     pub tools_ms: u64,
+    /// XeLaTeX's PDF driver (xdvipdfmx), run once after the last pass.
+    pub driver_ms: u64,
     /// After the last pass: checking the PDF, copying it, listing the inputs.
     pub finish_ms: u64,
     pub total_ms: u64,
@@ -1178,6 +1180,30 @@ fn lock_down(cmd: &mut Command, out_dir: &Path, engine: bool) {
 }
 
 /// The `-output-driver` argument for this engine, if it takes one.
+/// XeLaTeX's own PDF driver, next to it (or on the PATH).
+///
+/// XeLaTeX writes an .xdv and xdvipdfmx turns it into the PDF — where a
+/// figure-heavy report spends most of a pass (every image decoded and
+/// compressed again). Run inside xelatex, the driver ran on EVERY pass that
+/// might be the last; when TeX then asked for one more pass (a new label, the
+/// table of contents) that whole PDF was thrown away. Run apart, once, after
+/// the last pass, it never runs for nothing — and its time is shown apart.
+fn xdvipdfmx_for(engine_cmd: &str) -> Option<PathBuf> {
+    let p = Path::new(engine_cmd);
+    let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    if name != "xelatex" {
+        return None;
+    }
+    let exe = if cfg!(windows) { "xdvipdfmx.exe" } else { "xdvipdfmx" };
+    match p.parent().filter(|d| !d.as_os_str().is_empty()) {
+        Some(dir) => {
+            let c = dir.join(exe);
+            c.is_file().then_some(c)
+        }
+        None => Some(PathBuf::from(exe)),
+    }
+}
+
 fn pdf_driver_arg(engine_cmd: &str) -> Option<&'static str> {
     let name = Path::new(engine_cmd).file_stem().and_then(|s| s.to_str()).unwrap_or(engine_cmd).to_ascii_lowercase();
     (name == "xelatex" && FAST_PDF.load(std::sync::atomic::Ordering::Relaxed))
@@ -2851,6 +2877,10 @@ fn compile_locked(
         log.push_str("===== Pyx: compilación detenida =====\nCompilación detenida por el usuario.\n");
     };
 
+    let xdv_driver = xdvipdfmx_for(&engine_cmd);
+    let split_driver = xdv_driver.is_some();
+    // Did the last pass leave an .xdv (and no PDF) for the driver?
+    let mut xdv_pending = false;
     let mut i = 0;
     while i < MAX_PASSES {
         // "Detener" between two passes, or while a tool ran: no engine was
@@ -2888,7 +2918,11 @@ fn compile_locked(
         // reads. xelatex has no -draftmode, but `-no-pdf` skips its PDF driver
         // (xdvipdfmx) the same way — exactly what latexmk does.
         let final_pass = i + 1 >= passes;
-        if !final_pass {
+        // XeLaTeX with its driver apart: no pass writes the PDF (see
+        // xdvipdfmx_for); the driver runs once after the loop.
+        if final_pass && split_driver {
+            cmd.arg("-no-pdf");
+        } else if !final_pass {
             match engine {
                 "pdflatex" | "lualatex" => {
                     cmd.arg("-draftmode");
@@ -2902,7 +2936,7 @@ fn compile_locked(
             cmd.arg(format!("-jobname={j}"));
         }
         // The pass that writes the PDF writes it fast (see FAST_PDF).
-        if final_pass {
+        if final_pass && !split_driver {
             if let Some(driver) = pdf_driver_arg(&engine_cmd) {
                 cmd.arg(driver);
             }
@@ -2935,6 +2969,7 @@ fn compile_locked(
         };
         timings.passes_ms.push(t_pass.elapsed().as_millis() as u64);
         timings.warm |= warmed;
+        xdv_pending = split_driver && !warmed;
 
         log.push_str(&format!(
             "===== Pasada {} ({}{}) =====\n",
@@ -3049,6 +3084,40 @@ fn compile_locked(
     // directory, side by side, which is exactly where the `synctex` CLI expects
     // to find the index for a given PDF. The user's folder keeps only what the
     // user put in it.
+    if let (true, None, Some(drv)) = (xdv_pending, stopped.as_ref(), xdv_driver.as_ref()) {
+        let xdv = out_dir.join(format!("{out_name}.xdv"));
+        if xdv.is_file() {
+            let t_drv = std::time::Instant::now();
+            let mut c = Command::new(drv);
+            c.current_dir(&out_dir).arg("-q").arg("-E");
+            if FAST_PDF.load(std::sync::atomic::Ordering::Relaxed) {
+                c.arg("-z").arg("1");
+            }
+            c.arg("-o").arg(&pdf).arg(&xdv).env("TEXINPUTS", texinputs(&out_dir, search_dirs));
+            lock_down(&mut c, &out_dir, true);
+            crate::quiet(&mut c);
+            match run_watched(c, Limits::default()) {
+                Ok(r) => {
+                    if !r.stderr.trim().is_empty() || !r.stdout.trim().is_empty() {
+                        log.push_str("===== xdvipdfmx =====\n");
+                        log.push_str(&r.stdout);
+                        log.push_str(&r.stderr);
+                        log.push('\n');
+                    }
+                    if let Some((code, why)) = r.stopped {
+                        log.push_str(&format!("===== Pyx: xdvipdfmx detenido =====\n{why}\n"));
+                        stop_why = why;
+                        stopped = Some(code);
+                    }
+                }
+                Err(e) => {
+                    log.push_str(&format!("===== Pyx: no se pudo ejecutar xdvipdfmx ({e}) =====\n"));
+                }
+            }
+            timings.driver_ms = t_drv.elapsed().as_millis() as u64;
+            let _ = std::fs::remove_file(&xdv);
+        }
+    }
     let t_fin = std::time::Instant::now();
     let (pdf_fresh, info) = settle_pdf(&mut park, &out_dir, &out_name, engine, &mut log);
 

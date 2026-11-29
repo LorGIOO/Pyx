@@ -23,7 +23,7 @@ import {
   noteWidth, noteHeight, tboxHeight, NOTE_FONT, onNoteIcon,
 } from './annot-geom.js';
 import { t } from '../core/i18n.js';
-import { rulerSnapStart, rulerSnap } from './rulers.jsx';
+import { rulerSnapStart, rulerSnap } from './rulers-core.js';
 
 export { mergeLineRects, smoothPath, hitTest, bbox } from './annot-geom.js';
 

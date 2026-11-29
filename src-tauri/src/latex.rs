@@ -3089,7 +3089,10 @@ fn compile_locked(
         if xdv.is_file() {
             let t_drv = std::time::Instant::now();
             let mut c = Command::new(drv);
-            c.current_dir(&out_dir).arg("-q").arg("-E");
+            // From the PROJECT's folder, like the engine: images and PDFs are
+            // named relative to it (`./portada.pdf`). Run from the working
+            // folder, the driver did not find them and wrote no PDF at all.
+            c.current_dir(dir).arg("-q").arg("-E");
             if FAST_PDF.load(std::sync::atomic::Ordering::Relaxed) {
                 c.arg("-z").arg("1");
             }
@@ -3115,6 +3118,56 @@ fn compile_locked(
                 }
             }
             timings.driver_ms = t_drv.elapsed().as_millis() as u64;
+            // Never worse than before: if the driver apart did not leave a
+            // complete, fresh PDF (whatever the reason), the last pass is run
+            // once more the way it always was, with xelatex's own driver.
+            let fresh = std::fs::metadata(&pdf)
+                .and_then(|m| m.modified())
+                .map(|t| t.elapsed().map(|e| e.as_millis() as u64 <= timings.driver_ms + 2000).unwrap_or(true))
+                .unwrap_or(false);
+            let cancelled = stopped.as_deref() == Some("cancelado") || stop_asked(seq);
+            if !cancelled && !(fresh && pdf_complete(&pdf)) {
+                log.push_str("===== Pyx: el PDF se escribe con la última pasada, como antes =====\n");
+                stopped = None;
+                stop_why.clear();
+                let mut cmd = Command::new(&engine_cmd);
+                if let Some(a) = miktex_installer_arg(&engine_cmd) {
+                    cmd.arg(a);
+                }
+                cmd.current_dir(dir)
+                    .arg("-interaction=nonstopmode")
+                    .arg("-synctex=1")
+                    .arg(format!("-output-directory={}", out_dir.display()))
+                    .env("TEXINPUTS", texinputs(&out_dir, search_dirs));
+                lock_down(&mut cmd, &out_dir, true);
+                if let Some(j) = jobname.as_ref() {
+                    cmd.arg(format!("-jobname={j}"));
+                }
+                if let Some(driver) = pdf_driver_arg(&engine_cmd) {
+                    cmd.arg(driver);
+                }
+                cmd.arg("-recorder");
+                crate::quiet(&mut cmd);
+                cmd.arg(&file);
+                let t_pass = std::time::Instant::now();
+                match run_watched(cmd, Limits::default()) {
+                    Ok(run) => {
+                        timings.passes_ms.push(t_pass.elapsed().as_millis() as u64);
+                        let out = strip_warm_marker(run.stdout);
+                        log.push_str(&out);
+                        log.push_str(&run.stderr);
+                        log.push('\n');
+                        last_pass = format!("{out}\n{}", run.stderr);
+                        clean = run.success;
+                        if let Some((code, why)) = run.stopped {
+                            stop_why = why;
+                            stopped = Some(code);
+                            clean = false;
+                        }
+                    }
+                    Err(e) => log.push_str(&format!("===== Pyx: no se pudo repetir la pasada ({e}) =====\n")),
+                }
+            }
             let _ = std::fs::remove_file(&xdv);
         }
     }
@@ -3315,6 +3368,28 @@ Texto del capitulo dos.
         fs::create_dir_all(&proj).unwrap();
         fs::create_dir_all(&work).unwrap();
         (base, proj, work)
+    }
+
+    /// XeLaTeX's driver runs apart (xdvipdfmx_for): it must find the images
+    /// the document names relative to the PROJECT, not to the working folder.
+    #[test]
+    fn xelatex_writes_the_pdf_with_images_relative_to_the_project() {
+        let _turn = engine_turn();
+        if !engine_works("xelatex") {
+            return;
+        }
+        let (base, proj, work) = scratch("xdvimg");
+        // a one-page PDF to include, in the project folder
+        fs::write(proj.join("c.tex"), "\\documentclass{article}\\begin{document}Portada\\end{document}\n").unwrap();
+        let st = Command::new("xelatex").current_dir(&proj).args(["-interaction=nonstopmode", "c.tex"]).output().unwrap();
+        assert!(st.status.success());
+        fs::rename(proj.join("c.pdf"), proj.join("portada.pdf")).unwrap();
+        let main = work.join("main.build.tex");
+        fs::write(&main, "\\documentclass{article}\\usepackage{graphicx}\\begin{document}\\section{A}\\label{a}Ver~\\ref{a}.\\includegraphics[width=3cm]{./portada.pdf}\\end{document}\n").unwrap();
+        let r = compile(main.to_str().unwrap(), proj.to_str().unwrap(), "xelatex", 1, None, &[], true, false).unwrap();
+        assert_eq!(r.outcome, "pdf", "{}", &r.log[r.log.len().saturating_sub(3000)..]);
+        assert!(!r.log.contains("como antes"), "the driver apart should have worked: {}", r.log);
+        let _ = fs::remove_dir_all(&base);
     }
 
     fn some_engine() -> Option<&'static str> {

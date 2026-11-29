@@ -186,7 +186,15 @@ const esc = (s) => String(s).replace(/[&%$#_~^\\]/g, (c) => ESC[c]);
  * format is «General» or cannot be read (the caller writes the plain number).
  * `comma`: decimal comma (\celda's «coma», or the document's language).
  */
-export function excelFormat(v, code, { comma = false, en = false } = {}) {
+/**
+ * `safe` (the default of a \celda without the «excel» option): only what
+ * keeps the value a NUMBER — the decimals of the format, dates and times.
+ * No thousands separators, no «%», no currency or text of the format: a
+ * value placed inside \num{}, \SI{}, a pgfplots list or a calculation of
+ * the document must stay a plain number (2.4.0 put «1,234» and «25\%» there
+ * and broke them). \celda[excel]{…} shows everything, as Excel does.
+ */
+export function excelFormat(v, code, { comma = false, en = false, safe = false } = {}) {
   if (typeof v !== 'number' || !Number.isFinite(v) || !code || /^general$/i.test(code.trim())) return null;
   try {
     const secs = sections(code);
@@ -199,7 +207,17 @@ export function excelFormat(v, code, { comma = false, en = false } = {}) {
     const codeOnly = toks.map((t) => t.code || '').join('');
     let out;
     if (isDateCode(codeOnly) && !/[0#?]/.test(codeOnly.replace(/\.0+/g, ''))) out = formatDate(x, toks, en);
-    else {
+    else if (safe) {
+      // the number with the format's decimals, and nothing else
+      if (/%/.test(codeOnly) || /E[+-]/i.test(codeOnly)) return null;
+      const dec = ((codeOnly.split('.')[1] || '').match(/^[0#?]*/) || [''])[0];
+      const minDec = (dec.match(/0/g) || []).length;
+      let t = Math.abs(v).toFixed(dec.length);
+      if (dec.length > minDec) t = t.replace(new RegExp(`\\.?0{0,${dec.length - minDec}}$`), (m) => (m.startsWith('.') && minDec === 0 ? '' : m.replace(/0+$/, '')));
+      t = t.replace(/\.$/, '');
+      out = (v < 0 ? '-' : '') + (comma ? t.replace('.', '{,}') : t);
+      return out;
+    } else {
       out = formatNumberCode(x, toks, { comma });
       // a negative number in the positive section keeps its minus sign
       if (x < 0) out = '-' + out;

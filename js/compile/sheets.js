@@ -78,6 +78,7 @@ const SPEC_RE = /^(?:(.)?([<>^=]))?([+\- ])?([,_])?(?:\.(\d+))?([fFeEgGdn%])?$/;
 const TOKEN_RES = [
   ['transpose', /^t(?=\s*(?:,|$))/i],
   ['abs', /^abs(?=\s*(?:,|$))/i],
+  ['excel', /^excel(?=\s*(?:,|$))/i],
   ['math', /^(?:math|\$)(?=\s*(?:,|$))/i],
   ['comma', /^(?:coma|comma|dec\s*=\s*,)(?=\s*(?:,|$))/i],
   ['dot', /^dec\s*=\s*\.(?=\s*(?:,|$))/i],
@@ -91,7 +92,7 @@ const TOKEN_RES = [
 
 /** `T, .3f, abs, cmd=\textbf` -> { transpose, spec, abs, comma, wrap[], template, errors[] } */
 export function parseCellOptions(opt) {
-  const o = { transpose: false, spec: '', abs: false, comma: null, math: false, cmds: [], color: '', template: '', errors: [] };
+  const o = { transpose: false, excel: false, spec: '', abs: false, comma: null, math: false, cmds: [], color: '', template: '', errors: [] };
   let rest = String(opt || '').trim();
   while (rest) {
     rest = rest.replace(/^\s+/, '');
@@ -104,6 +105,7 @@ export function parseCellOptions(opt) {
       rest = rest.slice(m[0].length);
       if (kind === 'transpose') o.transpose = true;
       else if (kind === 'abs') o.abs = true;
+      else if (kind === 'excel') o.excel = true;
       else if (kind === 'math') o.math = true;
       else if (kind === 'comma') o.comma = true;
       else if (kind === 'dot') o.comma = false;
@@ -177,7 +179,7 @@ export function formatCell(v, o) {
   // No format of its own: the number as Excel shows it (9:59, 1,500, 25 %).
   if (v instanceof XlNum) {
     if (!o.spec && !o.template && !o.abs) {
-      const shown = excelFormat(v.n, v.code, { comma: !!o.comma });
+      const shown = excelFormat(v.n, v.code, { comma: !!o.comma, safe: !o.excel });
       if (shown != null) {
         tex = shown;
         if (o.math) tex = `\\ensuremath{${tex}}`;
@@ -207,7 +209,7 @@ const ESC = { '&': '\\&', '%': '\\%', $: '\\$', '#': '\\#', _: '\\_', '{': '\\{'
  *  text escaped — a sheet holds plain text, not LaTeX. */
 export function cellTeX(v, o = {}) {
   if (v instanceof XlNum) {
-    const shown = excelFormat(v.n, v.code, { comma: !!o.comma });
+    const shown = excelFormat(v.n, v.code, { comma: !!o.comma, safe: !o.excel });
     if (shown != null) return shown;
     v = v.n;
   }

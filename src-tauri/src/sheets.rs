@@ -681,10 +681,14 @@ fn style_formats(xml: &str) -> Vec<Option<String>> {
     let mut ids: Vec<u32> = Vec::new();
     let mut r = Reader::from_str(xml);
     let mut in_xfs = false;
+    // only <numFmts>' own: a conditional format (<dxfs>) has numFmt too
+    let mut in_fmts = false;
     loop {
         match r.read_event() {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == b"numFmts" => in_fmts = true,
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"numFmts" => in_fmts = false,
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match e.local_name().as_ref() {
-                b"numFmt" => {
+                b"numFmt" if in_fmts => {
                     if let (Some(id), Some(code)) = (attr(&e, b"numFmtId").and_then(|v| v.parse().ok()), attr(&e, b"formatCode")) {
                         custom.insert(id, code);
                     }

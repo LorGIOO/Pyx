@@ -17,9 +17,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   siguiente a la derecha), además del continuo.
 - **Notas \todo «en el margen»**: opción para que las notas se estrechen y
   quepan en la página sin ensancharla (Configuración → Visor PDF).
-- **\celda con el formato de Excel**: sin formato propio, cada número sale como
-  lo muestra la celda (horas, decimales, porcentajes, fechas, miles, monedas y
-  texto del formato).
+- **\celda con el formato de Excel**: sin formato propio, cada número respeta
+  el de la celda sin dejar de ser un número (horas, fechas y decimales), así que
+  sigue valiendo dentro de `\num`, `\SI` o pgfplots; con `\celda[excel]`, tal
+  cual se ve en Excel (miles, porcentajes, monedas y texto del formato).
 - **Vista previa rápida** (Configuración → Compilación): en la compilación en
   vivo, imágenes y PDF incluidos como recuadros, como «Fast [draft]» de Overleaf.
 - **Tiempo de compilación en vivo** al pasar el ratón por el estado de la barra
@@ -37,7 +38,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Cambiado
 
-- **XeLaTeX escribe el PDF una sola vez**: todas las pasadas sin PDF y
+- **XeLaTeX escribe el PDF una sola vez** (desde la carpeta del proyecto, para que encuentre las
+  imágenes con ruta relativa; si aun así no sale el PDF, la última pasada se
+  repite como siempre): todas las pasadas sin PDF y
   `xdvipdfmx` al final. Cuando hace falta otra pasada, ya no se genera un PDF
   que se tira (en un informe de 14 páginas con 12 figuras, el motor pasa de
   1,27 s a 0,91 s); «Tiempos de Pyx» muestra el tiempo del PDF aparte.

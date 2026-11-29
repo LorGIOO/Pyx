@@ -20,4 +20,9 @@ describe('the number as Excel shows it', () => {
     expect(resolveSheets('\\celda{A1}', { path: 'x.xlsx' }, valueOf).text).toBe('9:59');
     expect(resolveSheets('\\celda[.2f]{A1}', { path: 'x.xlsx' }, valueOf).text).toBe('0.42');
   });
+  it('by default a number stays a number (\\num, pgfplots); [excel] shows everything', () => {
+    const valueOf = () => ({ ok: true, grid: [[1234.5, 0.25, 12.5]], formats: [['#,##0.00', '0%', '0.0 "kN"']] });
+    expect(resolveSheets('\\celda{A1:C1}', { path: 'x.xlsx' }, valueOf).text).toBe('1234.50 & 0.25 & 12.5');
+    expect(resolveSheets('\\celda[excel]{A1:C1}', { path: 'x.xlsx' }, valueOf).text).toBe('1,234.50 & 25\\% & 12.5 kN');
+  });
 });

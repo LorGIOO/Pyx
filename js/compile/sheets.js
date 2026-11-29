@@ -50,7 +50,7 @@
 // Every compile reads the file again if it changed: edit in Excel, save, and
 // compile.
 import { excelFormat } from './excel-format.js';
-import { protectedRanges, inTexComment } from './latex-bridge.js';
+import { protectedRanges, commentTester } from './latex-bridge.js';
 import { t } from '../core/i18n.js';
 
 const HOJA_RE = /\\(?:hoja|sheet)(?![A-Za-z@])\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g;
@@ -83,9 +83,10 @@ export function findSheetCommands(text) {
   const out = [];
   for (const [re, kind] of [[HOJA_RE, 'hoja'], [CELDA_RE, 'celda'], [IF_RE, 'celdaif']]) {
     re.lastIndex = 0;
+    const inComment = commentTester(text);
     let m;
     while ((m = re.exec(text))) {
-      if (inRanges(skip, m.index) || inTexComment(text, m.index)) continue;
+      if (inRanges(skip, m.index) || inComment(m.index)) continue;
       const c = { kind, start: m.index, end: m.index + m[0].length, opt: (m[1] || '').trim(), arg: m[2].trim() };
       if (kind === 'celdaif') {
         // {test}{then}[{else}]
@@ -124,7 +125,7 @@ export function sheetRequests(text, inherited = null) {
   const reqs = [];
   for (const c of findSheetCommands(text)) {
     if (c.kind === 'hoja') link = { path: c.arg, sheet: c.opt };
-    else {
+    else if (!isForeign(text, c, link)) {
       const o = parseCellOptions(c.opt);
       reqs.push({ link: linkFor(link, o), ref: c.arg, transpose: o.transpose, cmd: c });
     }
@@ -347,6 +348,11 @@ export function cellTest(x, test) {
   return { '=': a === b, '<>': a !== b, '<': a < b, '>': a > b, '<=': a <= b, '>=': a >= b }[op];
 }
 
+/** An English alias (\cell, \cellif) with no workbook to read from. */
+export function isForeign(text, c, link) {
+  return text.startsWith('\\cell', c.start) && !linkFor(link, parseCellOptions(c.opt));
+}
+
 /** Replace each \celda of `text` with its value, and each \hoja with
  *  \relax: in the copy LaTeX reads, a \hoja may sit in the preamble, before
  *  any definition of it could. `valueOf` maps a request to {ok, tex, error}. */
@@ -360,6 +366,9 @@ export function resolveSheets(text, inherited, valueOf) {
   for (const c of cmds) {
     out += text.slice(at, c.start);
     if (c.start < at) continue; // inside a \celdaif's branch: resolved with it
+    // \cell / \cellif with no workbook in force: some package's own command
+    // (Pyx's English aliases are short, common words), left as it was
+    if (c.kind !== 'hoja' && isForeign(text, c, link)) { out += text.slice(c.start, c.end); at = c.end; continue; }
     if (c.kind === 'hoja') {
       link = { path: c.arg, sheet: c.opt };
       out += '\\relax{}';
@@ -392,7 +401,9 @@ export function resolveSheets(text, inherited, valueOf) {
           return code && typeof x === 'number' ? new XlNum(x, code) : x;
         }));
         const many = grid.length > 1 || (grid[0] && grid[0].length > 1);
-        const w = many ? wrapperAround(out, text.slice(c.end)) : null;
+        // only the text right around it: matching against all that came before,
+        // for every \celda, made a long table quadratic
+        const w = many ? wrapperAround(out.slice(-400), text.slice(c.end, c.end + 40)) : null;
         if (w) {
           // Move the wrapper onto every cell: drop it from both sides.
           out = out.slice(0, out.length - w.openLen);

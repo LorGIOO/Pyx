@@ -50,6 +50,9 @@ export function checkForUpdate() {
   checking = (async () => {
     try {
       const info = await invoke('update_check', { channel: channel() });
+      // The same version published again with fixes: said so wherever its
+      // number shows («Pyx 2.4.1 (corregida)»).
+      if (info && info.rebuild) info.latest = `${info.latest} ${t('(corregida)', '(fixed)')}`;
       lastCheck = Date.now();
       lastError = '';
       state.update = info && info.newer ? info : null;

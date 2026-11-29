@@ -1278,6 +1278,7 @@ body.pyx-file-over .editor-host { outline: 2px dashed var(--theme-accent); outli
    barra de desplazamiento, que solo enseñaría el hueco entre páginas */
 .preview-scroll.pdf-single { scrollbar-width: none; overflow-y: hidden; }
 .preview-scroll.pdf-single::-webkit-scrollbar { display: none; }
+.preview-scroll:focus, .preview-scroll:focus-visible { outline: none; }
 
 /* Tiempo de compilación al pasar el ratón por el estado */
 .status-timed { position: relative; }

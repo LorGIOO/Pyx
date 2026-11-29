@@ -147,13 +147,14 @@ export function findPyExprs(text) {
   // biggest cost of a multi-file compile.
   if (text.indexOf(needle) < 0) return out;
   const skip = protectedRanges(text);
+  const inComment = commentTester(text);
   let i = 0;
   while (i < text.length) {
     const at = text.indexOf(needle, i);
     if (at === -1) break;
     // Shown code (verbatim) and commented-out text (`% \py{x}`) are not
     // evaluated: the engine would not print them either.
-    if (inRanges(skip, at) || inTexComment(text, at)) { i = at + needle.length; continue; }
+    if (inRanges(skip, at) || inComment(at)) { i = at + needle.length; continue; }
     let depth = 1;
     let j = at + needle.length;
     while (j < text.length && depth > 0) {
@@ -206,11 +207,12 @@ export function findPyIfExprs(text) {
   const needle = '\\pyif{';
   if (text.indexOf(needle) < 0) return out; // early out (see findPyExprs)
   const skip = protectedRanges(text);
+  const inComment = commentTester(text);
   let i = 0;
   while (i < text.length) {
     const at = text.indexOf(needle, i);
     if (at === -1) break;
-    if (inRanges(skip, at) || inTexComment(text, at)) { i = at + needle.length; continue; }
+    if (inRanges(skip, at) || inComment(at)) { i = at + needle.length; continue; }
     const g1 = readGroup(text, at + needle.length - 1); // -1 → points at the first '{'
     if (!g1) break;
     if (text[g1.end] !== '{') { i = at + needle.length; continue; }
@@ -283,13 +285,14 @@ function escapePyStar(text) {
   const needle = '\\py*{';
   if (!text.includes(needle)) return text;
   const skip = protectedRanges(text);
+  const inComment = commentTester(text);
   let out = '';
   let cursor = 0;
   let i = 0;
   while (i < text.length) {
     const at = text.indexOf(needle, i);
     if (at === -1) break;
-    if (inRanges(skip, at) || inTexComment(text, at)) { i = at + needle.length; continue; }
+    if (inRanges(skip, at) || inComment(at)) { i = at + needle.length; continue; }
     const g = readGroup(text, at + needle.length - 1);
     if (!g) break;
     out += text.slice(cursor, at) + '\\texttt{\\detokenize{\\py{' + g.inner + '}}}';
@@ -592,6 +595,23 @@ export function inTexComment(text, at) {
   return cs >= 0;
 }
 
+/** inTexComment for many offsets of ONE text, in increasing order: each line
+ *  is scanned once. Re-reading the line up to every offset was quadratic on a
+ *  long line — a whole paragraph written on one line, with a \py{} or a
+ *  \celda{} every few words, took seconds. */
+export function commentTester(text) {
+  let ls = -1, le = -1, cs = -1;
+  return (at) => {
+    if (at < ls || at > le) {
+      ls = text.lastIndexOf('\n', at - 1) + 1;
+      le = text.indexOf('\n', at);
+      if (le < 0) le = text.length;
+      cs = texCommentStart(text.slice(ls, le));
+    }
+    return cs >= 0 && ls + cs < at;
+  };
+}
+
 export function scanVerbatimUse(line, out) {
   if (line.indexOf('\\begin') < 0) return;
   reBeginOpt.lastIndex = 0;
@@ -873,12 +893,13 @@ export function findPyxLeaks(text) {
   const out = [];
   if (text.indexOf('\\py') < 0) return out;
   const skip = protectedRanges(text);
+  const inComment = commentTester(text);
   const re = /\\py(if|\*)?\s*\{/g;
   let m, line = 1, scanned = 0;
   while ((m = re.exec(text))) {
     while (scanned < m.index) { if (text.charCodeAt(scanned) === 10) line++; scanned++; }
     // Commented-out text (`% \py{x}`) never reaches the page: not a leak.
-    if (inRanges(skip, m.index) || inTexComment(text, m.index)) continue;
+    if (inRanges(skip, m.index) || inComment(m.index)) continue;
     // \py*{…} was rewritten to \texttt{\detokenize{\py{…}}}: literal by
     // construction, not a leak.
     if (text.slice(m.index - 12, m.index) === '\\detokenize{') continue;

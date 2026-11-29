@@ -53,6 +53,8 @@ pub struct UpdateInfo {
     pub current: String,
     pub latest: String,
     pub newer: bool,
+    /// The same version, built again (fixes published under the same number).
+    pub rebuild: bool,
     /// The offered release is a test version (pre-release).
     pub prerelease: bool,
     /// Whether test versions were considered ("stable" | "beta").
@@ -268,7 +270,30 @@ fn choose<'a>(releases: &'a [serde_json::Value], current: &str, channel: &str) -
 /// Its package URLs are BUILT here from the tag and the file name, never
 /// read from the file: whatever it says, a download can only come from this
 /// repository's releases.
+/// This build's number: GitHub's run id for a release (PYX_BUILD, set by
+/// the release workflow), 0 for a build made anywhere else.
+pub const BUILD: u64 = match option_env!("PYX_BUILD") {
+    Some(s) => parse_u64(s),
+    None => 0,
+};
+const fn parse_u64(s: &str) -> u64 {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut n: u64 = 0;
+    while i < b.len() {
+        if b[i] >= b'0' && b[i] <= b'9' {
+            n = n.saturating_mul(10).saturating_add((b[i] - b'0') as u64);
+        }
+        i += 1;
+    }
+    n
+}
+
 fn from_manifest(ep: &Endpoints, body: &[u8], current: &str, kind: Option<Kind>) -> Option<UpdateInfo> {
+    from_manifest_at(ep, body, current, kind, BUILD)
+}
+
+fn from_manifest_at(ep: &Endpoints, body: &[u8], current: &str, kind: Option<Kind>, own_build: u64) -> Option<UpdateInfo> {
     let m: serde_json::Value = serde_json::from_slice(body).ok()?;
     let latest = m["version"].as_str()?.trim().trim_start_matches('v').to_string();
     if latest.is_empty() || !latest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'+') {
@@ -289,8 +314,13 @@ fn from_manifest(ep: &Endpoints, body: &[u8], current: &str, kind: Option<Kind>)
             })
         })
     });
+    // The same number, a later build: the release was published again with
+    // fixes. Only a build that knows its own number can tell (0: unknown).
+    let rebuild = latest == current.trim_start_matches('v') && own_build > 0
+        && m["build"].as_u64().map(|b| b > own_build).unwrap_or(false);
     Some(UpdateInfo {
-        newer: version_gt(&latest, current),
+        newer: version_gt(&latest, current) || rebuild,
+        rebuild,
         prerelease: false,
         channel: "stable".to_string(),
         notes: m["notes"].as_str().unwrap_or("").chars().take(4000).collect(),
@@ -314,6 +344,7 @@ fn from_api(ep: &Endpoints, current: &str, channel: &str, kind: Option<Kind>) ->
     let empty = Vec::new();
     Ok(UpdateInfo {
         newer: version_gt(&latest, current),
+        rebuild: false,
         prerelease: r["prerelease"].as_bool().unwrap_or(false),
         channel: if include_pre { "beta" } else { "stable" }.to_string(),
         notes: r["body"].as_str().unwrap_or("").chars().take(4000).collect(),
@@ -738,6 +769,22 @@ mod tests {
     /// A package is only ever installed with a SHA-256 to check it against:
     /// no digest, a malformed one, a foreign URL or a wrong name all stop
     /// before any download.
+    #[test]
+    fn the_same_version_built_again_is_an_update() {
+        let ep = gh();
+        let m = br#"{"version":"2.4.1","build":200,"assets":[]}"#;
+        let same = from_manifest_at(&ep, m, "2.4.1", None, 100).unwrap();
+        assert!(same.newer && same.rebuild);
+        let own = from_manifest_at(&ep, m, "2.4.1", None, 200).unwrap();
+        assert!(!own.newer && !own.rebuild);
+        // a build that does not know its number never sees its own version as new
+        let unknown = from_manifest_at(&ep, m, "2.4.1", None, 0).unwrap();
+        assert!(!unknown.newer);
+        // and without a build number in the manifest, the version decides
+        let old = from_manifest_at(&ep, br#"{"version":"2.4.1","assets":[]}"#, "2.4.1", None, 100).unwrap();
+        assert!(!old.newer);
+    }
+
     #[test]
     fn a_package_without_a_valid_digest_is_refused() {
         let good = Asset {

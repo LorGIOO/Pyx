@@ -65,6 +65,10 @@ jobs:
 
   build:
     needs: prepare
+    # The build number baked into the app (update.rs BUILD): a version
+    # published again with fixes is told apart from the one installed.
+    env:
+      PYX_BUILD: ${{ github.run_id }}
     strategy:
       fail-fast: false
       matrix:
@@ -278,8 +282,8 @@ jobs:
               --arg sha "$(sha256sum "$f" | cut -d' ' -f1)" \
               '. + [{name: $name, size: $size, sha256: $sha}]' <<<"$assets")
           done
-          jq -n --arg version "${RELEASE_TAG#v}" --argjson assets "$assets" \
-            '{version: $version, assets: $assets}' > pyx-update.json
+          jq -n --arg version "${RELEASE_TAG#v}" --argjson assets "$assets" --argjson build "$GITHUB_RUN_ID" \
+            '{version: $version, build: $build, assets: $assets}' > pyx-update.json
           cat pyx-update.json
           gh release upload "$RELEASE_TAG" pyx-update.json --repo "$GITHUB_REPOSITORY" --clobber
 

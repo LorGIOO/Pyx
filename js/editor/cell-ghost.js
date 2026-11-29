@@ -10,7 +10,7 @@
 
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { StateEffect } from '@codemirror/state';
-import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest } from '../compile/sheets.js';
+import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest, isForeign } from '../compile/sheets.js';
 import { isTauri, sheetValues } from '../core/platform.js';
 import { joinPath, dirOf } from '../core/paths.js';
 import { state as appState } from '../core/state.js';
@@ -56,6 +56,7 @@ function cellsIn(view) {
   const out = [];
   for (const c of findSheetCommands(text)) {
     if (c.kind === 'hoja') link = { path: c.arg, sheet: c.opt };
+    else if (isForeign(text, c, link)) continue; // another package's \cell
     // each cell with its own sheet / workbook when its options name one
     else out.push({ ...c, link: linkFor(link, parseCellOptions(c.opt)) });
   }

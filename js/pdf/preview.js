@@ -1729,6 +1729,17 @@ function attachEvents(el) {
       }
     }
   }, { passive: false });
+  // One page at a time has no scrollbar to move with the keyboard: AvPág /
+  // RePág and ← → turn the page, Inicio / Fin go to the first / last one.
+  if (el.tabIndex < 0) el.tabIndex = 0;
+  el.addEventListener('keydown', (e) => {
+    if (pdfLayout() !== 'single' || !pageCount() || e.ctrlKey || e.altKey || e.metaKey) return;
+    const i = currentVisiblePage();
+    const to = { PageDown: i + 1, ArrowRight: i + 1, PageUp: i - 1, ArrowLeft: i - 1, Home: 1, End: pageCount() }[e.key];
+    if (!to) return;
+    e.preventDefault();
+    if (to >= 1 && to <= pageCount() && to !== i) goToPage(to, to < i);
+  });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
 

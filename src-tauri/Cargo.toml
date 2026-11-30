@@ -1,6 +1,6 @@
 [package]
 name = "pyx"
-version = "2.4.1"
+version = "2.5.0"
 description = "Editor LaTeX con celdas Python tipo Jupyter"
 authors = ["Lorgio"]
 license = "MIT"

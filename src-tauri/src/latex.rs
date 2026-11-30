@@ -1182,6 +1182,12 @@ fn lock_down(cmd: &mut Command, out_dir: &Path, engine: bool) {
 /// The `-output-driver` argument for this engine, if it takes one.
 /// XeLaTeX's own PDF driver, next to it (or on the PATH).
 ///
+/// Did xdvipdfmx leave an image out of the PDF? (A warning for it, not an error.)
+fn driver_lost_image(out: &str) -> bool {
+    let o = out.to_ascii_lowercase();
+    o.contains("image inclusion failed") || o.contains("could not find image") || (o.contains("cannot open") && o.contains("image"))
+}
+
 /// XeLaTeX writes an .xdv and xdvipdfmx turns it into the PDF — where a
 /// figure-heavy report spends most of a pass (every image decoded and
 /// compressed again). Run inside xelatex, the driver ran on EVERY pass that
@@ -3099,8 +3105,13 @@ fn compile_locked(
             c.arg("-o").arg(&pdf).arg(&xdv).env("TEXINPUTS", texinputs(&out_dir, search_dirs));
             lock_down(&mut c, &out_dir, true);
             crate::quiet(&mut c);
+            // An image the driver could not include is only a warning to
+            // xdvipdfmx: the PDF came out complete but WITHOUT that picture,
+            // which then seemed to vanish and come back. It is redone below.
+            let mut lost_image = false;
             match run_watched(c, Limits::default()) {
                 Ok(r) => {
+                    lost_image = driver_lost_image(&r.stdout) || driver_lost_image(&r.stderr);
                     if !r.stderr.trim().is_empty() || !r.stdout.trim().is_empty() {
                         log.push_str("===== xdvipdfmx =====\n");
                         log.push_str(&r.stdout);
@@ -3126,7 +3137,7 @@ fn compile_locked(
                 .map(|t| t.elapsed().map(|e| e.as_millis() as u64 <= timings.driver_ms + 2000).unwrap_or(true))
                 .unwrap_or(false);
             let cancelled = stopped.as_deref() == Some("cancelado") || stop_asked(seq);
-            if !cancelled && !(fresh && pdf_complete(&pdf)) {
+            if !cancelled && (lost_image || !(fresh && pdf_complete(&pdf))) {
                 log.push_str("===== Pyx: el PDF se escribe con la última pasada, como antes =====\n");
                 stopped = None;
                 stop_why.clear();
@@ -3245,6 +3256,14 @@ fn compile_locked(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_picture_the_driver_left_out_is_noticed() {
+        assert!(driver_lost_image("xdvipdfmx:warning: Image inclusion failed for \"figs/a.png\"."));
+        assert!(driver_lost_image("** WARNING ** Could not find image resource"));
+        assert!(!driver_lost_image("xdvipdfmx:warning: Font not embedded"));
+        assert!(!driver_lost_image(""));
+    }
+
     use super::*;
     use std::fs;
 

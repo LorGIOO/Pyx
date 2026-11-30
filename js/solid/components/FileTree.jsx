@@ -181,25 +181,72 @@ export default function FileTree(props) {
       setSelected(to);
     } catch (err) { await messageDialog(String(err), { title: tr('No se pudo mover', 'Could not move'), kind: 'error' }); }
   };
+  // With the pointer, not HTML5 drag and drop: Pyx receives files dropped
+  // from the system through Tauri's own drop handler, and on Windows that
+  // handler swallows the page's HTML5 drag events — dragging in the explorer
+  // did nothing there. A press, a move of a few pixels, and the release over
+  // a folder (or a file: its folder; or the empty area: the root) moves it.
+  let press = null; // { item, x, y }
+  const dirUnder = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    if (!el || !rootEl || !rootEl.contains(el)) return null;
+    const row = el.closest('.ft-row[data-path]');
+    if (!row) return props.root;
+    return row.dataset.dir === '1' ? row.dataset.path : dirOf(row.dataset.path);
+  };
+  const onPointerMove = (e) => {
+    if (!press) return;
+    if (!dragging()) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
+      setDragging(press.item.path);
+      document.body.classList.add('ft-dragging');
+    }
+    const dir = dirUnder(e.clientX, e.clientY);
+    setDropDir(dir && !inside(dir, dragging()) && key(dirOf(dragging())) !== key(dir) ? dir : null);
+  };
+  const endDrag = (e) => {
+    window.removeEventListener('pointermove', onPointerMove, true);
+    window.removeEventListener('pointerup', endDrag, true);
+    const src = dragging();
+    const dir = src && e && e.type === 'pointerup' ? dropDir() : null;
+    press = null;
+    setDragging(null); setDropDir(null);
+    document.body.classList.remove('ft-dragging');
+    if (src && dir) {
+      // the click that ends a drag must not open the file under the pointer
+      window.addEventListener('click', (ev) => { ev.stopPropagation(); ev.preventDefault(); }, { capture: true, once: true });
+      moveInto(src, dir);
+    }
+  };
   const dragProps = (item) => ({
-    draggable: true,
-    onDragStart: (e) => { setDragging(item.path); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', item.path); } catch (_) { /* */ } },
-    onDragEnd: () => { setDragging(null); setDropDir(null); },
-    onDragOver: (e) => {
-      if (!dragging()) return;
-      const dir = item.is_dir ? item.path : dirOf(item.path);
-      e.preventDefault(); e.stopPropagation();
-      e.dataTransfer.dropEffect = inside(dir, dragging()) || key(dirOf(dragging())) === key(dir) ? 'none' : 'move';
-      setDropDir(dir);
-    },
-    onDrop: (e) => {
-      if (!dragging()) return;
-      e.preventDefault(); e.stopPropagation();
-      const src = dragging();
-      setDragging(null); setDropDir(null);
-      moveInto(src, item.is_dir ? item.path : dirOf(item.path));
+    'data-path': item.path,
+    'data-dir': item.is_dir ? '1' : '0',
+    onPointerDown: (e) => {
+      if (e.button !== 0 || renaming() === item.path) return;
+      press = { item, x: e.clientX, y: e.clientY };
+      window.addEventListener('pointermove', onPointerMove, true);
+      window.addEventListener('pointerup', endDrag, true);
     },
   });
+  const onEsc = (e) => { if (e.key === 'Escape' && dragging()) endDrag(null); };
+  window.addEventListener('keydown', onEsc);
+  onCleanup(() => { window.removeEventListener('keydown', onEsc); endDrag(null); });
+
+  // Where «Nuevo archivo» / «Nueva carpeta» of the header create: the folder
+  // selected, or the one of the file selected (as VS Code) — the root only
+  // when nothing is selected.
+  const targetDir = () => {
+    const sel = selected() && findItem(selected());
+    if (!sel) return props.root;
+    const dir = sel.is_dir ? sel.path : dirOf(sel.path);
+    return inside(dir, props.root) ? dir : props.root;
+  };
+  const createHere = (isDir) => {
+    const dir = targetDir();
+    setFolded(false);
+    if (key(dir) !== key(props.root)) setExpanded((s0) => new Set(s0).add(dir));
+    setCreating({ dir, isDir });
+  };
 
   const startRename = (path) => { setSelected(path); setRenaming(path); };
   const commitRename = async (item, newName) => {
@@ -396,8 +443,8 @@ export default function FileTree(props) {
   const headMenu = (e) => {
     e.stopPropagation();
     showContextMenu(e, [
-      { label: tr('Nuevo archivo…', 'New file…'), icon: icons.newFile, onClick: () => { setFolded(false); setCreating({ dir: props.root, isDir: false }); } },
-      { label: tr('Nueva carpeta…', 'New folder…'), icon: icons.newFolder, onClick: () => { setFolded(false); setCreating({ dir: props.root, isDir: true }); } },
+      { label: tr('Nuevo archivo…', 'New file…'), icon: icons.newFile, onClick: () => createHere(false) },
+      { label: tr('Nueva carpeta…', 'New folder…'), icon: icons.newFolder, onClick: () => createHere(true) },
       { label: tr('Mostrar en el Explorador', 'Reveal in File Explorer'), icon: icons.folder, onClick: () => revealInExplorer(props.root) },
       { separator: true },
       { label: tr('Abrir otra carpeta…', 'Open another folder…'), icon: icons.open, onClick: () => openProjectFolder() },
@@ -407,15 +454,13 @@ export default function FileTree(props) {
 
   return (
     <div class="file-tree" classList={{ 'drop-root': !!dropDir() && key(dropDir()) === key(props.root) }} tabindex="0" onKeyDown={onKey} onContextMenu={bgMenu} ref={rootEl}
-      onDragOver={(e) => { if (!dragging()) return; e.preventDefault(); setDropDir(props.root); }}
-      onDragLeave={(e) => { if (e.target === rootEl) setDropDir(null); }}
-      onDrop={(e) => { if (!dragging()) return; e.preventDefault(); const src = dragging(); setDragging(null); setDropDir(null); moveInto(src, props.root); }}>
+>
       <div class="ft-head" onClick={() => setFolded(!folded())} onContextMenu={headMenu} title={props.root}>
         <span class={`ft-arrow${folded() ? '' : ' open'}`} innerHTML={CI.chevron} />
         <span class="ft-head-name">{baseName(props.root) || props.root}</span>
         <span class="ft-head-acts">
-          {act(CI.newFile, tr('Nuevo archivo…', 'New file…'), () => { setFolded(false); setCreating({ dir: props.root, isDir: false }); })}
-          {act(CI.newFolder, tr('Nueva carpeta…', 'New folder…'), () => { setFolded(false); setCreating({ dir: props.root, isDir: true }); })}
+          {act(CI.newFile, tr('Nuevo archivo…', 'New file…'), () => createHere(false))}
+          {act(CI.newFolder, tr('Nueva carpeta…', 'New folder…'), () => createHere(true))}
           {act(CI.refresh, tr('Actualizar el explorador', 'Refresh the explorer'), refreshAll)}
           {act(CI.collapse, tr('Contraer las carpetas', 'Collapse folders'), collapseAll)}
         </span>

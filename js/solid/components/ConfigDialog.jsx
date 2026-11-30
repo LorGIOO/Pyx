@@ -378,12 +378,6 @@ const FIELDS = () => [
       'How long Pyx waits after the last keystroke before compiling. If the LaTeX engine takes longer than that, it waits as long as the engine took last time (10 s at most): it never stops compiling.'],
   },
   {
-    cat: 'compile', sec: ['Compilación en vivo', 'Live compilation'], key: 'liveDraft', type: 'check',
-    label: 'Vista previa rápida: imágenes como recuadros al compilar en vivo', en: 'Fast preview: images as boxes in live compiles',
-    hint: ['Como el modo «Fast [draft]» de Overleaf: mientras escribes, las figuras y los PDF incluidos se dibujan como un recuadro de su tamaño (la maquetación no cambia) y la compilación en vivo es mucho más rápida en un informe con muchas imágenes. «Compilar y ver», Ctrl+S y la exportación siempre llevan las imágenes reales.',
-      'Like Overleaf\'s «Fast [draft]» mode: while you type, figures and included PDFs are drawn as a box of their size (the layout does not change) and live compiling is much faster in a report with many images. «Compile and view», Ctrl+S and exporting always have the real images.'],
-  },
-  {
     cat: 'compile', sec: ['Motor', 'Engine'], key: 'defaultEngine', type: 'select',
     label: 'Motor LaTeX por defecto', en: 'Default LaTeX engine',
     opts: () => [

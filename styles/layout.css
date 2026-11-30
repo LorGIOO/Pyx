@@ -1314,3 +1314,4 @@ body.pyx-file-over .editor-host { outline: 2px dashed var(--theme-accent); outli
 .pdf-rulers .ri-bubble rect { fill: #fff; stroke: #0f8a8a; stroke-width: 1.4; }
 .pdf-rulers .ri-bubble text { font: 700 11px system-ui, sans-serif; fill: #0f8a8a; text-anchor: middle; user-select: none; }
 .annot-unit { height: 24px; font-size: 12px; margin: 0 2px; }
+body.ft-dragging, body.ft-dragging * { cursor: grabbing !important; }

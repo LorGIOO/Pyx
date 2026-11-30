@@ -198,7 +198,13 @@ vi.mock('../../js/editor/py-ghost.js', () => ({ setScopedValues: () => {}, refre
 const shown = [];
 vi.mock('../../js/pdf/preview.js', () => ({
   getPdfPath: () => shown.at(-1) || null,
-  loadPdf: async (p) => { shown.push(p); return { readMs: 1, parseMs: 1, painted: Promise.resolve(1) }; },
+  loadPdf: async (p) => {
+    shown.push(p);
+    if (process.env.PYX_E2E_IMAGES) {
+      const r = spawnSync('pdfimages', ['-list', p], { encoding: 'utf8' });
+      console.log(`PDF mostrado nº ${shown.length}: ${Math.max(0, String(r.stdout).trim().split('\n').length - 2)} imágenes`);
+    }
+    return { readMs: 1, parseMs: 1, painted: Promise.resolve(1) }; },
 }));
 vi.mock('../../js/solid/stores/previewStore.js', () => ({ auxOpen: () => false, lastArea: () => 'editor' }));
 vi.mock('../../js/solid/stores/docStore.js', () => ({

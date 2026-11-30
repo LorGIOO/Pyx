@@ -7,7 +7,7 @@ import {
   writeTextFile, readTextFile, readDir, pathExists, compileLatex, emitToWindow,
   pltxRead, fileStamps, buildDirFor, createDir, compileCancel, readSources, sheetValues,
 } from '../core/platform.js';
-import { sheetRequests, resolveSheets, gridTeX, requestKey } from './sheets.js';
+import { sheetRequests, resolveSheets, gridTeX, requestKey, documentLocale, setLocaleHint } from './sheets.js';
 import { chooseEngine, engineShim } from './engine.js';
 import { svgSymbolsUsed } from '../data/svg-symbols.js';
 
@@ -1549,15 +1549,18 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       // A document made by «Comparar versiones» with its corrections hidden:
       // the current version alone. These come before the document's own
       // \providecommand definitions, which then leave them alone.
-      + (general.diffMarks === 'hidden' && allText.includes('%DIF PREAMBLE EXTENSION ADDED BY PYX') ? DIFF_HIDE : '')
-      // «Vista previa rápida»: a live compile draws images as boxes of their
-      // size (graphicx / pdfpages in draft) — the layout is the same.
-      + (!showViewer && general.liveDraft === true ? '\\PassOptionsToPackage{draft}{graphicx}\\PassOptionsToPackage{draft}{pdfpages}' : '');
+      + (general.diffMarks === 'hidden' && allText.includes('%DIF PREAMBLE EXTENSION ADDED BY PYX') ? DIFF_HIDE : '');
+    // (No «draft» images in live compiles any more: an image that turned into
+    // a box while typing and came back on Ctrl+S looked as if it had been
+    // deleted. Images are always the real ones.)
 
     /* \hoja / \celda: read every cell the project places, one call per
      * workbook and sheet, before the copies are written. A chapter with no
      * \hoja of its own before its cells uses the main document's first one. */
     const sheetVals = new Map();
+    // decimal comma and names of errors: the main document's language
+    const sheetLocale = documentLocale(files.get(rootPath)?.content || '');
+    setLocaleHint(sheetLocale);
     const rootSheetLink = files.get(rootPath)?.usesSheets
       ? (sheetRequests(files.get(rootPath).content).reqs[0]?.link
         || sheetRequests(files.get(rootPath).content).last)
@@ -1651,7 +1654,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       // \celda{…} → its value, in any file (it needs no Python).
       if (f.usesSheets) {
         const base = dirOf(rootPath);
-        const r = resolveSheets(processed, path === rootPath ? null : rootSheetLink, (q) => sheetVals.get(requestKey(q, base)));
+        const r = resolveSheets(processed, path === rootPath ? null : rootSheetLink, (q) => sheetVals.get(requestKey(q, base)), sheetLocale);
         processed = r.text;
         for (const pr of r.problems) {
           const buildLine = processed.slice(0, pr.at).split('\n').length;

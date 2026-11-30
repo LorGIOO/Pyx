@@ -2,6 +2,44 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.5.0] — 2026-11-30
+
+### Cambiado
+
+- **`\celda` escribe lo que se ve en Excel**: los decimales, los miles, el `%`,
+  las fechas y el texto del formato de cada celda (Más decimales en Excel → un
+  decimal más en el PDF). Una celda «General», como la muestra Excel (diez
+  cifras significativas como mucho). La coma o el punto decimal siguen el
+  idioma del documento (babel / polyglossia). Las tablas usan columnas
+  normales (`l`, `c`, `r`): no hacen falta columnas especiales.
+- **Retirados los formatos propios de `\celda`** (`[.3f]`, `[coma]`, `[abs]`,
+  plantillas, `cmd=`, `color=`, `[excel]`): el formato se decide en Excel; si un
+  documento los lleva, se ignoran y se avisa. Quedan `[T]`, la hoja y el libro.
+- La tipografía la decide el documento: `$\celda{E4}$` como fórmula,
+  `\celda{E4}` como texto.
+- Retirada la «vista previa rápida», que dibujaba las imágenes como recuadros
+  al compilar en vivo y parecía que habían desaparecido.
+
+### Añadido
+
+- **Errores y celdas vacías en naranja** en el PDF (`#¡REF!`, `#¡DIV/0!`, ∅),
+  sin detener nunca la compilación ni el índice.
+- **La selección entra en el comando también desde el autocompletado**: con
+  texto seleccionado, elegir `\textbf` de la lista lo deja dentro de las llaves
+  (en `\textcolor{color}{texto}`, en «texto»).
+- **Sugerencias de ortografía certeras**: la palabra correcta, primero (tildes,
+  confusiones c/s/z, b/v, ll/y, h, y dos errores en una palabra).
+- **Explorador**: arrastrar para mover funciona en Windows; «Nuevo archivo» y
+  «Nueva carpeta» crean dentro de la carpeta seleccionada.
+
+### Corregido
+
+- Sin subrayado azul sobre `\cell`, `\celda` u otros comandos: la revisión
+  gramatical ya no marca los espacios que dejaban al ocultarse.
+- Si xdvipdfmx deja una imagen fuera del PDF, la pasada se repite con el
+  controlador de XeLaTeX en vez de mostrar el PDF sin ella.
+- Los decimales se redondean como Excel (1,005 → 1,01).
+
 ## [2.4.1] — 2026-11-29
 
 ### Añadido

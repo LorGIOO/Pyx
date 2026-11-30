@@ -13,17 +13,18 @@
 //   \celda{Caudal}                     a name defined in Excel (Formulas ->
 //                                      Name Manager)
 //
-// Formatting, in the optional argument (comma-separated, any order):
-//   .3f  ,.2f  +.1f  .2%  .3e  .0f  .4g Python's format-spec mini-language
-//   {:.2f}\,kN                        a Python-style template: {} or {:spec}
-//                                      is the value, the rest is LaTeX
-//   abs                                absolute value
-//   coma  (or dec=,)                   decimal comma (thousands: thin space)
-//   cmd=\textbf   color=red   math     wrap EVERY value (math: \ensuremath)
-//   T                                  transpose a range
-// And plain LaTeX around it works as for any text: \textbf{\celda{E4}},
-// $\celda{E4}$, \textcolor{red}{\celda{E4}}. Around a RANGE (whose cells
-// are separated by & and \\) such a wrapper is applied to each cell.
+// What is written is what Excel SHOWS — nothing to configure in Pyx: the
+// decimals, thousands, %, dates and units of each cell's number format
+// («Más decimales» in Excel → one more decimal in the PDF). A «General» cell
+// as Excel shows it too (at most ten significant digits). The decimal mark
+// follows the document's language (babel / polyglossia: Spanish → comma).
+// It is plain text, so the document decides its typography: $\celda{E4}$
+// sets it as mathematics, \celda{E4} alone as text; \textbf{\celda{E4}} and
+// any other LaTeX around it work too (around a RANGE, on each cell). The
+// table needs no special columns: l, c, r, p{…} as usual.
+//
+// An error (#REF!, #DIV/0!, #N/A…) or an empty cell is written in ORANGE,
+// so it is seen, and never stops the compile.
 //
 // English names, the same commands: \sheet = \hoja, \cell = \celda,
 // \cellif = \celdaif.
@@ -41,15 +42,9 @@
 //                                      «vacía»/«empty» tests an empty cell.
 //                                      The branches may hold \celda.
 //
-// Numbers come out as Excel SAVED them (no rounding, no format), except
-// dates and times, written as dates and times. \celda[excel]{…} writes
-// the value exactly as Excel shows it (decimals, thousands, %, units).
-// A text is written between braces, so a siunitx S column takes it as text.
-// A cell with an error (#REF!, #DIV/0!) shows the error; nothing is hidden.
-//
 // Every compile reads the file again if it changed: edit in Excel, save, and
 // compile.
-import { excelFormat } from './excel-format.js';
+import { excelFormat, fixed } from './excel-format.js';
 import { protectedRanges, commentTester } from './latex-bridge.js';
 import { t } from '../core/i18n.js';
 
@@ -139,24 +134,20 @@ export function sheetRequests(text, inherited = null) {
 const SPEC_RE = /^(?:(.)?([<>^=]))?([+\- ])?([,_])?(?:\.(\d+))?([fFeEgGdn%])?$/;
 const TOKEN_RES = [
   ['transpose', /^t(?=\s*(?:,|$))/i],
-  ['abs', /^abs(?=\s*(?:,|$))/i],
-  ['excel', /^excel(?=\s*(?:,|$))/i],
   ['sheet', /^(?:hoja|sheet)\s*=\s*([^,]+)/i],
   ['book', /^(?:libro|book|archivo|file)\s*=\s*([^,]+)/i],
-  ['math', /^(?:math|\$)(?=\s*(?:,|$))/i],
-  ['comma', /^(?:coma|comma|dec\s*=\s*,)(?=\s*(?:,|$))/i],
-  ['dot', /^dec\s*=\s*\.(?=\s*(?:,|$))/i],
-  ['cmd', /^cmd\s*=\s*(\\[A-Za-z@]+(?:\{[^{}]*\})*)/],
-  ['color', /^colou?r\s*=\s*([A-Za-z0-9!.]+)/],
-  // a template: everything up to the next top-level comma
-  // (`\,` and other escaped characters belong to it, not to the option list)
-  ['template', /^((?:\\.|[^,{}\\]|\{[^{}]*\})*?\{(?::[^{}]*)?\}(?:\\.|[^,{}\\]|\{[^{}]*\})*)/],
-  ['spec', /^((?:.?[<>^=])?[+\- ]?[,_]?(?:\.\d+)?[fFeEgGdn%]|(?:.?[<>^=])?[+\- ]?[,_]?\.\d+)(?=\s*(?:,|$))/],
+  // Before 2.5 Pyx had its own formats. The format is Excel's now: these are
+  // recognised only to say so (and not to take them for a sheet's name).
+  ['excel', /^excel(?=\s*(?:,|$))/i],
+  ['retired', /^(?:abs|math|\$|coma|comma|dec\s*=\s*[,.])(?=\s*(?:,|$))/i],
+  ['retired', /^(?:cmd\s*=\s*\\[A-Za-z@]+(?:\{[^{}]*\})*|colou?r\s*=\s*[A-Za-z0-9!.]+)/],
+  ['retired', /^((?:\\.|[^,{}\\]|\{[^{}]*\})*?\{(?::[^{}]*)?\}(?:\\.|[^,{}\\]|\{[^{}]*\})*)/],
+  ['retired', /^((?:.?[<>^=])?[+\- ]?[,_]?(?:\.\d+)?[fFeEgGdn%]|(?:.?[<>^=])?[+\- ]?[,_]?\.\d+)(?=\s*(?:,|$))/],
 ];
 
-/** `T, .3f, abs, cmd=\textbf` -> { transpose, spec, abs, comma, wrap[], template, errors[] } */
+/** `T, hoja=Datos, libro=otro.xlsx` -> { transpose, sheet, book, retired[], errors[] } */
 export function parseCellOptions(opt) {
-  const o = { transpose: false, excel: false, sheet: '', book: '', spec: '', abs: false, comma: null, math: false, cmds: [], color: '', template: '', errors: [] };
+  const o = { transpose: false, sheet: '', book: '', comma: false, es: false, retired: [], errors: [] };
   let rest = String(opt || '').trim();
   while (rest) {
     rest = rest.replace(/^\s+/, '');
@@ -168,17 +159,9 @@ export function parseCellOptions(opt) {
       hit = true;
       rest = rest.slice(m[0].length);
       if (kind === 'transpose') o.transpose = true;
-      else if (kind === 'abs') o.abs = true;
-      else if (kind === 'excel') o.excel = true;
       else if (kind === 'sheet') o.sheet = m[1].trim().replace(/^["']|["']$/g, '');
       else if (kind === 'book') o.book = m[1].trim().replace(/^["']|["']$/g, '');
-      else if (kind === 'math') o.math = true;
-      else if (kind === 'comma') o.comma = true;
-      else if (kind === 'dot') o.comma = false;
-      else if (kind === 'cmd') o.cmds.push(m[1]);
-      else if (kind === 'color') o.color = m[1];
-      else if (kind === 'template') o.template = m[1].trim();
-      else o.spec = m[1];
+      else if (kind === 'retired') o.retired.push(m[0].trim());
       rest = rest.replace(/^\s*,/, ''); // the separator after it
       break;
     }
@@ -193,6 +176,34 @@ export function parseCellOptions(opt) {
     }
   }
   return o;
+}
+
+// The last main document's language: for the editor's ghost of a \celda in a
+// chapter, whose own text has no preamble to read it from.
+let localeHint = null;
+export function setLocaleHint(l) { localeHint = l; }
+export function localeFor(text) {
+  return /\\documentclass/.test(text) || !localeHint ? documentLocale(text) : localeHint;
+}
+
+/* The document's language, for the decimal mark and the names of errors:
+ * babel's main language (the last one in its options or the class's) or
+ * polyglossia's \setdefaultlanguage / \setmainlanguage. */
+const COMMA_LANGS = new Set(('spanish espanol french francais frenchb acadian german ngerman austrian naustrian swissgerman nswissgerman italian portuguese portuges brazil brazilian catalan galician basque dutch russian polish czech slovak swedish danish norsk nynorsk norwegian finnish turkish greek romanian croatian slovene slovenian hungarian magyar ukrainian bulgarian estonian latvian lithuanian serbian icelandic indonesian vietnamese belarusian macedonian albanian afrikaans').split(' '));
+const DOT_LANGS = new Set('english british american usenglish ukenglish australian canadian newzealand canadien irish scottish welsh hebrew japanese chinese korean thai hindi'.split(' '));
+export function documentLocale(text) {
+  const head = String(text || '').split(/\\begin\s*\{document\}/)[0].replace(/(^|[^\\])%.*$/gm, '$1');
+  const words = (s) => (s || '').split(',').map((w) => w.trim().toLowerCase().replace(/=.*$/, ''));
+  let main = '';
+  const poly = /\\set(?:default|main)language\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/i.exec(head);
+  if (poly) main = poly[1].trim().toLowerCase();
+  else if (/\\usepackage\s*(?:\[[^\]]*\])?\s*\{[^}]*\bbabel\b/.test(head)) {
+    const cls = /\\documentclass\s*\[([^\]]*)\]/.exec(head);
+    const bab = /\\usepackage\s*\[([^\]]*)\]\s*\{[^}]*\bbabel\b/.exec(head);
+    const all = [...words(cls && cls[1]), ...words(bab && bab[1])].filter((w) => COMMA_LANGS.has(w) || DOT_LANGS.has(w));
+    main = all.length ? all[all.length - 1] : '';
+  }
+  return { comma: COMMA_LANGS.has(main), es: /^(spanish|espanol|catalan|galician|basque)$/.test(main) };
 }
 
 const groupDigits = (int, sep) => int.replace(/\B(?=(\d{3})+(?!\d))/g, sep);
@@ -244,59 +255,66 @@ export class XlNum {
   constructor(n, code) { this.n = n; this.code = code; }
 }
 
-/** One value with the options of its \celda applied. */
-export function formatCell(v, o) {
-  let tex;
-  // No format of its own: the number as Excel shows it (9:59, 1,500, 25 %).
+// Excel's error values, in either language (the file keeps them in English).
+const ERR_RE = /^#(?:¡|¿)?(REF|VALOR|VALUE|DIV\/0|N\/A|NOMBRE|NAME|NUM|NULO|NULL|CALC|SPILL|DESBORDAMIENTO|GETTING_DATA|CAMPO|FIELD|BLOCKED|BLOQUEADO|CONNECT|CONEXI[ÓO]N|UNKNOWN|DESCONOCIDO)[!?]?$/i;
+export const isCellError = (v) => typeof v === 'string' && ERR_RE.test(v.trim());
+const ES_ERR = { REF: '#¡REF!', VALUE: '#¡VALOR!', VALOR: '#¡VALOR!', 'DIV/0': '#¡DIV/0!', 'N/A': '#N/A', NAME: '#¿NOMBRE?', NOMBRE: '#¿NOMBRE?', NUM: '#¡NUM!', NULL: '#¡NULO!', NULO: '#¡NULO!', CALC: '#¡CALC!', SPILL: '#¡DESBORDAMIENTO!', DESBORDAMIENTO: '#¡DESBORDAMIENTO!' };
+const EN_ERR = { REF: '#REF!', VALUE: '#VALUE!', VALOR: '#VALUE!', 'DIV/0': '#DIV/0!', 'N/A': '#N/A', NAME: '#NAME?', NOMBRE: '#NAME?', NUM: '#NUM!', NULL: '#NULL!', NULO: '#NULL!', CALC: '#CALC!', SPILL: '#SPILL!', DESBORDAMIENTO: '#SPILL!' };
+/** An error value as Excel shows it in the document's language. */
+export function errorName(v, es) {
+  const m = ERR_RE.exec(String(v).trim());
+  const k = m ? m[1].toUpperCase() : '';
+  return (es ? ES_ERR : EN_ERR)[k] || String(v).trim();
+}
+
+// In orange (\PyxMark, defined by Pyx in the preamble): seen at a glance,
+// and plain text for LaTeX — nothing about it can stop the compile.
+export const EMPTY_MARK = '{\\PyxMark{\\ensuremath{\\emptyset}}}';
+const markErr = (v, es) => `{\\PyxMark{${errorName(v, es).replace(/[&%$#_{}~^\\]/g, (c) => ESC[c])}}}`;
+
+/** A «General» number as Excel shows it: at most 11 characters, so ten
+ *  significant digits, no float noise; scientific beyond that. */
+export function generalNumber(v, comma = false) {
+  const a = Math.abs(v);
+  let s;
+  if (a !== 0 && (a >= 1e11 || a < 1e-9)) {
+    const [m, e] = v.toExponential(5).split('e');
+    const ex = parseInt(e, 10);
+    s = `${m.replace(/\.?0+$/, '')}E${ex < 0 ? '-' : '+'}${String(Math.abs(ex)).padStart(2, '0')}`;
+  } else {
+    const intLen = Math.max(1, Math.floor(a).toString().length);
+    const d = Math.max(0, 10 - intLen);
+    s = fixed(a, d);
+    if (v < 0 && /[1-9]/.test(s)) s = '-' + s;
+    if (s.includes('.')) s = s.replace(/\.?0+$/, '');
+  }
+  return comma ? s.replace('.', '{,}') : s;
+}
+
+/** One value as the PDF shows it: what Excel shows. */
+export function formatCell(v, o = {}) {
   if (v instanceof XlNum) {
-    if (!o.spec && !o.template && !o.abs) {
-      const shown = excelFormat(v.n, v.code, { comma: !!o.comma, safe: !o.excel });
-      if (shown != null) {
-        tex = shown;
-        if (o.math) tex = `\\ensuremath{${tex}}`;
-        for (const c of [...o.cmds].reverse()) tex = `${c}{${tex}}`;
-        if (o.color) tex = `\\textcolor{${o.color}}{${tex}}`;
-        return tex;
-      }
-    }
+    const shown = excelFormat(v.n, v.code, { comma: !!o.comma, en: !o.es });
+    if (shown != null) return shown;
     v = v.n;
   }
-  let num = typeof v === 'number' && Number.isFinite(v) ? v : null;
-  if (num !== null && o.abs) num = Math.abs(num);
-  // Python-style template: {} / {:spec} is the value, the rest LaTeX as written.
-  const fmt = (spec) => (num !== null && spec ? formatNumber(num, spec, o) ?? cellTeX(num, o) : cellTeX(num !== null ? num : v, o));
-  if (o.template) {
-    tex = o.template.replace(/\{(?::([^{}]*))?\}/, (_, spec) => fmt(spec || o.spec));
-  } else tex = fmt(o.spec);
-  if (o.math) tex = `\\ensuremath{${tex}}`;
-  for (const c of [...o.cmds].reverse()) tex = `${c}{${tex}}`;
-  if (o.color) tex = `\\textcolor{${o.color}}{${tex}}`;
-  return tex;
+  return cellTeX(v, o);
 }
 
 const ESC = { '&': '\\&', '%': '\\%', $: '\\$', '#': '\\#', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}', '\\': '\\textbackslash{}' };
 
-/** One cell's value as LaTeX: numbers as Excel saved them (no float noise),
- *  text escaped — a sheet holds plain text, not LaTeX. */
+/** One cell's value as LaTeX: a number as Excel shows a «General» one, a
+ *  text escaped (a sheet holds plain text, not LaTeX), an error or an empty
+ *  cell in orange. */
 export function cellTeX(v, o = {}) {
-  if (v instanceof XlNum) {
-    const shown = excelFormat(v.n, v.code, { comma: !!o.comma, safe: !o.excel });
-    if (shown != null) return shown;
-    v = v.n;
-  }
-  if (v == null) return '';
-  if (typeof v === 'boolean') return v ? 'VERDADERO' : 'FALSO';
-  if (typeof v === 'number') {
-    if (!Number.isFinite(v)) return '';
-    if (Number.isInteger(v)) return String(v);
-    const s = String(+v.toPrecision(12));
-    const t = /e/i.test(s) ? v.toFixed(10).replace(/0+$/, '') : s;
-    return o.comma ? t.replace('.', '{,}') : t;
-  }
+  if (v instanceof XlNum) return formatCell(v, o);
+  if (v == null || v === '') return EMPTY_MARK;
+  if (typeof v === 'boolean') return v ? (o.es ? 'VERDADERO' : 'TRUE') : (o.es ? 'FALSO' : 'FALSE');
+  if (typeof v === 'number') return Number.isFinite(v) ? generalNumber(v, !!o.comma) : markErr('#NUM!', o.es);
   const s = String(v);
-  if (s === '') return '';
-  // Between braces: a siunitx S column then takes it as text instead of
-  // failing on it (and losing the rest of the row).
+  if (isCellError(s)) return markErr(s, o.es);
+  // Between braces: harmless in any column, and a siunitx S column then
+  // takes it as text instead of failing on it.
   return `{${s.replace(/[&%$#_{}~^\\]/g, (c) => ESC[c])}}`;
 }
 
@@ -356,7 +374,7 @@ export function isForeign(text, c, link) {
 /** Replace each \celda of `text` with its value, and each \hoja with
  *  \relax: in the copy LaTeX reads, a \hoja may sit in the preamble, before
  *  any definition of it could. `valueOf` maps a request to {ok, tex, error}. */
-export function resolveSheets(text, inherited, valueOf) {
+export function resolveSheets(text, inherited, valueOf, locale = {}) {
   const cmds = findSheetCommands(text);
   if (!cmds.length) return { text, problems: [], last: inherited };
   const problems = [];
@@ -382,18 +400,19 @@ export function resolveSheets(text, inherited, valueOf) {
         pick = cellTest(x, c.test) ? c.then : c.otherwise;
       } else problems.push({ at: out.length, message: `\\celdaif{${r.ref}}: ${(v && v.error) || t('sin valor', 'no value')}` });
       // the branch may hold \celda: resolved with the same link
-      const inner = resolveSheets(pick, link, valueOf);
+      const inner = resolveSheets(pick, link, valueOf, locale);
       problems.push(...inner.problems.map((pb) => ({ ...pb, at: out.length })));
       out += inner.text;
       at = c.end;
       continue;
     } else {
-      const o = parseCellOptions(c.opt);
+      const o = { ...parseCellOptions(c.opt), comma: !!locale.comma, es: !!locale.es };
       const r = { link: linkFor(link, o), ref: c.arg, transpose: o.transpose, cmd: c };
       const v = valueOf(r);
       // a formula Pyx could not work out: its cells show the error, and why
       if (v && v.ok && v.error) problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${v.error}` });
       if (o.errors.length) problems.push({ at: out.length, message: `\\celda[${c.opt}]{${r.ref}}: ${t('opción desconocida', 'unknown option')} ${o.errors.map((e) => `«${e}»`).join(', ')}` });
+      if (o.retired.length) problems.push({ at: out.length, message: `\\celda[${c.opt}]{${r.ref}}: ${o.retired.map((e) => `«${e}»`).join(', ')} ${t('ya no se usa: el número sale como en Excel (cambia sus decimales allí) y el LaTeX de alrededor decide su aspecto ($…$, \\textbf…)', 'is no longer used: the number comes out as in Excel (change its decimals there) and the LaTeX around it decides its look ($…$, \\textbf…)')}` });
       if (v && v.ok) {
         // each number with the format Excel shows it with, where it has one
         const grid = (v.grid || [[v.tex]]).map((row, i) => row.map((x, j) => {

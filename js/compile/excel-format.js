@@ -67,6 +67,15 @@ const isDateCode = (s) => /[dmyhs]/i.test(s.replace(/E[+-]/gi, '').replace(/AM\/
 
 function pad(n, w) { return String(n).padStart(w, '0'); }
 
+/** x (≥ 0) with `d` decimals rounded as Excel does — on its decimal digits
+ *  (15 significant), half away from zero: 1.005 → 1.01 (toFixed says 1.00). */
+export function fixed(x, d) {
+  const [m, e = '0'] = String(+x.toPrecision(15)).split('e');
+  const r = Math.round(+`${m}e${+e + d}`);
+  const back = +`${r}e${-d}`;
+  return Number.isFinite(back) ? back.toFixed(d) : x.toFixed(d);
+}
+
 /** Excel serial day → parts (the 1900 system; Excel's phantom 29-02-1900 kept). */
 function dateParts(serial) {
   const days = Math.floor(serial);
@@ -136,7 +145,7 @@ function formatNumberCode(v, toks, { comma }) {
   let x = v * 100 ** pct;
   const sci = /E[+-]/i.exec(all);
   const dot = comma ? '{,}' : '.';
-  const grp = comma ? '.' : ',';
+  const grp = comma ? '.' : '{,}'; // a comma in braces: no space after it in $…$
   // the placeholders of the first numeric run
   const numPart = all.replace(/E[+-]0+/i, '');
   const intPat = (numPart.split('.')[0] || '').replace(/[^0#?,]/g, '');
@@ -155,7 +164,7 @@ function formatNumberCode(v, toks, { comma }) {
   } else {
     const minDec = (decPat.match(/0/g) || []).length;
     const maxDec = decPat.length;
-    let s = Math.abs(x).toFixed(maxDec);
+    let s = fixed(Math.abs(x), maxDec);
     let [i, d = ''] = s.split('.');
     if (d.length > minDec) d = d.replace(new RegExp(`0{1,${d.length - minDec}}$`), '');
     const minInt = (intPat.match(/0/g) || []).length;
@@ -184,17 +193,9 @@ const esc = (s) => String(s).replace(/[&%$#_~^\\]/g, (c) => ESC[c]);
 /**
  * `v` (a number) as Excel shows it with format `code`, as LaTeX; null when the
  * format is «General» or cannot be read (the caller writes the plain number).
- * `comma`: decimal comma (\celda's «coma», or the document's language).
+ * `comma`: decimal comma (the document's language).
  */
-/**
- * `safe` (the default of a \celda without the «excel» option): only what
- * keeps the value a NUMBER — the decimals of the format, dates and times.
- * No thousands separators, no «%», no currency or text of the format: a
- * value placed inside \num{}, \SI{}, a pgfplots list or a calculation of
- * the document must stay a plain number (2.4.0 put «1,234» and «25\%» there
- * and broke them). \celda[excel]{…} shows everything, as Excel does.
- */
-export function excelFormat(v, code, { comma = false, en = false, safe = false } = {}) {
+export function excelFormat(v, code, { comma = false, en = false } = {}) {
   if (typeof v !== 'number' || !Number.isFinite(v) || !code || /^general$/i.test(code.trim())) return null;
   try {
     const secs = sections(code);
@@ -207,11 +208,7 @@ export function excelFormat(v, code, { comma = false, en = false, safe = false }
     const codeOnly = toks.map((t) => t.code || '').join('');
     let out;
     if (isDateCode(codeOnly) && !/[0#?]/.test(codeOnly.replace(/\.0+/g, ''))) out = formatDate(x, toks, en);
-    else if (safe) {
-      // a number stays as Excel SAVED it: the document decides its look
-      // (siunitx columns, \\num, a format of its own in the brackets)
-      return null;
-    } else {
+    else {
       out = formatNumberCode(x, toks, { comma });
       // a negative number in the positive section keeps its minus sign
       if (x < 0) out = '-' + out;

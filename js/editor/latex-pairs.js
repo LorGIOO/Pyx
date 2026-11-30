@@ -127,6 +127,16 @@ function deletePair(view) {
   return true;
 }
 
+/** The text taken by a «\\» typed over a selection, for a command completed
+ *  from the list (\\textb → \\textbf{…}) starting at `from`: handed over once,
+ *  then forgotten. null when there is none. */
+export function takePending(view, from) {
+  const p = view.state.field(pending, false);
+  if (!p || p.at !== from) return null;
+  view.dispatch({ effects: setPending.of(null) });
+  return p.text;
+}
+
 export const latexPairs = [
   pending,
   Prec.highest(EditorView.inputHandler.of(handleInput)),

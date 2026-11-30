@@ -14,6 +14,7 @@ import { parseCells } from './cells.js';
 import { general, setGeneral } from '../solid/stores/settingsStore.js';
 import { lang } from '../core/i18n.js';
 import Nspell from 'nspell';
+import { suggestWords } from './spell-suggest.js';
 import { grammarHits } from './grammar.js';
 import { WORD, isAcronym, maskLine } from './spell-mask.js';
 import { esFormation } from './spell-es.js';
@@ -169,7 +170,10 @@ function isCorrect(word) {
 }
 export function spellSuggest(word) {
   if (!speller || !word) return [];
-  try { return speller.suggest(word).slice(0, 8); } catch (_) { return []; }
+  let base = [];
+  try { base = speller.suggest(word); } catch (_) { /* none */ }
+  // ranked so the right word comes first, accents and sounds included
+  try { return suggestWords(word, isCorrect, base); } catch (_) { return base.slice(0, 8); }
 }
 
 /* ---------------- masking out non-prose ----------------
@@ -332,6 +336,10 @@ function buildDecos(view) {
         // grammar.js: repeated words, punctuation spacing, capitals, «a el»…
         // — blue, Word-style, the reason on hover.
         for (const h of grammarHits(masked, spellLang())) {
+          // A hit that touches what the mask blanked (a command, its
+          // arguments, math) is about the blanks, not the text: \cell{E4} or
+          // $x$ became spaces, and «too many spaces» underlined them in blue.
+          if (line.text.slice(h.from, h.to) !== masked.slice(h.from, h.to)) continue;
           const from = line.from + h.from;
           if (inSkip(skips, from)) continue;
           // Blue for punctuation and spacing, green for wording (grammar.js `kind`).

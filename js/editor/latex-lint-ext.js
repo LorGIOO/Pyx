@@ -46,7 +46,11 @@ async function languageToolDiagnostics(view) {
     return [];
   }
   if (view.state.doc !== doc) return [];
-  return ltDiagnostics(res && res.matches, base).filter((d) => d.to <= doc.length);
+  // the same rule as the built-in check: nothing about the blanked parts
+  const prose = lines.join('\n');
+  const src = text.slice(first - 1, first - 1 + lines.length).join('\n');
+  return ltDiagnostics(res && res.matches, base)
+    .filter((d) => d.to <= doc.length && src.slice(d.from - base, d.to - base) === prose.slice(d.from - base, d.to - base));
 }
 
 /** LaTeX rules apply to LaTeX: a .bib, a .sty or a .txt is not a document. */

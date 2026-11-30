@@ -20,3 +20,16 @@ describe('\\cell de otro paquete', () => {
     expect(resolveSheets('\\celda{A1}', null, () => ({ ok: false, error: 'falta' })).problems.length).toBe(1);
   });
 });
+
+describe('the document language decides the decimal mark', async () => {
+  const { documentLocale } = await import('../js/compile/sheets.js');
+  it('babel, polyglossia and class options', () => {
+    expect(documentLocale('\\documentclass{article}\\usepackage[spanish]{babel}\\begin{document}')).toEqual({ comma: true, es: true });
+    expect(documentLocale('\\documentclass[spanish]{article}\\usepackage{babel}\\begin{document}')).toEqual({ comma: true, es: true });
+    expect(documentLocale('\\documentclass{article}\\usepackage[english,spanish]{babel}')).toEqual({ comma: true, es: true });
+    expect(documentLocale('\\documentclass{article}\\usepackage[spanish,english]{babel}')).toEqual({ comma: false, es: false });
+    expect(documentLocale('\\documentclass{article}\\usepackage{polyglossia}\\setdefaultlanguage{french}')).toEqual({ comma: true, es: false });
+    expect(documentLocale('\\documentclass{article}\\begin{document}')).toEqual({ comma: false, es: false });
+    expect(documentLocale('\\documentclass{article}%\\usepackage[spanish]{babel}\n\\begin{document}')).toEqual({ comma: false, es: false });
+  });
+});

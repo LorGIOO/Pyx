@@ -5,6 +5,7 @@
 import { snippetCompletion, snippet, startCompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import { insertEnvSkeleton, envIsClosed } from './latex-env.js';
+import { takePending } from './latex-pairs.js';
 import LATEX_DATA_ES from '../data/latex-completions.json';
 import LATEX_EN from '../data/latex-completions-en.json';
 import { lang } from '../core/i18n.js';
@@ -74,9 +75,43 @@ function preambleSlot(doc) {
   return nl < 0 ? -1 : nl + 1;
 }
 
+// The argument a selected text goes into when a command is picked from the
+// list with text selected (TeXstudio): the one named like the text, else the
+// first. \\textcolor{color}{texto} → into «texto»; \\frac{num}{den} → «num».
+const TEXT_FIELD = /^(texto|text|contenido|content|palabra|word|cuerpo|body|t[ií]tulo|title)$/i;
+const MARK = '\u2063';
+export function fillField(template) {
+  const re = /\$\{(\d+)(?::([^{}]*))?\}/g;
+  const fields = [...template.matchAll(re)];
+  if (!fields.length) return template;
+  const f = fields.find((m) => TEXT_FIELD.test(m[2] || '')) || fields[0];
+  return template.slice(0, f.index) + `\${${f[1]}:${MARK}}` + template.slice(f.index + f[0].length);
+}
+
+/** snippet(template), with the text selected before the command (if any)
+ *  put inside its text argument. */
+export function selectionSnippet(template) {
+  const base = snippet(template);
+  return (view, c, from, to) => {
+    const text = takePending(view, from);
+    const tpl = text != null ? fillField(template) : template;
+    if (tpl === template) { base(view, c, from, to); return; }
+    snippet(tpl)(view, c, from, to);
+    const at = view.state.doc.sliceString(from, Math.min(view.state.doc.length, from + tpl.length + 4)).indexOf(MARK);
+    if (at < 0) return;
+    const sel = view.state.selection.main;
+    const here = sel.from <= from + at && sel.to >= from + at + 1; // that field is the one selected
+    view.dispatch({
+      changes: { from: from + at, to: from + at + 1, insert: text },
+      ...(here ? { selection: { anchor: from + at + text.length } } : {}),
+      userEvent: 'input.complete',
+    });
+  };
+}
+
 /** A completion that also loads its package if the document lacks it. */
 function withPackage(template, pkg, info) {
-  const base = snippet(template);
+  const base = selectionSnippet(template);
   return {
     ...info,
     apply: (view, completion, from, to) => {
@@ -160,7 +195,7 @@ function latexOptions() {
     if (known.has(name)) continue;
     const args = Array.from({ length: n }, (_, i) => `{\${${i + 1}}}`).join('');
     const info = { label: '\\' + name, type: n ? 'function' : 'keyword', detail: t('definido en el documento', 'defined in the document'), boost: 10 };
-    opts.push(n ? snippetCompletion('\\' + name + args, info) : info);
+    opts.push(n ? { ...info, apply: selectionSnippet('\\' + name + args) } : info);
   }
   latexCache = { text, sig, opts, lang: lang() };
   return opts;

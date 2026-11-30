@@ -10,7 +10,7 @@
 
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { StateEffect } from '@codemirror/state';
-import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest, isForeign } from '../compile/sheets.js';
+import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest, isForeign, isCellError, errorName, localeFor } from '../compile/sheets.js';
 import { isTauri, sheetValues } from '../core/platform.js';
 import { joinPath, dirOf } from '../core/paths.js';
 import { state as appState } from '../core/state.js';
@@ -25,6 +25,7 @@ const cache = new Map();
 /** LaTeX of a value, made readable: \, -> thin space, {,} -> comma… */
 function plain(tex) {
   return String(tex)
+    .replace(/\\PyxMark\{/g, '{').replace(/\\emptyset/g, '∅')
     .replace(/\\ensuremath\{([\s\S]*)\}/g, '$1')
     .replace(/\\times/g, '×').replace(/\\,/g, ' ').replace(/\{,\}/g, ',')
     .replace(/\\%/g, '%').replace(/\\([&$#_{}])/g, '$1')
@@ -72,6 +73,7 @@ function keyOf(base, c) {
 function decos(view) {
   if (general.pyGhost === false || !isTauri()) return Decoration.none;
   const base = rootDirOf.get(docIdOf(view.state));
+  const loc = localeFor(view.state.doc.toString());
   const b = [];
   for (const c of cellsIn(view)) {
     const k = keyOf(base, c);
@@ -89,8 +91,10 @@ function decos(view) {
       b.push(Decoration.widget({ widget: new Ghost(`${x ?? '∅'} ${c.test} → ${yes ? t('sí', 'yes') : t('no', 'no')}`, false), side: 1 }).range(c.end));
       continue;
     }
-    const o = parseCellOptions(c.opt);
+    const o = { ...parseCellOptions(c.opt), ...loc };
     const empty = v.grid.every((row) => row.every((x) => x == null || x === ''));
+    const only = v.grid.length === 1 && v.grid[0].length === 1 ? v.grid[0][0] : undefined;
+    if (isCellError(only)) { b.push(Decoration.widget({ widget: new Ghost(errorName(only, loc.es), true), side: 1 }).range(c.end)); continue; }
     // as Excel shows each number (its cell format), like the PDF
     const shown = v.grid.map((row, i) => row.map((x, j) => {
       const code = v.formats && v.formats[i] && v.formats[i][j];

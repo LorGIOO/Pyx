@@ -148,7 +148,7 @@ function Dialog() {
                 <input type="text" value={cell()} onInput={(e) => setCell(e.target.value)} spellcheck={false}
                   placeholder={tr('opcional: E4, E4:F8, un nombre definido…', 'optional: E4, E4:F8, a defined name…')} />
               </div>
-              <p class="wz-hint">{tr('Después, \\celda{E4} coloca el valor de una celda en cualquier parte del documento; \\celda[.2f]{E4} con 2 decimales.', 'Then \\celda{E4} places a cell\'s value anywhere in the document; \\celda[.2f]{E4} with 2 decimals.')}</p>
+              <p class="wz-hint">{tr('Después, \\celda{E4} coloca el valor de una celda en cualquier parte del documento, tal como se ve en Excel (sus decimales se cambian en Excel).', 'Then \\celda{E4} places a cell\'s value anywhere in the document, as it looks in Excel (change its decimals in Excel).')}</p>
             </Show>
 
             <Show when={kind() === 'pdf'}>

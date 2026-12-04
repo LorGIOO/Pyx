@@ -385,7 +385,7 @@ function buildDecos(view) {
           const from = line.from + h.from;
           if (inSkip(skips, from)) continue;
           // Blue for punctuation and spacing, green for wording (grammar.js `kind`).
-          marks.push({ from, to: line.from + h.to, deco: Decoration.mark({ class: h.kind === 'style' ? 'cm-style-bad' : 'cm-grammar-bad', attributes: { title: h.message } }) });
+          marks.push({ from, to: line.from + h.to, deco: Decoration.mark({ class: h.kind === 'style' ? 'cm-style-bad' : 'cm-grammar-bad' }) });
         }
       }
     }

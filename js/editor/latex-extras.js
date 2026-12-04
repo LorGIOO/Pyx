@@ -9,7 +9,8 @@
 //   - the last compile's errors and warnings underlined on their lines
 //     (TeXstudio's log markers), F8 / Shift+F8 to walk them.
 
-import { hoverTooltip, EditorView } from '@codemirror/view';
+import { politeHover } from './hover-policy.js';
+import { EditorView } from '@codemirror/view';
 import { Prec } from '@codemirror/state';
 import katex from 'katex';
 import { findPyExprs } from '../compile/latex-bridge.js';
@@ -117,7 +118,7 @@ function withCells(view, m) {
   });
 }
 
-export const mathHover = hoverTooltip((view, pos) => {
+export const mathHover = politeHover((view, pos) => {
   if (gv('mathHover') === false) return null;
   const m = mathAt(view.state.doc.toString(), pos);
   if (!m || !m.tex.trim()) return null;
@@ -138,7 +139,7 @@ export const mathHover = hoverTooltip((view, pos) => {
       return { dom };
     },
   };
-}, { hoverTime: 300 });
+});
 
 /* ---------------- Ctrl+click on \ref → its \label ---------------- */
 

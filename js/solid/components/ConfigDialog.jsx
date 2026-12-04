@@ -197,6 +197,23 @@ const FIELDS = () => [
     unit: (v) => (+v ? String(v) : tr('sin regla', 'off')), after: EDIT,
   },
   {
+    cat: 'editor', sec: ['Carteles al pasar el ratón', 'Hover boxes'], key: 'hoverMode', type: 'select',
+    label: 'Mostrar los carteles', en: 'Show the boxes',
+    opts: () => [
+      ['auto', tr('Al detener el ratón sobre el texto', 'When the mouse rests on the text')],
+      ['ctrl', tr('Solo con Ctrl pulsado', 'Only with Ctrl held')],
+      ['off', tr('Nunca', 'Never')],
+    ],
+    hint: ['Errores, fórmulas, valores de \\celda y \\py, ayuda de Python. Nunca salen mientras escribes, se cierran con cualquier tecla y se abren hacia el lado contrario a la línea en la que escribes.',
+      'Problems, formulas, values of \\celda and \\py, Python help. They never come while you type, close with any key and open on the side away from the line you are writing.'],
+  },
+  {
+    cat: 'editor', sec: ['Carteles al pasar el ratón', 'Hover boxes'], key: 'hoverDelay', type: 'range',
+    label: 'Espera antes de mostrarlos', en: 'Wait before showing them',
+    min: 200, max: 2000, step: 100, unit: (v) => `${v} ms`,
+    hint: ['Cuánto tiempo debe quedarse quieto el ratón. Se aplica a las pestañas que abras después.', 'How long the mouse must rest. Applies to the tabs opened afterwards.'],
+  },
+  {
     cat: 'editor', sec: ['Ayudas de LaTeX', 'LaTeX helpers'], key: 'mathHover', type: 'check',
     label: 'Vista previa de la fórmula al pasar el ratón', en: 'Formula preview on hover',
     hint: ['Como en TeXstudio, pero con cada \\py{} ya sustituido por su valor: ves la fórmula tal como saldrá en el PDF.',

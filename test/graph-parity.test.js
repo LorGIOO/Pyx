@@ -38,7 +38,8 @@ print(json.dumps(r))`]).toString());
     }
     const curves = [100, 150, 200, 300].map((p) => ({ p, f: (x) => (p / 100) ** 1.3 * Math.sqrt(x) }));
     [120, 175, 260].forEach((p, i) => expect(out.fam[i]).toBeCloseTo(familyValue(curves, 2, p).y, 10));
-    expect(out.x.length).toBe(2);
+    expect(out.x.length).toBe(1);
+    expect(out.x[0]).toBeCloseTo(2 + 2 * 2.5 / 4.5, 6);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -290,8 +290,8 @@
 /* Formula preview on hover (latex-extras.js). */
 .cm-tooltip.cm-tooltip-hover:has(.cm-math-hover) { padding: 0; border-radius: 6px; }
 .cm-math-hover {
-  max-width: 70vw;
-  max-height: 50vh;
+  max-width: min(720px, 60vw);
+  max-height: 32vh;
   overflow: auto;
   padding: 6px 12px;
   font-size: 1.15em;
@@ -303,8 +303,8 @@
 /* Python signature / documentation tooltips (py-signature.js). */
 .cm-tooltip:has(> .cm-py-sig) { padding: 0; border-radius: 6px; }
 .cm-py-sig {
-  max-width: min(640px, 70vw);
-  max-height: 40vh;
+  max-width: min(600px, 60vw);
+  max-height: 30vh;
   overflow: auto;
   padding: 6px 10px;
   color: var(--theme-text);
@@ -334,11 +334,35 @@
 .cm-tooltip.cm-tooltip-lint { max-width: min(420px, 60vw); max-height: 160px; overflow: auto; font-size: 12px; line-height: 1.35; }
 .cm-tooltip-lint .cm-diagnostic { padding: 3px 8px; }
 
+/* Hover boxes (hover-policy.js): compact, fading in instead of popping, and
+   never wider than the text column needs. */
+.cm-tooltip.cm-tooltip-hover { animation: pyx-hover-in 120ms ease-out; }
+@keyframes pyx-hover-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cm-tooltip.cm-tooltip-hover { animation: none; } }
+
+/* @codemirror/lint's own box is off (noLintBox), but the library still adds an
+   empty list for it: never shown, nor the frame around it when it is alone. */
+.cm-tooltip-lint:empty { display: none !important; }
+.cm-tooltip.cm-tooltip-hover:not(:has(> :not(.cm-tooltip-lint:empty))) { display: none !important; }
+
+/* The explanation of an underlined problem (lint-hover.js) */
+.cm-tooltip.cm-tooltip-hover:has(.cm-pyx-lint) { padding: 0; border-radius: 5px; }
+.cm-pyx-lint { max-width: min(440px, 55vw); max-height: 150px; overflow: auto; font-size: 12px; line-height: 1.35; padding: 3px 0; }
+.cm-pyx-lint-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 3px 8px 3px 7px; border-left: 3px solid var(--sev, #999); }
+.cm-pyx-lint-row.is-error { --sev: #e5484d; }
+.cm-pyx-lint-row.is-warning { --sev: #e0a100; }
+.cm-pyx-lint-row.is-info, .cm-pyx-lint-row.is-hint { --sev: #3b82f6; }
+.cm-pyx-lint-msg { flex: 1 1 200px; }
+.cm-pyx-lint-src { opacity: .55; font-size: 11px; }
+.cm-pyx-lint-act { font: inherit; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--sg-border, #8884); background: transparent; color: inherit; cursor: pointer; }
+.cm-pyx-lint-act:hover { background: var(--sg-hover, #8882); }
+.cm-pyx-lint-more { padding: 0 8px; opacity: .6; font-size: 11px; }
+
 /* What a \celda or a \py{} prints, on hover (value-hover.js). */
 .cm-tooltip.cm-tooltip-hover:has(.cm-value-hover) { padding: 0; border-radius: 6px; }
 .cm-value-hover {
-  max-width: 70vw;
-  max-height: 50vh;
+  max-width: min(640px, 60vw);
+  max-height: 32vh;
   overflow: auto;
   padding: 6px 10px 8px;
   color: var(--theme-text);

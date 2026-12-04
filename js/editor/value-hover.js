@@ -3,7 +3,7 @@
 // table, a formula rendered, an empty cell or an error said in orange. (In a
 // formula the math preview of latex-extras.js shows them in place.)
 
-import { hoverTooltip } from '@codemirror/view';
+import { politeHover } from './hover-policy.js';
 import katex from 'katex';
 import { findPyExprs } from '../compile/latex-bridge.js';
 import { formatCell, XlNum, isCellError, errorName, cellTest } from '../compile/sheets.js';
@@ -101,7 +101,7 @@ function pyDom(expr, value) {
   return dom;
 }
 
-export const valueHover = hoverTooltip((view, pos) => {
+export const valueHover = politeHover((view, pos) => {
   if (gv('valueHover') === false) return null;
   const text = view.state.doc.toString();
   // inside a formula the math preview shows the values in place
@@ -116,4 +116,4 @@ export const valueHover = hoverTooltip((view, pos) => {
     }
   }
   return null;
-}, { hoverTime: 350 });
+});

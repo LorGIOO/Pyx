@@ -1,6 +1,7 @@
 // The editor side of latex-lint.js (kept apart so the rules stay a pure,
 // testable function).
 
+import { noLintBox } from './lint-hover.js';
 import { linter } from '@codemirror/lint';
 import { state as appState } from '../core/state.js';
 import { gv } from '../solid/stores/settingsStore.js';
@@ -117,8 +118,8 @@ export function latexLint(docId) {
     return own.concat(compileDiagnostics(view, d && d.path), chk, lt);
   }, {
     delay: 500,
-    // Selecting a word with the mouse is not asking for its explanation: the
-    // box only shows on hover with nothing selected (it covered the text).
-    tooltipFilter: (ds, state) => (state.selection.ranges.some((r) => !r.empty) ? [] : ds),
+    // The explanation opens from lint-hover.js, under the editor's hover
+    // rule (not while typing, never over the line being written).
+    ...noLintBox,
   });
 }

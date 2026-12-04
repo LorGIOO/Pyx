@@ -9,6 +9,7 @@
 // pressed right after typing waited behind it. A cell's syntax depends only
 // on its code (and on the Python version, part of the key).
 
+import { noLintBox } from './lint-hover.js';
 import { linter } from '@codemirror/lint';
 import { parseCells } from './cells.js';
 import { state as appState } from '../core/state.js';
@@ -63,4 +64,4 @@ export const pyLint = linter(async (view) => {
     }
   }
   return diags;
-}, { delay: 600 });
+}, { delay: 600, ...noLintBox });

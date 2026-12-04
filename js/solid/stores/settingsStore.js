@@ -162,6 +162,10 @@ export const GENERAL_SECTIONS = {
     indentGuidesOn: true,
     // Typeset preview of the formula under the mouse (latex-extras.js).
     mathHover: true,
+    // Hover boxes (hover-policy.js): 'auto' (when the mouse rests), 'ctrl'
+    // (only with Ctrl held) or 'off'; and how long the mouse must rest.
+    hoverMode: 'auto',
+    hoverDelay: 700,
     // Renaming \begin{x} renames its \end{x}.
     envRename: true,
     activeLine: true,        // highlight the line the cursor is on

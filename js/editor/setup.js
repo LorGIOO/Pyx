@@ -69,6 +69,8 @@ import { dynamicKeys } from './dynamic-keys.js';
 import { pathLinks } from './link-paths.js';
 import { latexFold } from './latex-fold.js';
 import { graphDataFold } from './graph-data-fold.js';
+import { hoverPolicy } from './hover-policy.js';
+import { lintHover } from './lint-hover.js';
 import { spellCheck, spellRefresh } from './spellcheck.js';
 import { setDocSnap, scheduleDerived } from '../solid/stores/structureStore.js';
 import { gv } from '../solid/stores/settingsStore.js';
@@ -326,6 +328,10 @@ export function createDocState(docId, content) {
       crosshairCursor({ key: 'Alt' }),
       // What a \celda or a \py{} prints, on hover.
       valueHover,
+      // When hover boxes may open (not while typing, away from the line being
+      // written) and the box of an underlined problem (hover-policy.js).
+      hoverPolicy,
+      lintHover,
       search({ top: true, createPanel: pyxSearchPanel }),
       StreamLanguage.define(stex),
       // Everything the user can switch in Configuración → Editor /

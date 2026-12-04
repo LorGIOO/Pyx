@@ -7,8 +7,9 @@
 // through kernelInspect, which never waits behind a running cell: no kernel,
 // no tooltip — never a frozen editor.
 
+import { politeHover } from './hover-policy.js';
 import { StateField, StateEffect } from '@codemirror/state';
-import { EditorView, showTooltip, hoverTooltip, keymap } from '@codemirror/view';
+import { EditorView, showTooltip, keymap } from '@codemirror/view';
 import { kernelInspect } from './cell-runner.js';
 import { cellSource } from './autocomplete.js';
 
@@ -101,7 +102,7 @@ const typing = EditorView.updateListener.of((u) => {
   timer = setTimeout(() => askSignature(u.view), 120);
 });
 
-const hover = hoverTooltip(async (view, pos) => {
+const hover = politeHover(async (view, pos) => {
   const src = cellSource(view.state, pos);
   if (!src) return null;
   const line = view.state.doc.lineAt(pos);
@@ -114,7 +115,7 @@ const hover = hoverTooltip(async (view, pos) => {
   const info = await kernelInspect(src.code, src.line, src.col + (e - (pos - line.from)));
   if (!info) return null;
   return { pos: line.from + s, end: line.from + e, above: true, create: () => ({ dom: sigDom({ ...info, param: null }) }) };
-}, { hoverTime: 450 });
+});
 
 const closeKey = keymap.of([{
   key: 'Escape',

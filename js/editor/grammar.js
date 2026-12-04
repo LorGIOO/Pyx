@@ -74,6 +74,9 @@ export function grammarHits(masked, lang = 'es') {
   // No space after , ; before a letter ("a,b", "pilares ,y" — but 1,5 is a number).
   const after = /(?<!\p{N})([,;])(?=\p{L})/gu;
   while ((m = after.exec(masked))) {
+    // key=value lists and other code: «small,sf», «a=1,b» — not a sentence
+    const tok = /\S*$/.exec(masked.slice(0, m.index))[0] + /^\S*/.exec(masked.slice(m.index))[0];
+    if (/[=_/\\{}]/.test(tok)) continue;
     out.push({ from: m.index, to: m.index + 1, message: `Falta un espacio después de «${m[1]}»`, fix: `${m[1]} ` });
   }
   // Lower case after a full stop that ends a sentence.
@@ -84,11 +87,8 @@ export function grammarHits(masked, lang = 'es') {
     const from = m.index + 1 + m[2].length;
     out.push({ from, to: from + 1, message: 'Después de un punto, mayúscula', fix: m[3].toUpperCase() });
   }
-  // Two or more spaces between words (not the indentation at the start).
-  const multi = /(?<=\S)( {2,})(?=\S)/g;
-  while ((m = multi.exec(masked))) {
-    out.push({ from: m.index, to: m.index + m[1].length, message: 'Sobran espacios: basta con uno', fix: ' ' });
-  }
+  // (Two spaces in a row are not flagged: LaTeX makes one of them, and a
+  // table lined up in the code has them on purpose.)
   // A space just inside brackets: "( texto )".
   const inOpen = /([(\[¿¡])( +)(?=\S)/g;
   while ((m = inOpen.exec(masked))) {
@@ -101,6 +101,7 @@ export function grammarHits(masked, lang = 'es') {
   // Doubled punctuation: ",,", ";;", ".." (but "..." is an ellipsis).
   const dbl = /(?<![.,;:])([,;:])\1+|(?<!\.)\.\.(?!\.)/g;
   while ((m = dbl.exec(masked))) {
+    if (/[/\\]/.test(masked[m.index + m[0].length] || '') || /[/\\]/.test(masked[m.index - 1] || '')) continue; // ../carpeta
     out.push({ from: m.index, to: m.index + m[0].length, message: 'Signo de puntuación repetido', fix: m[0][0] });
   }
   // No space after a full stop, colon, ! or ? before a capital ("fin.Inicio").
@@ -139,6 +140,8 @@ export function grammarHits(masked, lang = 'es') {
         const ch = masked[i];
         if ('.;:'.includes(ch) || (ch === close && i > start)) {
           if (ch === close) {
+            // «okgreen!80!black», «n!»: glued to letters or digits, not a sentence
+            if (close === '!' && /[\p{L}\p{N}]/u.test(masked[i + 1] || '')) { start = i + 1; continue; }
             const sentence = masked.slice(start, i);
             if (!sentence.includes(open) && /\p{L}/u.test(sentence)) {
               out.push({ from: i, to: i + 1, message: `Falta el signo de apertura «${open}»` });

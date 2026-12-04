@@ -38,7 +38,8 @@ describe('formación de palabras en español', () => {
 describe('reglas de puntuación (azul) y de redacción (verde)', () => {
   const msgs = (t) => grammarHits(t, 'es').map((h) => `${h.kind || 'punt'}:${h.message}`);
   it('espacios y puntuación', () => {
-    expect(msgs('Un  texto con dos espacios.').some((m) => m.startsWith('punt:Sobran espacios'))).toBe(true);
+    // two spaces are not flagged any more: LaTeX makes one, and aligned tables have them
+    expect(msgs('Un  texto con dos espacios.').some((m) => m.startsWith('punt:Sobran espacios'))).toBe(false);
     expect(msgs('Entre ( paréntesis ) así.').length).toBe(2);
     expect(msgs('Una carga de 25kN en el nudo.').some((m) => m.includes('«25 kN»'))).toBe(true);
     expect(msgs('Termina aquí.Empieza otra.').some((m) => m.includes('Falta un espacio'))).toBe(true);

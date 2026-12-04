@@ -18,6 +18,8 @@ import { gv } from '../solid/stores/settingsStore.js';
 import { state as appState } from '../core/state.js';
 import { t } from '../core/i18n.js';
 import { matchingEnd, envRenameFilter } from './latex-env.js';
+import { cellPreviewAt } from './cell-ghost.js';
+import { formatCell, XlNum } from '../compile/sheets.js';
 
 /* ---------------- where is the math? ---------------- */
 
@@ -101,6 +103,20 @@ export function printableTex(tex, valueOf = () => null) {
   return out;
 }
 
+/** The formula with each single-cell \celda replaced by its value, as the
+ *  PDF will print it (the cell ghost's cache: nothing is read here). */
+function withCells(view, m) {
+  const re = /\\(?:celda|cell)(?![A-Za-z@])\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g;
+  return m.tex.replace(re, (all, idx) => {
+    const p = cellPreviewAt(view, m.from + idx + 1);
+    const g = p && p.v && p.v.ok && p.v.grid;
+    if (!g || g.length !== 1 || g[0].length !== 1 || g[0][0] == null) return `\\boxed{\\texttt{${(p && p.ref) || '?'}}}`;
+    const x = g[0][0];
+    const code = p.v.formats && p.v.formats[0] && p.v.formats[0][0];
+    return `{${formatCell(code && typeof x === 'number' ? new XlNum(x, code) : x, p.o)}}`;
+  });
+}
+
 export const mathHover = hoverTooltip((view, pos) => {
   if (gv('mathHover') === false) return null;
   const m = mathAt(view.state.doc.toString(), pos);
@@ -113,7 +129,7 @@ export const mathHover = hoverTooltip((view, pos) => {
       const dom = document.createElement('div');
       dom.className = 'cm-math-hover';
       try {
-        dom.innerHTML = katex.renderToString(printableTex(m.tex, ghostValue), {
+        dom.innerHTML = katex.renderToString(printableTex(withCells(view, m), ghostValue), {
           displayMode: true, throwOnError: false, strict: false, trust: false, output: 'html',
         });
       } catch (_) {

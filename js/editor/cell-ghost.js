@@ -158,6 +158,19 @@ async function load(view) {
   if (changed) { try { view.dispatch({ effects: refresh.of(null) }); } catch (_) { /* destroyed */ } }
 }
 
+/** What a \celda under `pos` holds, for the hover preview: { from, to, ref,
+ *  kind, v (as read: grid, formats, error, moved — or undefined while it is
+ *  read), o (its options with the document's language), error }. */
+export function cellPreviewAt(view, pos) {
+  const c = cellsIn(view).find((x) => x.start <= pos && pos <= x.end);
+  if (!c) return null;
+  const loc = localeFor(view.state.doc.toString());
+  const o = { ...parseCellOptions(c.opt), ...loc };
+  if (!c.link) return { from: c.start, to: c.end, ref: c.arg, kind: c.kind, o, error: t('falta un \\hoja{libro.xlsx} antes', 'a \\hoja{workbook.xlsx} is missing before it') };
+  const k = keyOf(rootDirOf.get(docIdOf(view.state)), c);
+  return { from: c.start, to: c.end, ref: c.arg, kind: c.kind, test: c.test, o, link: c.link, v: k ? cache.get(k) : undefined };
+}
+
 export const cellGhost = ViewPlugin.fromClass(class {
   constructor(view) {
     this.decorations = decos(view);

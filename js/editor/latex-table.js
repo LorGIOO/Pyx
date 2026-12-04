@@ -305,3 +305,69 @@ export function insertTable(view, rows = 2, cols = 2) {
   view.dispatch({ changes: { from: sel.from, to: sel.to, insert: tex }, selection: { anchor: sel.from + tex.length } });
   view.focus();
 }
+
+/* ---------------- align the & of a table in the code ----------------
+ * VS Code's «Format» for a LaTeX table: every & of every row under the one
+ * above, so the columns read as columns in the editor. Only the code moves:
+ * LaTeX ignores those spaces. Rule lines (\toprule, \hline…), comments and
+ * rows written over several lines are left as they are. */
+const width = (s) => [...s].length;
+
+/** The body of a table with its single-line rows aligned. Pure, for tests. */
+export function alignTableBody(body) {
+  const split = splitTop(body, rowSep);
+  const rows = split.parts.map((seg, i) => {
+    // what comes before the row's cells on earlier lines: rules, comments
+    const nl = seg.lastIndexOf('\n');
+    const lead = nl >= 0 ? seg.slice(0, nl + 1) : '';
+    const line = nl >= 0 ? seg.slice(nl + 1) : seg;
+    const indent = /^[ \t]*/.exec(line)[0];
+    const content = line.slice(indent.length);
+    const cells = splitCells(content);
+    const ok = i < split.seps.length && cells.length > 1 && !/\\multicolumn|%/.test(content) && !/\n/.test(content);
+    return { seg, lead, indent, cells: cells.map((c) => c.trim()), ok };
+  });
+  const w = [];
+  for (const r of rows) {
+    if (!r.ok) continue;
+    r.cells.forEach((c, k) => { if (k < r.cells.length - 1) w[k] = Math.max(w[k] || 0, width(c)); });
+  }
+  let out = '';
+  rows.forEach((r, i) => {
+    if (r.ok) {
+      const line = r.cells.map((c, k) => (k < r.cells.length - 1 ? c + ' '.repeat(Math.max(0, (w[k] || 0) - width(c))) : c)).join(' & ');
+      out += `${r.lead}${r.indent}${line} `;
+    } else out += r.seg;
+    if (i < split.seps.length) out += split.seps[i];
+  });
+  return out;
+}
+
+/** Align the table around the cursor (Mayús+Alt+F). */
+export function tableAlign(view) {
+  return withTable(view, (v, table, text) => {
+    const body = text.slice(table.bodyFrom, table.bodyTo);
+    const next = alignTableBody(body);
+    if (next !== body) v.dispatch({ changes: { from: table.bodyFrom, to: table.bodyTo, insert: next } });
+  });
+}
+
+/** Align every table of the document. */
+export function tableAlignAll(view) {
+  const text = view.state.doc.toString();
+  const changes = [];
+  const begin = /\\begin\{[A-Za-z@]+\*?\}/g;
+  let m;
+  let after = 0;
+  while ((m = begin.exec(text))) {
+    if (m.index < after) continue;
+    const table = findTable(text, m.index + m[0].length + 1);
+    if (!table || table.envFrom !== m.index) continue;
+    const body = text.slice(table.bodyFrom, table.bodyTo);
+    const next = alignTableBody(body);
+    if (next !== body) changes.push({ from: table.bodyFrom, to: table.bodyTo, insert: next });
+    after = table.bodyTo;
+  }
+  if (changes.length) view.dispatch({ changes });
+  return changes.length > 0;
+}

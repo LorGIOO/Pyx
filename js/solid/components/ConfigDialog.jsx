@@ -310,6 +310,18 @@ const FIELDS = () => [
       'When off, suggestions only appear on Ctrl+Space.'],
   },
   {
+    cat: 'complete', sec: ['Autocompletado', 'Completion'], key: 'argLists', type: 'check',
+    label: 'Abrir la lista al escribir la llave', en: 'Open the list on typing the brace',
+    hint: ['Como VS Code: \\ref{ ofrece las etiquetas del proyecto con lo que etiquetan; \\input{, \\includegraphics{ o \\hoja{ las carpetas y archivos; \\hoja[ las hojas del libro; \\begin{, \\usepackage{ y \\textcolor{ sus listas.',
+      'As in VS Code: \\ref{ offers the project\'s labels with what they label; \\input{, \\includegraphics{ or \\hoja{ the folders and files; \\hoja[ the workbook\'s sheets; \\begin{, \\usepackage{ and \\textcolor{ their lists.'],
+  },
+  {
+    cat: 'complete', sec: ['Autocompletado', 'Completion'], key: 'valueHover', type: 'check',
+    label: 'Ver el valor de \\celda y \\py al pasar el ratón', en: 'Show the value of \\celda and \\py on hover',
+    hint: ['Una ventana con lo que se imprimirá: un rango como tabla, las celdas vacías o con error en naranja.',
+      'A window with what will be printed: a range as a table, empty or error cells in orange.'],
+  },
+  {
     cat: 'complete', sec: ['Autocompletado', 'Completion'], key: 'completionCaseSensitive', type: 'check',
     label: 'Distinguir mayúsculas y minúsculas', en: 'Case sensitive', after: EDIT,
   },
@@ -537,6 +549,13 @@ const FIELDS = () => [
       'Hunspell, the same engine as Word/LibreOffice. Right-click an underlined word to see suggestions or add it to your dictionary. It only checks text: LaTeX commands, math and Python cells are ignored.'],
   },
   {
+    cat: 'lang', sec: ['Gramática y estructura', 'Grammar and structure'], type: 'custom', custom: 'action',
+    label: 'Lo silenciado con «No volver a marcar esto»', en: 'What «Do not flag this again» silenced',
+    button: () => tr(`Volver a marcarlo (${(general.grammarOff || []).length})`, `Flag it again (${(general.grammarOff || []).length})`),
+    enabled: () => (general.grammarOff || []).length > 0,
+    run: () => { setGeneral({ grammarOff: [] }); broadcastSpellRefresh(); },
+  },
+  {
     cat: 'lang', sec: ['Gramática y estructura', 'Grammar and structure'], key: 'grammarCheck', type: 'check',
     label: 'Subrayar problemas de estructura (azul)', en: 'Underline structure problems (blue)',
     after: () => broadcastSpellRefresh(),
@@ -754,6 +773,9 @@ export default function ConfigDialog() {
             <span class="cfg-val">{f.unit ? f.unit(fValue(f)) : fValue(f)}</span>
           </Show>
           <Show when={f.custom === 'font'}>{FontPicker()}</Show>
+          <Show when={f.custom === 'action'}>
+            <button class="cfg-btn" disabled={f.enabled ? !f.enabled() : false} onClick={() => f.run()}>{f.button()}</button>
+          </Show>
           <Show when={f.custom === 'theme'}>
             <div class="cfg-theme-row">
               <For each={THEMES}>

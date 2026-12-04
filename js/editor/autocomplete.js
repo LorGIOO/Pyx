@@ -34,6 +34,9 @@ import { dirOf, joinPath } from '../core/paths.js';
 import { getDocContent, getDocText } from './setup.js';
 import { readTextFile } from '../core/platform.js';
 import { t } from '../core/i18n.js';
+import { pathCompletions, sheetCompletions, listCompletions, labelsIn, closedProjectLabels, labelCompletionOptions, opensList } from './arg-completions.js';
+import { sheetLinkBefore } from './link-paths.js';
+import { gv } from '../solid/stores/settingsStore.js';
 
 /* ---------- LaTeX commands and environments: from DATA ----------
    js/data/latex-completions.json lists every command and environment the
@@ -602,7 +605,31 @@ export async function calcCompletions(context) {
   const before = line.text.slice(0, context.pos - line.from);
   let m;
   if ((m = before.match(reRef))) {
-    return { from: context.pos - m[1].length, options: labelOptions(), validFor: /^[^}]*$/ };
+    // every label of the project, with what it labels (arg-completions.js)
+    const frag = m[1].split(',').pop();
+    let labels = labelsIn(allOpenText());
+    try {
+      const cm = await import('../compile/compiler.js');
+      const root = await cm.activeRootPath();
+      const rootDoc = root && appState.documents.find((d) => !d.kind && d.path && d.path.toLowerCase() === root.toLowerCase());
+      const rootText = rootDoc ? getDocContent(rootDoc.id) : null;
+      if (root && rootText != null) labels = labels.concat(await closedProjectLabels(root, rootText));
+    } catch (_) { /* the open documents' labels */ }
+    return { from: context.pos - frag.length, options: labelCompletionOptions(labels), validFor: /^[^},]*$/ };
+  }
+  // the folders and files of \input, \includegraphics, \hoja…; the sheets of
+  // a workbook; packages, classes and colours
+  {
+    const after = line.text.slice(context.pos - line.from);
+    let base = null;
+    try { base = (await (await import('../compile/compiler.js')).activeRootDir()) || null; } catch (_) { base = null; }
+    if (!base) { const d = appState.documents[appState.activeIndex]; base = d && d.path ? dirOf(d.path) : null; }
+    const viaPath = await pathCompletions(context, before, base);
+    if (viaPath) return viaPath;
+    const viaSheet = await sheetCompletions(context, before, after, base, context.view ? sheetLinkBefore(context.view, context.pos) : null);
+    if (viaSheet) return viaSheet;
+    const viaList = listCompletions(context, before, allOpenText());
+    if (viaList) return viaList;
   }
   if ((m = before.match(reGls))) {
     return { from: context.pos - m[1].length, options: glossaryOptions(), validFor: /^[^}]*$/ };
@@ -637,5 +664,8 @@ export const pyBraceTrigger = EditorView.updateListener.of((u) => {
   if (!sel.empty) return;
   const line = u.state.doc.lineAt(sel.head);
   const before = line.text.slice(Math.max(0, sel.head - line.from - 8), sel.head - line.from);
-  if (/\\py(?:if)?\{$/.test(before)) setTimeout(() => startCompletion(u.view), 0);
+  if (/\\py(?:if)?\{$/.test(before)) { setTimeout(() => startCompletion(u.view), 0); return; }
+  // \ref{  \input{  \begin{  \hoja[  \usepackage{ …: their list at once, as VS Code
+  const longer = line.text.slice(Math.max(0, sel.head - line.from - 200), sel.head - line.from);
+  if (gv('argLists') !== false && opensList(longer)) setTimeout(() => startCompletion(u.view), 0);
 });

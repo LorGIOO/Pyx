@@ -333,3 +333,22 @@
 /* Explanations of spelling/grammar/LaTeX problems: compact, never covering the page */
 .cm-tooltip.cm-tooltip-lint { max-width: min(420px, 60vw); max-height: 160px; overflow: auto; font-size: 12px; line-height: 1.35; }
 .cm-tooltip-lint .cm-diagnostic { padding: 3px 8px; }
+
+/* What a \celda or a \py{} prints, on hover (value-hover.js). */
+.cm-tooltip.cm-tooltip-hover:has(.cm-value-hover) { padding: 0; border-radius: 6px; }
+.cm-value-hover {
+  max-width: 70vw;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 6px 10px 8px;
+  color: var(--theme-text);
+  background: var(--theme-surface);
+  font-size: 12.5px;
+}
+.cm-value-head { font-family: var(--editor-font, monospace); color: var(--theme-text-secondary); font-size: 11.5px; margin-bottom: 4px; }
+.cm-value-one { font-size: 15px; padding: 2px 0; }
+.cm-value-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cm-value-table td { border: 1px solid var(--theme-border); padding: 2px 8px; text-align: right; white-space: nowrap; }
+.cm-value-bad { color: #e8590c; }
+.cm-value-note { color: var(--theme-text-secondary); font-size: 11.5px; margin-top: 4px; }
+.cm-value-pre { margin: 0; font-size: 11.5px; white-space: pre-wrap; max-width: 60vw; }

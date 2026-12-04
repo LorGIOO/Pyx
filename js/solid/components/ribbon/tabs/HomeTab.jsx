@@ -7,7 +7,7 @@ import { t } from '../../../../core/i18n.js';
 import { promptDialog } from '../../../../core/platform.js';
 import {
   openFind, clip, wrap, changeCase, wrapInEnvironment,
-  tblAddRow, tblAddCol, tblDelRow, tblDelCol, tblHline, tblAlign,
+  tblAddRow, tblAddCol, tblDelRow, tblDelCol, tblHline, tblAlign, tblFormat,
 } from '../../../../editor/commands.js';
 import { compileActive, cancelCompile } from '../../../../compile/compiler.js';
 import { rerender } from '../../../../pdf/preview.js';
@@ -175,6 +175,7 @@ export default function HomeTab() {
             <RibbonButton icon={icons.tblAddRow} title={t('Añadir fila', 'Add row')} onClick={tblAddRow} />
             <RibbonButton icon={icons.tblAddCol} title={t('Añadir columna', 'Add column')} onClick={tblAddCol} />
             <RibbonButton icon={icons.tblHline} title={t('Línea horizontal', 'Horizontal line') + ' (\\hline)'} onClick={tblHline} />
+            <RibbonButton icon={icons.tblFormat} title={t('Alinear la tabla en el código: cada & bajo el de arriba (Mayús+Alt+F)', 'Line the table up in the code: each & under the one above (Shift+Alt+F)')} onClick={tblFormat} />
           </div>
           <div class="ribbon-btn-row">
             <RibbonButton icon={icons.tblDelRow} title={t('Eliminar fila', 'Delete row')} onClick={tblDelRow} />

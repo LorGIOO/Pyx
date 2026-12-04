@@ -10,7 +10,7 @@ import { getView as paneView, getViewOfDoc } from './setup.js';
 import { docIdOf } from './doc-id.js';
 import { insertCellTemplate, runAllCells, clearCellOutputs, runCellAtCursor, setOutputsHidden, collapseAllCells, parseCells } from './cells.js';
 import {
-  tableAddRow, tableAddColumn, tableDeleteRow, tableDeleteColumn, tableToggleHline,
+  tableAddRow, tableAddColumn, tableDeleteRow, tableDeleteColumn, tableToggleHline, tableAlign, tableAlignAll,
   tableSetColumnAlign, insertTable,
 } from './latex-table.js';
 import { buildToSrcLine, srcToBuildLine, findPyExprs, findPyIfExprs } from '../compile/latex-bridge.js';
@@ -403,6 +403,9 @@ export const tblAddCol = () => { const v = getView(); if (v && !tableAddColumn(v
 export const tblDelRow = () => { const v = getView(); if (v) tableDeleteRow(v); };
 export const tblDelCol = () => { const v = getView(); if (v) tableDeleteColumn(v); };
 export const tblHline = () => { const v = getView(); if (v) tableToggleHline(v); };
+// Line the & of the table up in the code (the one at the cursor, or all of
+// them when the cursor is in none) — VS Code's Format, Mayús+Alt+F.
+export const tblFormat = () => { const v = getView(); if (v && !tableAlign(v)) tableAlignAll(v); };
 // Align the current column's text left/center/right (l/c/r) — TeXstudio's
 // "align column" tool; adjusts only the column spec.
 export const tblAlign = (align) => { const v = getView(); if (v) tableSetColumnAlign(v, align); };

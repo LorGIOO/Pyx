@@ -11,7 +11,8 @@ import { problems, gotoProblem } from '../stores/problemsStore.js';
 import { t } from '../../core/i18n.js';
 import { toc, crumbPath } from '../stores/structureStore.js';
 import { getView, broadcastSpellRefresh, forEachEditorView } from '../../editor/setup.js';
-import { spellInfoAt, addToUserDict } from '../../editor/spellcheck.js';
+import { spellInfoAt, addToUserDict, grammarInfoAt, silenceGrammar } from '../../editor/spellcheck.js';
+import { forEachDiagnostic } from '@codemirror/lint';
 import { showContextMenu } from './ContextMenu.jsx';
 import { icons } from './ribbon/icons.js';
 import { setLastArea } from '../stores/previewStore.js';
@@ -56,8 +57,38 @@ function editorMenu(e) {
       ];
     }
   }
+  // The blue / green underline and the checks' own findings under the
+  // pointer: what they mean and how to fix them, right there.
+  let findingItems = [];
+  if (view) {
+    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+    if (pos != null) {
+      const g = grammarInfoAt(view, pos);
+      if (g) {
+        findingItems.push({ header: g.message });
+        if (g.fix != null && g.fix !== undefined) {
+          findingItems.push({
+            label: g.fix === '' ? t('Corregir (quitar)', 'Fix (remove)') : t(`Corregir: «${g.fix}»`, `Fix: “${g.fix}”`), suggestion: true, icon: icons.replace,
+            onClick: () => { view.dispatch({ changes: { from: g.from, to: g.to, insert: g.fix } }); view.focus(); },
+          });
+        }
+        findingItems.push({ label: t('No volver a marcar esto', 'Do not flag this again'), icon: icons.circleSlash, onClick: () => { silenceGrammar(g); broadcastSpellRefresh(); } });
+        findingItems.push({ separator: true });
+      }
+      const diags = [];
+      try { forEachDiagnostic(view.state, (d, from, to) => { if (from <= pos && pos <= to) diags.push(d); }); } catch (_) { /* no linter */ }
+      for (const d of diags.slice(0, 3)) {
+        findingItems.push({ header: d.message.length > 90 ? d.message.slice(0, 88) + '…' : d.message });
+        for (const a of (d.actions || []).slice(0, 4)) {
+          findingItems.push({ label: a.name, suggestion: true, icon: icons.replace, onClick: () => { let f = d.from, to = d.to; forEachDiagnostic(view.state, (x, a1, b1) => { if (x === d) { f = a1; to = b1; } }); a.apply(view, f, to); view.focus(); } });
+        }
+      }
+      if (diags.length) findingItems.push({ separator: true });
+    }
+  }
   const items = [
     ...spellItems,
+    ...findingItems,
     { label: t('Cortar', 'Cut'), icon: icons.cut, shortcut: 'Ctrl+X', onClick: () => clip('cut') },
     { label: t('Copiar', 'Copy'), icon: icons.copy, shortcut: 'Ctrl+C', onClick: () => clip('copy') },
     { label: t('Pegar', 'Paste'), icon: icons.paste, shortcut: 'Ctrl+V', onClick: () => pasteClipboard() },

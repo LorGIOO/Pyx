@@ -114,6 +114,7 @@ export const icons = {
   tblAddCol: svg('<rect x="2.5" y="1.5" width="6.6" height="13" rx="1"/><path d="M5.8 1.5v13M2.5 8h6.6"/><path d="M13 9.6v4M11 11.6h4"/>'),
   tblDelRow: svg('<rect x="1.5" y="2.5" width="13" height="6.6" rx="1"/><path d="M1.5 5.8h13M8 2.5v6.6"/><path d="M9.6 13h4"/>'),
   tblDelCol: svg('<rect x="2.5" y="1.5" width="6.6" height="13" rx="1"/><path d="M5.8 1.5v13M2.5 8h6.6"/><path d="M11 11.6h4"/>'),
+  tblFormat: svg('<path d="M2 3.5h12M2 8h12M2 12.5h12"/><path d="M6 2v12M10.5 2v12" stroke-dasharray="1.6 1.4"/>'),
   tblHline: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="1"/><path d="M6 2.5v11M10.2 2.5v11"/><path d="M1.5 8h13" stroke-width="2.1"/>'),
   tblAlign: svg('<rect x="4" y="2.5" width="8" height="11" rx="1"/><path d="M5.8 5.6h4.4M5.4 8h5.2M6.2 10.4h3.6"/>'),
   ruler: svg('<rect x="1.5" y="5.5" width="13" height="5" rx="1"/><path d="M4.2 5.5v2M6.9 5.5v2.8M9.6 5.5v2M12.3 5.5v2.8"/>'),

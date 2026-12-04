@@ -439,6 +439,13 @@ export async function rootLinkRefs(path) {
   return refs;
 }
 
+/** The active document's main document (itself when it is the main one). */
+export async function activeRootPath() {
+  const doc = activeDoc();
+  if (!doc || doc.kind || !doc.path) return undefined;
+  try { return await resolveRootPath(doc, getDocContent(doc.id)); } catch (_) { return doc.path; }
+}
+
 export async function activeRootDir() {
   const doc = activeDoc();
   if (!doc || doc.kind || !doc.path) return undefined;

@@ -18,7 +18,11 @@ import {
   drawSelection,
   dropCursor,
   keymap,
+  rectangularSelection,
+  crosshairCursor,
 } from '@codemirror/view';
+import { valueHover } from './value-hover.js';
+import { addCursorVertically } from './column-select.js';
 import {
   StreamLanguage,
   indentOnInput,
@@ -309,6 +313,13 @@ export function createDocState(docId, content) {
       drawSelection(),
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
+      // Column selection, as in VS Code: drag with the wheel (middle button)
+      // pressed, or with Mayús+Alt; the cursor turns into a cross with Alt.
+      // Copy and paste keep the columns (one line per cursor).
+      rectangularSelection({ eventFilter: (e) => e.button === 1 || (e.altKey && e.shiftKey) || (e.altKey && !e.ctrlKey && e.button === 0) }),
+      crosshairCursor({ key: 'Alt' }),
+      // What a \celda or a \py{} prints, on hover.
+      valueHover,
       search({ top: true, createPanel: pyxSearchPanel }),
       StreamLanguage.define(stex),
       // Everything the user can switch in Configuración → Editor /
@@ -373,6 +384,11 @@ export function createDocState(docId, content) {
         { key: 'Mod-i', run: (v) => latexWrap(v, '\\textit{', '}'), preventDefault: true },
         // Alt+Shift+1…9: the user's Python macros.
         ...Array.from({ length: 9 }, (_, i) => ({ key: `Alt-Shift-${i + 1}`, run: () => runMacroIndex(i), preventDefault: true })),
+        // VS Code: a cursor more on the line above / below (Ctrl+Alt+↑/↓).
+        { key: 'Ctrl-Alt-ArrowUp', run: (v) => addCursorVertically(v, -1), preventDefault: true },
+        { key: 'Ctrl-Alt-ArrowDown', run: (v) => addCursorVertically(v, 1), preventDefault: true },
+        // Mayús+Alt+F: the table's & lined up in the code (VS Code's Format).
+        { key: 'Shift-Alt-f', run: (v) => { import('./latex-table.js').then((m) => { if (!m.tableAlign(v)) m.tableAlignAll(v); }); return true; }, preventDefault: true },
         { key: 'Alt-ArrowLeft', run: historyBack, preventDefault: true },
         { key: 'Alt-ArrowRight', run: historyForward, preventDefault: true },
         // TeXstudio-style bookmarks.

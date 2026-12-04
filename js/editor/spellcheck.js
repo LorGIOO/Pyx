@@ -16,7 +16,25 @@ import { lang } from '../core/i18n.js';
 import Nspell from 'nspell';
 import { suggestWords } from './spell-suggest.js';
 import { grammarHits } from './grammar.js';
-import { WORD, isAcronym, maskLine } from './spell-mask.js';
+import { WORD, isAcronym, maskLine, notAWord, codeCommandsOf } from './spell-mask.js';
+
+// The document's own code commands (\newcommand{\pyxcmd}[1]{\texttt{#1}}),
+// worked out once per version of the text.
+const codeCmdCache = new WeakMap();
+function codeCmds(state) {
+  const doc = state.doc;
+  if (codeCmdCache.has(doc)) return codeCmdCache.get(doc);
+  const head = doc.sliceString(0, Math.min(doc.length, 300000));
+  const re = /\\(?:re|provide)?newcommand|\\NewDocumentCommand/.test(head) ? codeCommandsOf(head) : null;
+  codeCmdCache.set(doc, re);
+  return re;
+}
+
+/** A finding's kind, without the words it quotes: «Palabra repetida». */
+export const ruleKey = (h) => h.rule || String(h.message).split(/[:«(]/)[0].trim();
+/** Kinds of grammar finding switched off from the right-click menu. */
+export function grammarOff() { return new Set(Array.isArray(general.grammarOff) ? general.grammarOff : []); }
+
 import { esFormation } from './spell-es.js';
 
 // Dispatched to force a re-scan (dictionary finished loading, or a setting
@@ -204,6 +222,13 @@ function skipRanges(state) {
   for (const c of parseCells(state)) {
     ranges.push([doc.line(c.headerLine).from, doc.line(c.endLine).to]);
   }
+  // The preamble is configuration, not prose: package options, colour names,
+  // style keys (\newtcolorbox{…}{colback=…}) were underlined by the dozen.
+  {
+    const head = doc.sliceString(0, Math.min(doc.length, 200000));
+    const begin = head.search(/\\begin\s*\{document\}/);
+    if (begin > 0 && /\\documentclass/.test(head.slice(0, begin))) ranges.push([0, doc.lineAt(begin).to]);
+  }
 
   // Single streaming pass for math environments and \[ … \] display math.
   let pos = 0;              // absolute offset of the current line's start
@@ -290,14 +315,14 @@ export function spellInfoAt(view, pos) {
   if (general.spellCheck === false || !speller) return null;
   const line = view.state.doc.lineAt(pos);
   if (inSkip(skipRanges(view.state), pos)) return null;
-  const masked = maskLine(line.text);
+  const masked = maskLine(line.text, codeCmds(view.state));
   WORD.lastIndex = 0;
   let m;
   while ((m = WORD.exec(masked))) {
     const from = line.from + m.index, to = from + m[0].length;
     if (pos < from || pos > to) continue;
     const w = m[0];
-    if (w.length < 2 || isAcronym(w) || isCorrect(w)) return null;
+    if (w.length < 2 || isAcronym(w) || notAWord(line.text, m.index, m.index + w.length) || isCorrect(w)) return null;
     return { word: w, from, to, suggestions: spellSuggest(w) };
   }
   return null;
@@ -312,6 +337,7 @@ function buildDecos(view) {
   if (!spell && !grammar) return Decoration.none;
 
   const skips = skipRanges(view.state);
+  const cc = codeCmds(view.state);
   const marks = []; // {from,to,deco}
   for (const { from: vFrom, to: vTo } of view.visibleRanges) {
     let ln = view.state.doc.lineAt(vFrom).number;
@@ -319,7 +345,7 @@ function buildDecos(view) {
     for (; ln <= lastLn; ln++) {
       const line = view.state.doc.line(ln);
       if (!line.text || inSkip(skips, line.from)) continue;
-      const masked = maskLine(line.text);
+      const masked = maskLine(line.text, cc);
 
       if (spell) {
         WORD.lastIndex = 0;
@@ -327,6 +353,7 @@ function buildDecos(view) {
         while ((m = WORD.exec(masked))) {
           const w = m[0];
           if (w.length < 2 || isAcronym(w) || /\d/.test(w)) continue;
+          if (notAWord(line.text, m.index, m.index + w.length)) continue;
           const from = line.from + m.index;
           if (inSkip(skips, from)) continue;
           if (!isCorrect(w)) marks.push({ from, to: from + w.length, deco: SPELL });
@@ -339,7 +366,9 @@ function buildDecos(view) {
           // A hit that touches what the mask blanked (a command, its
           // arguments, math) is about the blanks, not the text: \cell{E4} or
           // $x$ became spaces, and «too many spaces» underlined them in blue.
-          if (line.text.slice(h.from, h.to) !== masked.slice(h.from, h.to)) continue;
+          const a = Math.max(0, h.from - 1), z = Math.min(line.text.length, h.to + 1);
+          if (line.text.slice(a, z) !== masked.slice(a, z)) continue;
+          if (grammarOff().has(ruleKey(h))) continue;
           const from = line.from + h.from;
           if (inSkip(skips, from)) continue;
           // Blue for punctuation and spacing, green for wording (grammar.js `kind`).
@@ -403,3 +432,27 @@ export const spellCheck = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.decorations }
 );
+
+/** The grammar or style finding under `pos` (the blue / green underline):
+ *  { from, to, message, fix, kind } or null. */
+export function grammarInfoAt(view, pos) {
+  if (general.grammarCheck === false) return null;
+  const line = view.state.doc.lineAt(pos);
+  if (inSkip(skipRanges(view.state), pos)) return null;
+  const masked = maskLine(line.text, codeCmds(view.state));
+  for (const h of grammarHits(masked, spellLang())) {
+    const a = Math.max(0, h.from - 1), z = Math.min(line.text.length, h.to + 1);
+    if (line.text.slice(a, z) !== masked.slice(a, z)) continue;
+    if (grammarOff().has(ruleKey(h))) continue;
+    const from = line.from + h.from, to = line.from + h.to;
+    if (pos >= from && pos <= to) return { ...h, from, to };
+  }
+  return null;
+}
+
+/** «No volver a marcar»: that kind of finding is not underlined any more. */
+export function silenceGrammar(h) {
+  const key = ruleKey(h);
+  const list = Array.isArray(general.grammarOff) ? general.grammarOff : [];
+  if (!list.includes(key)) setGeneral({ grammarOff: [...list, key] });
+}

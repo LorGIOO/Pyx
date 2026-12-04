@@ -267,10 +267,39 @@ export function errorName(v, es) {
   return (es ? ES_ERR : EN_ERR)[k] || String(v).trim();
 }
 
-// In orange (\PyxMark, defined by Pyx in the preamble): seen at a glance,
-// and plain text for LaTeX — nothing about it can stop the compile.
-export const EMPTY_MARK = '{\\PyxMark{\\ensuremath{\\emptyset}}}';
-const markErr = (v, es) => `{\\PyxMark{${errorName(v, es).replace(/[&%$#_{}~^\\]/g, (c) => ESC[c])}}}`;
+// An error or an empty cell writes NOTHING in the PDF — a stray «#REF!» or
+// symbol in a finished document is worse than a blank — and the editor says
+// it (the grey note next to the command, in orange, and the log's warning).
+export const EMPTY_MARK = '';
+
+/** The cells of a grid that are empty or hold an error: [{ addr, error }]. */
+export function gridIssues(grid, ref) {
+  const out = [];
+  const m = /^(?:.*!)?\$?([A-Za-z]{1,3})\$?(\d+)/.exec(String(ref || '').trim());
+  const col0 = m ? colIndex(m[1]) : null;
+  const row0 = m ? +m[2] : null;
+  (grid || []).forEach((row, i) => row.forEach((x, j) => {
+    const empty = x == null || x === '';
+    const err = !empty && (isCellError(x) || (typeof x === 'number' && !Number.isFinite(x)));
+    if (!empty && !err) return;
+    const addr = col0 != null ? `${colName(col0 + j)}${row0 + i}` : '';
+    out.push({ addr, error: err ? String(x) : '' });
+  }));
+  return out;
+}
+function colIndex(letters) { let n = 0; for (const ch of letters.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+function colName(i) { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; }
+
+/** «celda vacía» / «#¡REF! en E6» / «2 celdas vacías (E6, E7)». */
+export function issueText(issues, es) {
+  const errs = issues.filter((x) => x.error);
+  const empties = issues.filter((x) => !x.error);
+  const list = (xs) => xs.slice(0, 6).map((x) => x.addr).filter(Boolean).join(', ') + (xs.length > 6 ? '…' : '');
+  const parts = [];
+  if (errs.length) parts.push(errs.length === 1 ? `${errorName(errs[0].error, es)}${errs[0].addr ? ` ${t('en', 'in')} ${errs[0].addr}` : ''}` : `${errs.length} ${t('celdas con error', 'cells with an error')} (${errs.map((x) => `${x.addr} ${errorName(x.error, es)}`).slice(0, 4).join(', ')})`);
+  if (empties.length) parts.push(empties.length === 1 ? `${t('celda vacía', 'empty cell')}${empties[0].addr ? ` (${empties[0].addr})` : ''}` : `${empties.length} ${t('celdas vacías', 'empty cells')} (${list(empties)})`);
+  return parts.join('; ') + ` — ${t('no se escribe nada en el PDF', 'nothing is written in the PDF')}`;
+}
 
 /** A «General» number as Excel shows it: at most 11 characters, so ten
  *  significant digits, no float noise; scientific beyond that. */
@@ -304,15 +333,15 @@ export function formatCell(v, o = {}) {
 const ESC = { '&': '\\&', '%': '\\%', $: '\\$', '#': '\\#', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}', '\\': '\\textbackslash{}' };
 
 /** One cell's value as LaTeX: a number as Excel shows a «General» one, a
- *  text escaped (a sheet holds plain text, not LaTeX), an error or an empty
- *  cell in orange. */
+ *  text escaped (a sheet holds plain text, not LaTeX); an error or an empty
+ *  cell, nothing (the editor and the log say so). */
 export function cellTeX(v, o = {}) {
   if (v instanceof XlNum) return formatCell(v, o);
-  if (v == null || v === '') return EMPTY_MARK;
+  if (v == null || v === '') return '';
   if (typeof v === 'boolean') return v ? (o.es ? 'VERDADERO' : 'TRUE') : (o.es ? 'FALSO' : 'FALSE');
-  if (typeof v === 'number') return Number.isFinite(v) ? generalNumber(v, !!o.comma) : markErr('#NUM!', o.es);
+  if (typeof v === 'number') return Number.isFinite(v) ? generalNumber(v, !!o.comma) : '';
   const s = String(v);
-  if (isCellError(s)) return markErr(s, o.es);
+  if (isCellError(s)) return '';
   // Between braces: harmless in any column, and a siunitx S column then
   // takes it as text instead of failing on it.
   return `{${s.replace(/[&%$#_{}~^\\]/g, (c) => ESC[c])}}`;
@@ -413,6 +442,11 @@ export function resolveSheets(text, inherited, valueOf, locale = {}) {
       if (v && v.ok && v.error) problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${v.error}` });
       if (o.errors.length) problems.push({ at: out.length, message: `\\celda[${c.opt}]{${r.ref}}: ${t('opción desconocida', 'unknown option')} ${o.errors.map((e) => `«${e}»`).join(', ')}` });
       if (o.retired.length) problems.push({ at: out.length, message: `\\celda[${c.opt}]{${r.ref}}: ${o.retired.map((e) => `«${e}»`).join(', ')} ${t('ya no se usa: el número sale como en Excel (cambia sus decimales allí) y el LaTeX de alrededor decide su aspecto ($…$, \\textbf…)', 'is no longer used: the number comes out as in Excel (change its decimals there) and the LaTeX around it decides its look ($…$, \\textbf…)')}` });
+      if (v && v.ok && v.grid) {
+        // nothing goes in the PDF for them: the warning says which and why
+        const issues = gridIssues(v.grid, r.ref);
+        if (issues.length) problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${issueText(issues, o.es)}` });
+      }
       if (v && v.ok) {
         // each number with the format Excel shows it with, where it has one
         const grid = (v.grid || [[v.tex]]).map((row, i) => row.map((x, j) => {
@@ -430,7 +464,6 @@ export function resolveSheets(text, inherited, valueOf, locale = {}) {
           at = c.end + w.closeLen;
           continue;
         }
-        // An empty cell writes nothing — and that is no problem: it is empty.
         out += v.grid ? gridTeX(grid, o.transpose, o) : v.tex;
       } else problems.push({ at: out.length, message: `\\celda{${r.ref}}: ${(v && v.error) || t('sin valor', 'no value')}` });
     }

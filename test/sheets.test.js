@@ -25,7 +25,7 @@ describe('\\hoja y \\celda', () => {
     expect(gridTeX([['a', 1], ['b', 2]])).toBe('{a} & 1 \\\\ {b} & 2 \\\\');
     expect(cellTeX(0.1 + 0.2)).toBe('0.3');
     expect(cellTeX('I+D & Co_1')).toBe('{I+D \\& Co\\_1}');
-    expect(cellTeX(null)).toBe('{\\PyxMark{\\ensuremath{\\emptyset}}}');
+    expect(cellTeX(null)).toBe('');
   });
   it('sustituye las celdas y avisa de las que no se pueden leer', () => {
     const t = '\\hoja{a.csv}x = \\celda{B2}, y = \\celda{ZZ}.';

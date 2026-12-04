@@ -287,6 +287,13 @@ async fn sheet_values(path: String, sheet: Option<String>, refs: Vec<String>) ->
     tauri::async_runtime::spawn_blocking(move || sheets::values(&path, sheet, &refs)).await.map_err(|e| e.to_string())?
 }
 
+/// Where the cells a project places went since the last look (inserted or
+/// deleted rows and columns in Excel); `commit` takes a new look (sheets.rs).
+#[tauri::command]
+async fn sheet_track(project: String, path: String, sheet: Option<String>, refs: Vec<String>, commit: bool) -> Result<Vec<sheets::Track>, String> {
+    tauri::async_runtime::spawn_blocking(move || sheets::track(&project, &path, sheet, &refs, commit)).await.map_err(|e| e.to_string())?
+}
+
 /// Ctrl+click on a \\celda{D18}: the workbook in Excel, on that sheet and
 /// cell. A workbook already open in Excel is brought forward and moved there;
 /// otherwise Excel opens it. Without Excel (or off Windows) the file opens in
@@ -1653,6 +1660,7 @@ pub fn run() {
             build_dir,
             config_read,
             sheet_values,
+            sheet_track,
             sheet_names,
             open_excel_at,
             set_ui_lang,

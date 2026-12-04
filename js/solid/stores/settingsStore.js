@@ -148,6 +148,7 @@ export const GENERAL_SECTIONS = {
     autosave: false,         // periodic save of the active document
     autosaveMin: 5,          // minutes between autosaves
     autoUpdate: true,        // download updates in the background, install on close
+    autoInstall: true,       // …and install it by itself at a safe moment (core/updates.js)
     updateChannel: 'auto',   // 'auto' | 'stable' | 'beta' (test versions too)
   },
   editor: {

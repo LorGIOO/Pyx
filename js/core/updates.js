@@ -41,6 +41,29 @@ const channel = () => {
   return c === 'stable' || c === 'beta' ? c : 'auto';
 };
 const automatic = () => gv('autoUpdate') !== false;
+// «Instalarla sola»: a downloaded update is installed without asking, at a
+// moment that loses nothing — every document saved, nothing compiling or
+// running, and a minute with no typing. Pyx reopens with the same tabs.
+const selfInstall = () => automatic() && gv('autoInstall') === true;
+let lastInput = Date.now();
+let selfTimer = 0;
+if (typeof window !== 'undefined') {
+  for (const ev of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(ev, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+}
+/** Install by itself when it is safe; otherwise look again a little later. */
+function scheduleSelfInstall() {
+  clearTimeout(selfTimer);
+  if (!selfInstall() || !state.updateReady || state.updateBusy) return;
+  selfTimer = setTimeout(async () => {
+    if (!selfInstall() || !state.updateReady || state.updateBusy) return;
+    const busy = state.compiling || state.compileQueued || state.kernelStatus === 'busy' || state.kernelStatus === 'starting';
+    const dirty = (state.documents || []).some((d) => d.modified);
+    if (busy || dirty || Date.now() - lastInput < 60_000) { scheduleSelfInstall(); return; }
+    state.updateStatus = t(`Instalando Pyx ${state.updateReady}… se cerrará y volverá a abrirse.`, `Installing Pyx ${state.updateReady}… it will close and reopen.`);
+    state.updateBusy = true;
+    try { await invoke('update_install', { reopen: true }); } catch (_) { state.updateBusy = false; state.updateStatus = ''; }
+  }, 30_000);
+}
 
 /** Ask GitHub whether a newer Pyx exists (silent when offline). With
  *  automatic updates on, a newer one starts downloading in the background. */
@@ -80,7 +103,7 @@ function prepare(info) {
   if (preparing) return preparing;
   state.updateDownloading = true;
   preparing = invoke('update_download', { asset: info.asset })
-    .then(() => { state.updateReady = info.latest; failed.delete(info.latest); state.updateStatus = ''; return true; })
+    .then(() => { state.updateReady = info.latest; failed.delete(info.latest); state.updateStatus = ''; scheduleSelfInstall(); return true; })
     .catch((e) => {
       failed.set(info.latest, (failed.get(info.latest) || 0) + 1);
       state.updateStatus = t('No se pudo descargar la actualización: ', 'Could not download the update: ') + reason(e);
@@ -204,3 +227,6 @@ async function updateNowOnce() {
   }
   return installUpdate();
 }
+
+/** The «Instalarla sola» setting changed (Configuración → General). */
+export function selfInstallChanged() { scheduleSelfInstall(); }

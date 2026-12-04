@@ -754,10 +754,6 @@ export function safetyPreamble({ envs, styles, usesPy, usesGraphics, usesRender,
     guards.push('\\providecommand\\cell[2][]{}');
     guards.push('\\providecommand\\celdaif[4][]{}');
     guards.push('\\providecommand\\cellif[4][]{}');
-    // An error (#REF!…) or an empty cell, in orange where there is colour
-    // (xcolor or color loaded by the document) — plain otherwise. In an \mbox,
-    // so it is text inside $…$ as well.
-    guards.push('\\providecommand\\PyxMark[1]{\\mbox{\\ifdefined\\textcolor\\textcolor[rgb]{0.93,0.42,0.0}{#1}\\else #1\\fi}}');
   }
   if (floatBarrier) {
     // Figures and tables stay in the section they were written in. LaTeX

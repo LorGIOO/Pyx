@@ -79,6 +79,13 @@ const FIELDS = () => [
       'Pyx looks for new versions at start-up and every 30 minutes, downloads and verifies them in the background and installs them when it closes (or when you click «Restart to update» in the status bar).'],
   },
   {
+    cat: 'general', sec: ['Actualizaciones automáticas', 'Automatic updates'], key: 'autoInstall', type: 'check',
+    label: 'Instalarla sola en cuanto esté lista', en: 'Install it by itself as soon as it is ready',
+    hint: ['Sin preguntar: cuando la versión nueva está descargada y comprobada, Pyx se cierra, la instala y vuelve a abrirse con las mismas pestañas. Solo lo hace con todo guardado, sin compilar ni ejecutar nada y tras un minuto sin escribir; si no, la instala al cerrar.',
+      'Without asking: when the new version is downloaded and verified, Pyx closes, installs it and reopens with the same tabs. Only with everything saved, nothing compiling or running and after a minute without typing; otherwise it installs on close.'],
+    after: () => import('../../core/updates.js').then((m) => m.selfInstallChanged()),
+  },
+  {
     cat: 'general', sec: ['Actualizaciones automáticas', 'Automatic updates'], key: 'updateChannel', type: 'select',
     label: 'Versiones que recibir', en: 'Versions to receive',
     opts: () => [

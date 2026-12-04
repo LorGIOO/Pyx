@@ -10,8 +10,8 @@
 
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { StateEffect } from '@codemirror/state';
-import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest, isForeign, isCellError, errorName, localeFor } from '../compile/sheets.js';
-import { isTauri, sheetValues } from '../core/platform.js';
+import { findSheetCommands, parseCellOptions, gridTeX, XlNum, linkFor, cellTest, isForeign, isCellError, errorName, localeFor, gridIssues } from '../compile/sheets.js';
+import { isTauri, sheetValues, sheetTrack } from '../core/platform.js';
 import { joinPath, dirOf } from '../core/paths.js';
 import { state as appState } from '../core/state.js';
 import { docIdOf } from './doc-id.js';
@@ -25,7 +25,6 @@ const cache = new Map();
 /** LaTeX of a value, made readable: \, -> thin space, {,} -> comma… */
 function plain(tex) {
   return String(tex)
-    .replace(/\\PyxMark\{/g, '{').replace(/\\emptyset/g, '∅')
     .replace(/\\ensuremath\{([\s\S]*)\}/g, '$1')
     .replace(/\\times/g, '×').replace(/\\,/g, ' ').replace(/\{,\}/g, ',')
     .replace(/\\%/g, '%').replace(/\\([&$#_{}])/g, '$1')
@@ -41,7 +40,7 @@ class Ghost extends WidgetType {
   toDOM() {
     const s = document.createElement('span');
     s.className = this.bad ? 'cm-py-ghost cm-cell-ghost-bad' : 'cm-py-ghost cm-cell-ghost';
-    s.textContent = this.bad ? ` ⚠ ${this.text}` : ` = ${this.text}`;
+    s.textContent = this.bad === true ? ` ⚠ ${this.text}` : ` = ${this.text}`;
     s.title = this.bad ? this.text : t('Ctrl+clic: abrir en Excel', 'Ctrl+click: open in Excel');
     return s;
   }
@@ -94,16 +93,23 @@ function decos(view) {
     const o = { ...parseCellOptions(c.opt), ...loc };
     const empty = v.grid.every((row) => row.every((x) => x == null || x === ''));
     const only = v.grid.length === 1 && v.grid[0].length === 1 ? v.grid[0][0] : undefined;
-    if (isCellError(only)) { b.push(Decoration.widget({ widget: new Ghost(errorName(only, loc.es), true), side: 1 }).range(c.end)); continue; }
+    if (isCellError(only)) { b.push(Decoration.widget({ widget: new Ghost(`${errorName(only, loc.es)} — ${t('no sale en el PDF', 'not shown in the PDF')}`, true), side: 1 }).range(c.end)); continue; }
     // as Excel shows each number (its cell format), like the PDF
     const shown = v.grid.map((row, i) => row.map((x, j) => {
       const code = v.formats && v.formats[i] && v.formats[i][j];
       return code && typeof x === 'number' ? new XlNum(x, code) : x;
     }));
     let txt = empty ? '' : plain(gridTeX(shown, o.transpose, o));
-    if (empty) { b.push(Decoration.widget({ widget: new Ghost(t('celda vacía', 'empty cell'), true), side: 1 }).range(c.end)); continue; }
+    if (empty) { b.push(Decoration.widget({ widget: new Ghost(t('celda vacía — no sale en el PDF', 'empty cell — not shown in the PDF'), true), side: 1 }).range(c.end)); continue; }
     if (txt.length > 40) txt = txt.slice(0, 38) + '…';
-    b.push(Decoration.widget({ widget: new Ghost(txt, false), side: 1 }).range(c.end));
+    if (v.moved) txt = `${t('ahora en', 'now at')} ${v.moved}: ${txt} (${t('se corrige al compilar', 'fixed on compile')})`;
+    // a range with holes: its values, and in orange which cells write nothing
+    const issues = gridIssues(v.grid, c.arg);
+    if (issues.length) {
+      const n = issues.length;
+      txt += ` · ⚠ ${n} ${n === 1 ? t('vacía o con error', 'empty or with an error') : t('vacías o con error', 'empty or with an error')} (${issues.slice(0, 3).map((x) => x.addr).join(', ')}${n > 3 ? '…' : ''})`;
+    }
+    b.push(Decoration.widget({ widget: new Ghost(txt, issues.length > 0 ? 'warn' : false), side: 1 }).range(c.end));
   }
   return Decoration.set(b, true);
 }
@@ -134,8 +140,14 @@ async function load(view) {
   await Promise.all([...groups].map(async ([g, refs]) => {
     const [file, sheet] = g.split('\u0000');
     const list = [...refs];
+    // a cell that moved in Excel (rows/columns inserted): read where it went,
+    // and say so — the compile rewrites the address (sheet-anchors.js)
+    let tr = [];
+    try { tr = base ? await sheetTrack(base, file, sheet || null, list, false) : []; } catch (_) { tr = []; }
+    const at = list.map((r, i) => (tr[i] && tr[i].moved) || r);
     let res;
-    try { res = await sheetValues(file, sheet || null, list); } catch (e) { res = list.map(() => ({ ok: false, error: String((e && e.message) || e) })); }
+    try { res = await sheetValues(file, sheet || null, at); } catch (e) { res = list.map(() => ({ ok: false, error: String((e && e.message) || e) })); }
+    res = res.map((v, i) => (tr[i] && tr[i].moved && v ? { ...v, moved: tr[i].moved } : tr[i] && tr[i].error ? { ok: false, error: tr[i].error } : v));
     list.forEach((ref, i) => {
       const k = `${file}\u0000${sheet}\u0000${ref}`;
       const v = res[i] || { ok: false, error: '?' };

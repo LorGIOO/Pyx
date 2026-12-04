@@ -40,11 +40,13 @@ describe('\\celda in 2.4.1', () => {
     expect(r('\\celdaif{E5}{<>bien}{x}')).toBe('');
     expect(r('\\celdaif{E7}{vacía}{—}{lleno}')).toBe('—');
   });
-  it('errors and empty cells in orange; texts between braces; General as Excel', () => {
+  it('errors and empty cells write nothing and are reported; texts between braces; General as Excel', () => {
     const r = (s, l) => resolveSheets(s, { path: 'x.xlsx' }, valueOf, l).text;
-    expect(r('\\celda{E6}')).toBe('{\\PyxMark{\\#REF!}}');
-    expect(r('\\celda{E6}', { es: true })).toBe('{\\PyxMark{\\#¡REF!}}');
-    expect(r('\\celda{E7}')).toBe('{\\PyxMark{\\ensuremath{\\emptyset}}}');
+    expect(r('\\celda{E6}')).toBe('');
+    expect(r('\\celda{E7}')).toBe('');
+    const w = resolveSheets('\\celda{E6} \\celda{E7}', { path: 'x.xlsx' }, valueOf, { es: true }).problems.map((p) => p.message);
+    expect(w[0]).toMatch(/#¡REF! en E6/);
+    expect(w[1]).toMatch(/celda vacía \(E7\)/);
     expect(r('\\celda{E5}')).toBe('{bien}');
     const gen = () => ({ ok: true, grid: [[0.1 + 0.2, Math.PI, 123456.789012, 2.5e12, 20180]], formats: [[null, null, null, null, null]] });
     expect(resolveSheets('\\celda{A1:E1}', { path: 'x.xlsx' }, gen).text).toBe('0.3 & 3.141592654 & 123456.789 & 2.5E+12 & 20180');

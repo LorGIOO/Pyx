@@ -362,6 +362,8 @@ export const openViewerWindow = (path) => invoke('open_viewer_window', { path: e
 export const readDir = (path) => invoke('read_dir', { path });
 // Cells of an Excel workbook or a CSV, for \hoja / \celda (sheets.rs).
 export const sheetValues = (path, sheet, refs) => invoke('sheet_values', { path, sheet, refs });
+// Where the cells went since the last look (rows/columns inserted in Excel).
+export const sheetTrack = (project, path, sheet, refs, commit = false) => invoke('sheet_track', { project, path, sheet, refs, commit });
 // The sheet names of a workbook, in order (a CSV has a single unnamed one).
 export const sheetNames = (path) => invoke('sheet_names', { path });
 // Ctrl+click on a \celda: the workbook in Excel, on that sheet and cell.

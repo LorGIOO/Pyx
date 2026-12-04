@@ -5,9 +5,10 @@ import { state, activeDoc } from '../core/state.js';
 import { getDocContent, getViewOfDoc } from '../editor/setup.js';
 import {
   writeTextFile, readTextFile, readDir, pathExists, compileLatex, emitToWindow,
-  pltxRead, fileStamps, buildDirFor, createDir, compileCancel, readSources, sheetValues,
+  pltxRead, fileStamps, buildDirFor, createDir, compileCancel, readSources, sheetValues, sheetTrack, pltxWrite,
 } from '../core/platform.js';
 import { sheetRequests, resolveSheets, gridTeX, requestKey, documentLocale, setLocaleHint } from './sheets.js';
+import { rewriteFile } from './sheet-anchors.js';
 import { chooseEngine, engineShim } from './engine.js';
 import { svgSymbolsUsed } from '../data/svg-symbols.js';
 
@@ -1569,6 +1570,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       const base = dirOf(rootPath);
       const absOf = (p) => (/^([a-zA-Z]:[\\/]|[\\/])/.test(p) ? p : joinPath(base, p));
       const groups = new Map();
+      const occurrences = []; // every \celda of the project: { path, r, key, g }
       for (const [path, f] of files) {
         if (!f.usesSheets) continue;
         for (const r of sheetRequests(f.content, path === rootPath ? null : rootSheetLink).reqs) {
@@ -1580,13 +1582,56 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
           const g = `${absOf(r.link.path)}\u0000${r.link.sheet || ''}`;
           if (!groups.has(g)) groups.set(g, new Map());
           groups.get(g).set(key, r);
+          occurrences.push({ path, r, key, g });
+        }
+      }
+      // Anchors: rows or columns inserted / deleted in Excel since the last
+      // compile. This compile reads each cell where it went, and the files
+      // are rewritten to say so (sheet-anchors.js).
+      const moved = new Map(); // key -> address now
+      await Promise.all([...groups].map(async ([g, reqMap]) => {
+        const [file, sheet] = g.split('\u0000');
+        const list = [...reqMap.entries()];
+        let tr = null;
+        try { tr = await sheetTrack(base, file, sheet || null, list.map(([, r]) => r.ref), false); } catch (_) { return; }
+        list.forEach(([key, r], i) => {
+          const m = tr && tr[i];
+          if (m && m.moved) moved.set(key, m.moved);
+          else if (m && m.error) problems += `\n[${baseName(file)}] \\celda{${r.ref}}: ${m.error}`;
+        });
+      }));
+      const anchorFailed = new Set(); // groups whose files could not be rewritten
+      if (moved.size) {
+        const byPath = new Map();
+        for (const o of occurrences) {
+          const to = moved.get(o.key);
+          if (!to) continue;
+          if (!byPath.has(o.path)) byPath.set(o.path, []);
+          byPath.get(o.path).push({ start: o.r.cmd.start, to, g: o.g, from: o.r.ref });
+        }
+        for (const [path, edits] of byPath) {
+          const od = state.documents.find((d) => !d.kind && samePath(d.path, path));
+          const ok = await rewriteFile(path, edits, {
+            content: files.get(path).content,
+            view: od ? getViewOfDoc(od.id) : null,
+            isPltx: isPltx(path), pltxRead, pltxWrite, readTextFile, writeTextFile,
+          });
+          if (!ok) { for (const e of edits) anchorFailed.add(e.g); continue; }
+          const seen = new Set();
+          for (const e of edits) {
+            if (seen.has(e.from)) continue;
+            seen.add(e.from);
+            problems += `\n[${baseName(path)}] ${t(`\\celda{${e.from}} → \\celda{${e.to}}: la celda se movió en Excel (filas o columnas insertadas o eliminadas) y Pyx la ha seguido.`, `\\celda{${e.from}} → \\celda{${e.to}}: the cell moved in Excel (rows or columns inserted or deleted) and Pyx followed it.`)}`;
+          }
         }
       }
       await Promise.all([...groups].map(async ([g, reqMap]) => {
         const [file, sheet] = g.split('\u0000');
         const list = [...reqMap.entries()];
         try {
-          const res = await sheetValues(file, sheet || null, list.map(([, r]) => r.ref));
+          const res = await sheetValues(file, sheet || null, list.map(([key, r]) => moved.get(key) || r.ref));
+          // a new look at the sheet, now that the documents say where its cells are
+          if (!anchorFailed.has(g)) Promise.resolve().then(() => sheetTrack(base, file, sheet || null, list.map(([key, r]) => moved.get(key) || r.ref), true)).catch(() => {});
           list.forEach(([key, r], i) => {
             const v = res[i] || {};
             sheetVals.set(key, v.ok ? { ok: true, grid: v.grid, formats: v.formats, error: v.error || '' } : { ok: false, error: v.error });

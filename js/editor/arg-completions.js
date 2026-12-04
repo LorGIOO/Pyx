@@ -20,7 +20,7 @@ import { t } from '../core/i18n.js';
 
 // command -> extensions it takes (null: any file)
 const FILE_CMDS = {
-  input: ['tex', 'pltx'], include: ['tex', 'pltx'], subfile: ['tex', 'pltx'], import: ['tex', 'pltx'],
+  input: ['tex', 'pltx', 'tikz'], include: ['tex', 'pltx'], subfile: ['tex', 'pltx'], import: ['tex', 'pltx'],
   includegraphics: ['png', 'jpg', 'jpeg', 'pdf', 'eps', 'svg', 'gif', 'bmp', 'tikz'],
   includepdf: ['pdf'], includesvg: ['svg'],
   bibliography: ['bib'], addbibresource: ['bib'],

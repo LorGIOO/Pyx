@@ -105,6 +105,12 @@ export default function StatusBar() {
         </button>
       </Show>
 
+      <Show when={state.mcpActivity}>
+        <div class="status-item status-mcp" title={t('Lo que está haciendo la IA conectada (MCP)', 'What the connected AI is doing (MCP)')}>
+          ✦ {t('IA', 'AI')}: {state.mcpActivity}
+        </div>
+      </Show>
+
       <div class="status-spacer"></div>
       <Show when={state.update}>
         <button class="status-item status-update" type="button" disabled={state.updateBusy || state.updateDownloading}

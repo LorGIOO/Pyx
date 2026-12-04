@@ -34,6 +34,7 @@ export const state = createMutable({
   env: { python: null, latex: null, engines: [] },
   // Libraries the open document imports that its Python lacks (status bar).
   missingModules: [],
+  mcpActivity: '', // what a connected AI is doing right now (mcp/tools.js)
   kernelStatus: 'idle', // idle | starting | ready | busy | error
   // What «Buscar actualizaciones» is doing / found ('' before it is used).
   updateStatus: '',

@@ -2,6 +2,65 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.6.0] — 2026-12-04
+
+### Añadido
+
+- **Módulo de gráficos** (Inicio → Gráfico, Ctrl+Alt+G). Un gráfico es un solo
+  archivo `.tikz` con pgfplots normal: se usa con `\input{grafico.tikz}` en
+  Pyx, en TeXstudio o en Overleaf, y se pasa a otra persona tal cual. Al
+  abrirlo en Pyx, el visor de PDF se convierte en su espacio de trabajo:
+  - **Crear**, como en GeoGebra: `f(x) = m x^2 - 3`, deslizadores, puntos,
+    datos (también de Excel), ajustes (`Ajuste(datos, lineal)`), derivadas,
+    tangentes, integrales; zoom con la rueda y arrastre.
+  - **Calcar** gráficos antiguos escaneados: imagen, página de un PDF o
+    portapapeles; calibración por dos puntos de cada eje o por la cuadrícula
+    (también ejes logarítmicos); la curva se sigue por su color, salta las
+    etiquetas que la tapan y dice su incertidumbre; comprobación de la
+    desviación sobre el original, con cortina y superposición.
+  - **Consultar**: y en un x, x en un y, y en un ábaco el valor entre curvas
+    para un parámetro no dibujado (sin extrapolar si no se pide), con su
+    incertidumbre; análisis (raíces, extremos, cortes) y consultas por lotes.
+  - **Estilo**: estilos de la casa (Configuración) separados del contenido;
+    cambiar uno cambia todos los gráficos en la siguiente compilación.
+  - Desde Python: `from pyx import grafico; g = grafico("graficos/abaco.tikz");
+    g.y(3.2, p=125)` da los mismos números que la app.
+- **Servidor MCP** (Inicio → Conectar IA, Ctrl+Alt+M): Claude, ChatGPT/Codex
+  u otros asistentes leen y editan los documentos, compilan, ven los
+  problemas, ejecutan Python, leen Excel, ven el PDF y crean, calcan y
+  consultan gráficos (si hay datos originales, los busca antes de calcar).
+- **Celdas ancladas**: si insertas o borras filas o columnas en Excel,
+  `\celda{E44}` sigue a su celda y Pyx corrige la referencia al compilar.
+- **Vista previa al pasar el ratón** del valor de `\celda` (un rango, como
+  tabla) y de `\py{…}`; en una fórmula, la fórmula con los valores.
+- **Listas de opciones** al escribir argumentos: entornos de `\begin{`,
+  carpetas y archivos de `\input{`, `\includegraphics{` o `\hoja{`, hojas
+  del libro en `\hoja[`, etiquetas de `\ref{` con lo que etiquetan,
+  paquetes, clases y colores.
+- **Selección en columna** con el botón central (rueda) o Alt+Mayús, como en
+  VS Code, y **alinear tablas** (Alt+Mayús+F o el botón de Tabla).
+- **Atajos para todo** y **paleta de comandos** (Ctrl+Mayús+P); por ejemplo,
+  mostrar u ocultar la barra lateral (Ctrl+Alt+B) o la cinta (Ctrl+F1).
+- **Actualización automática**: una casilla para que Pyx se instale solo
+  cuando todo está guardado y no estás escribiendo.
+
+### Cambiado
+
+- **Una celda vacía o con error no escribe nada en el PDF** (antes ∅ o el
+  error en naranja): el aviso queda en el editor y en Problemas.
+- **Carteles al pasar el ratón que no estorban**: no salen mientras escribes
+  ni cuando el texto se mueve bajo el ratón quieto, se cierran con cualquier
+  tecla y se abren al lado contrario de la línea en la que escribes. En
+  Configuración → Editor: espera, «solo con Ctrl» o nunca.
+- **Subrayados coherentes**: ya no se marcan claves, rutas, siglas, código ni
+  valores de opciones; el clic derecho ofrece corregir, «No volver a marcar
+  esto» y las acciones de cada aviso.
+
+### Corregido
+
+- La revisión gramatical no marca dobles espacios, comas dentro de `clave=valor`
+  ni puntos de rutas.
+
 ## [2.5.0] — 2026-11-30
 
 ### Cambiado

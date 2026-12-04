@@ -8,11 +8,17 @@ import PreviewPane from './components/PreviewPane.jsx';
 import SidePanel from './components/SidePanel.jsx';
 import StatusBar from './components/StatusBar.jsx';
 import ConfigDialog from './components/ConfigDialog.jsx';
+import CommandPalette from './components/CommandPalette.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
 import Wizards from './components/Wizards.jsx';
 import InsertFileDialog from './components/InsertFileDialog.jsx';
 import AppDialog from './components/AppDialog.jsx';
 import CompareDialog from './components/CompareDialog.jsx';
+import McpDialog from './components/McpDialog.jsx';
+import GraphView from '../graph/GraphView.jsx';
+import { activeGraphDoc, setTextSource } from '../graph/graph-doc.js';
+import { getDocContent } from '../editor/setup.js';
+setTextSource(getDocContent);
 import NewDocDialog, { openNewDoc } from './components/NewDocDialog.jsx';
 import SetupDialog from './components/SetupDialog.jsx';
 import MacrosDialog from './components/MacrosDialog.jsx';
@@ -53,7 +59,7 @@ export default function App() {
           the PDF viewer grey and back on page 1, and the editor at the top. */}
       <div class="keep-mounted" classList={{ 'is-hidden': state.zenMode }}>
         <TitleBar />
-        <div class="ribbon-container">
+        <div class="ribbon-container" classList={{ 'is-hidden': state.ribbonHidden }}>
           <Ribbon />
         </div>
       </div>
@@ -112,7 +118,10 @@ export default function App() {
           <Show when={state.previewVisible || state.viewerMaximized}>
             <div class="preview-pane"
               style={{ 'flex-grow': state.viewerMaximized ? 1 : 1 - state.editorRatio, 'flex-basis': 0 }}>
-              <PreviewPane />
+              {/* A graph (.tikz) as the active tab: its workspace instead of the
+                  PDF — which stays mounted (and keeps its page) underneath. */}
+              <div class="keep-mounted" classList={{ 'is-hidden': !!activeGraphDoc() }}><PreviewPane /></div>
+              <Show when={activeGraphDoc()}><GraphView /></Show>
             </div>
           </Show>
         </Show>
@@ -120,10 +129,12 @@ export default function App() {
 
       <div class="keep-mounted" classList={{ 'is-hidden': state.zenMode }}><StatusBar /></div>
       <ConfigDialog />
+      <CommandPalette />
       <ContextMenu />
       <Wizards />
       <InsertFileDialog />
       <CompareDialog />
+      <McpDialog />
       <AppDialog />
       <NewDocDialog />
       <SetupDialog />

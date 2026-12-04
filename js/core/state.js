@@ -23,6 +23,7 @@ export const state = createMutable({
   terminalVisible: false, // in-app terminal (pip install, etc.)
   sidePanelTab: null, // null | 'structure' | 'toc' | 'symbols' | 'files'
   sidePanelHidden: false, // hide the whole side panel (strip included)
+  ribbonHidden: false,    // hide the ribbon (Ctrl+F1, as in Office)
   viewerMaximized: false, // show only the PDF viewer (hide the editor)
   zenMode: false, // zen: only tabs + editor + viewer (Esc exits)
   hideOutputs: false, // collapse cell outputs (calcs still run + compile)

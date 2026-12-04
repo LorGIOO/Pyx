@@ -1,0 +1,57 @@
+/* The workspace of a graph (js/graph/GraphView.jsx): it takes the place of
+   the PDF viewer while a .tikz graph is the active tab. */
+.graph-view { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; outline: none; background: var(--theme-preview-bg); color: var(--theme-text); }
+.gv-toolbar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--theme-border); background: var(--theme-surface); flex-wrap: wrap; }
+.gv-tab { padding: 3px 12px; border: 1px solid transparent; border-radius: 4px; background: none; color: inherit; font-size: 12.5px; }
+.gv-tab.on { background: var(--theme-accent); color: #fff; }
+.gv-tab:not(.on):hover { background: var(--theme-hover, rgba(0,0,0,0.06)); }
+.gv-btn { min-width: 28px; height: 26px; border: 1px solid var(--theme-border); border-radius: 4px; background: var(--theme-bg); color: inherit; font-size: 13px; }
+.gv-btn.wide { padding: 0 10px; font-size: 12px; }
+.gv-sep { width: 1px; height: 18px; background: var(--theme-border); margin: 0 4px; }
+.gv-busy { font-size: 12px; color: var(--theme-text-secondary); margin-left: 6px; }
+.gv-main { display: flex; flex: 1; min-height: 0; }
+.gv-side { width: 300px; min-width: 240px; max-width: 46%; overflow-y: auto; padding: 8px 10px 16px; border-right: 1px solid var(--theme-border); background: var(--theme-surface); font-size: 12.5px; resize: horizontal; }
+.gv-canvas { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
+.gv-canvas canvas { display: block; cursor: grab; touch-action: none; }
+.gv-canvas canvas:active { cursor: grabbing; }
+.gv-canvas canvas.picking { cursor: crosshair; }
+.gv-coords { position: absolute; right: 10px; bottom: 6px; font: 11.5px var(--editor-font, monospace); color: #333; background: rgba(255,255,255,0.85); padding: 1px 6px; border-radius: 3px; pointer-events: none; }
+.gv-input input { width: 100%; padding: 6px 8px; font: 13px var(--editor-font, monospace); border: 1px solid var(--theme-accent); border-radius: 4px; background: var(--theme-bg); color: var(--theme-text); }
+.gv-err { color: #c0392b; margin-top: 4px; }
+.gv-help { margin: 4px 0 2px; color: var(--theme-text-secondary); font-size: 11.5px; }
+.gv-help div { margin-top: 4px; line-height: 1.55; }
+.gv-section { margin: 12px 0 5px; font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--theme-text-secondary); }
+.gv-hint { color: var(--theme-text-secondary); font-size: 11.5px; margin: 4px 0; line-height: 1.45; }
+.gv-slider { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.gv-slider input[type=range] { flex: 1; min-width: 60px; }
+.gv-var { min-width: 20px; font-family: var(--editor-font, monospace); }
+.gv-num { width: 58px; }
+.gv-obj { display: flex; align-items: center; gap: 5px; padding: 3px 2px; border-bottom: 1px solid var(--theme-border); }
+.gv-obj.bad .gv-obj-text { color: #c0392b; text-decoration: underline wavy #c0392b; }
+.gv-obj-text { flex: 1; font: 12px var(--editor-font, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.gv-param { width: 52px; }
+.gv-x { border: none; background: none; color: var(--theme-text-secondary); padding: 0 3px; }
+.gv-x:hover { color: var(--theme-text); }
+.gv-axes { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+.gv-axes label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--theme-text-secondary); }
+.gv-axes label.gv-check, .gv-check { flex-direction: row; align-items: center; gap: 4px; color: var(--theme-text); }
+.gv-axes input[type=text], .gv-q input, .gv-param, .gv-num, .gv-side select { padding: 3px 5px; border: 1px solid var(--theme-border); border-radius: 3px; background: var(--theme-bg); color: var(--theme-text); font-size: 12px; min-width: 0; }
+.gv-q { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
+.gv-q input { width: 80px; }
+.gv-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 5px 0; }
+.gv-side button { padding: 3px 9px; border: 1px solid var(--theme-border); border-radius: 4px; background: var(--theme-bg); color: inherit; font-size: 12px; }
+.gv-side button.on { background: var(--theme-accent); color: #fff; border-color: var(--theme-accent); }
+.gv-results { margin: 6px 0; font: 12px var(--editor-font, monospace); line-height: 1.6; }
+.gv-batch { width: 100%; height: 80px; font: 12px var(--editor-font, monospace); background: var(--theme-bg); color: var(--theme-text); border: 1px solid var(--theme-border); }
+.gv-table { border-collapse: collapse; font: 12px var(--editor-font, monospace); }
+.gv-table td { border: 1px solid var(--theme-border); padding: 1px 6px; text-align: right; }
+.gv-step { margin: 6px 0; padding: 6px 8px; border-left: 3px solid #E8590C; background: rgba(232,89,12,0.08); }
+.gv-ok { color: #2E7D32; }
+.gv-colors { display: flex; gap: 4px; margin: 4px 0; }
+.gv-swatch { width: 16px; height: 16px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.2); }
+.gv-dev { font-size: 11.5px; margin: 3px 0; }
+.gv-dev.bad { color: #c0392b; font-weight: 600; }
+.gv-msg { margin-top: 10px; padding: 6px 8px; background: var(--theme-bg); border: 1px solid var(--theme-border); border-radius: 4px; }
+.gv-analysis select { width: 100%; margin-bottom: 4px; }
+.gv-fiel { position: absolute; inset: 0; background: rgba(255,255,255,0.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.gv-fiel img { max-width: 94%; max-height: 88%; box-shadow: 0 2px 12px rgba(0,0,0,0.2); }

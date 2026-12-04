@@ -15,6 +15,8 @@ import { general, setGeneral } from '../solid/stores/settingsStore.js';
 import { lang } from '../core/i18n.js';
 import Nspell from 'nspell';
 import { suggestWords } from './spell-suggest.js';
+import { docIdOf } from './doc-id.js';
+import { state as appState } from '../core/state.js';
 import { grammarHits } from './grammar.js';
 import { WORD, isAcronym, maskLine, notAWord, codeCommandsOf } from './spell-mask.js';
 
@@ -312,7 +314,7 @@ function inSkip(ranges, pos) {
 
 /* ---------------- the word at a position (for the context menu) ---------------- */
 export function spellInfoAt(view, pos) {
-  if (general.spellCheck === false || !speller) return null;
+  if (general.spellCheck === false || !speller || isCodeFile(view.state)) return null;
   const line = view.state.doc.lineAt(pos);
   if (inSkip(skipRanges(view.state), pos)) return null;
   const masked = maskLine(line.text, codeCmds(view.state));
@@ -331,10 +333,21 @@ export function spellInfoAt(view, pos) {
 /* ---------------- decorations ---------------- */
 const SPELL = Decoration.mark({ class: 'cm-spell-bad' });
 
+// Files of LaTeX code, not prose: a graph (.tikz), a package, a class, a
+// bibliography. Nothing in them is underlined.
+function isCodeFile(state) {
+  try {
+    const id = docIdOf(state);
+    const d = appState.documents.find((x) => x.id === id);
+    return !!d && /\.(tikz|pgf|sty|cls|bib|bst|dtx|cfg|def)$/i.test(d.fileName || d.path || '');
+  } catch (_) { return false; }
+}
+
 function buildDecos(view) {
   const spell = general.spellCheck !== false && speller;
   const grammar = general.grammarCheck !== false;
   if (!spell && !grammar) return Decoration.none;
+  if (isCodeFile(view.state)) return Decoration.none;
 
   const skips = skipRanges(view.state);
   const cc = codeCmds(view.state);
@@ -436,7 +449,7 @@ export const spellCheck = ViewPlugin.fromClass(
 /** The grammar or style finding under `pos` (the blue / green underline):
  *  { from, to, message, fix, kind } or null. */
 export function grammarInfoAt(view, pos) {
-  if (general.grammarCheck === false) return null;
+  if (general.grammarCheck === false || isCodeFile(view.state)) return null;
   const line = view.state.doc.lineAt(pos);
   if (inSkip(skipRanges(view.state), pos)) return null;
   const masked = maskLine(line.text, codeCmds(view.state));

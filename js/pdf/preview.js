@@ -596,6 +596,40 @@ export async function loadPdf(path) {
 }
 export function getPdfPath() { return currentPath; }
 
+/** Page `n` of a PDF given as bytes (not the one on screen) as a data URL:
+ *  a graph's faithful preview (graph/GraphView.jsx). */
+export async function renderPdfBytes(bytes, n = 1, scale = 2) {
+  const task = pdfjsLib.getDocument({ data: bytes, worker: sharedWorker() });
+  const doc = await task.promise;
+  try {
+    const page = await doc.getPage(n);
+    const vp = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    return canvas.toDataURL('image/png');
+  } finally { doc.destroy(); }
+}
+
+/** Page `n` of the PDF on screen as a PNG (base64, no prefix), at `scale`
+ *  (1 = 72 dpi): what an AI assistant looks at to check the result. */
+export async function renderPageImage(n, scale = 2) {
+  const doc = pdfDoc;
+  if (!doc || n < 1 || n > doc.numPages) return null;
+  const page = await doc.getPage(n);
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(vp.width);
+  canvas.height = Math.ceil(vp.height);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  return canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
+}
+
 /** Empty the viewer: the document on screen has no PDF of its own yet (a
  *  new file, or another project's), and showing the previous one only
  *  confused — its text is not this document's. */

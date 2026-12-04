@@ -7,6 +7,7 @@ mod update;
 mod workspace;
 mod config;
 mod sheets;
+mod mcp;
 
 use kernel::KernelState;
 use tauri::{Emitter, Manager};
@@ -1607,8 +1608,47 @@ fn take_pending_open() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/* ---------------- MCP: an AI assistant inside Pyx (mcp.rs) ---------------- */
+
+#[tauri::command]
+fn mcp_start(port: u16, token: String) -> Result<u16, String> {
+    mcp::start(port, token)
+}
+#[tauri::command]
+fn mcp_stop() {
+    mcp::stop()
+}
+#[tauri::command]
+fn mcp_status() -> serde_json::Value {
+    mcp::status()
+}
+#[tauri::command]
+fn mcp_reply(id: u64, result: serde_json::Value) {
+    mcp::reply(id, result)
+}
+#[tauri::command]
+fn mcp_new_token() -> String {
+    mcp::new_token()
+}
+#[tauri::command]
+fn mcp_add_claude_desktop() -> Result<String, String> {
+    mcp::add_to_claude_desktop()
+}
+#[tauri::command]
+fn mcp_exe_path() -> String {
+    std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `Pyx --mcp-stdio`: the door an AI client (Claude Desktop) launches. It
+    // talks to the Pyx that is already open and must not start a second app
+    // (nor reach the single-instance check, which would hand it to the
+    // running window and exit).
+    if std::env::args().any(|a| a == "--mcp-stdio") {
+        mcp::stdio_bridge();
+        return;
+    }
     tauri::Builder::default()
         // A second launch (double-clicking another .pltx) must open that
         // document in the RUNNING window, not start a second copy of the app
@@ -1624,6 +1664,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(KernelState::default())
         .setup(|app| {
+            mcp::set_app(app.handle().clone());
             // Pyx's own files the same in the app folder and the user folder
             // (config.rs: what was edited in one is not lost to an update).
             std::thread::spawn(config::sync_all);
@@ -1661,6 +1702,13 @@ pub fn run() {
             config_read,
             sheet_values,
             sheet_track,
+            mcp_start,
+            mcp_stop,
+            mcp_status,
+            mcp_reply,
+            mcp_new_token,
+            mcp_add_claude_desktop,
+            mcp_exe_path,
             sheet_names,
             open_excel_at,
             set_ui_lang,

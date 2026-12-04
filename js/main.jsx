@@ -167,6 +167,9 @@ if (viewerBoot) {
 
   // Every app action is rebindable (Configuración → Atajos). Cell actions are
   // dispatched from inside the editor (dynamic-keys.js); these are global.
+  // The MCP server, if it was left on (Inicio → Conectar IA).
+  if (gv('mcpEnabled') === true) setTimeout(() => { import('./solid/components/McpDialog.jsx').then((m) => m.startMcp()).catch(() => {}); }, 1500);
+
   registerKeyHandlers({
     'file.new': () => { openNewDoc(); },
     'file.open': () => { openDocument(); },
@@ -193,6 +196,38 @@ if (viewerBoot) {
     'view.terminal': () => { state.terminalVisible = !state.terminalVisible; },
     'view.log': () => { state.logVisible = !state.logVisible; },
     'view.split': () => { splitActivePane(); },
+    // 2.6: a shortcut for everything (keysStore.js), and the palette for the rest
+    'app.palette': () => { import('./solid/stores/keysStore.js').then((m) => m.setPaletteOpen(true)); },
+    'file.saveAs': () => { import('./solid/stores/docStore.js').then((m) => m.saveActiveAs()); },
+    'file.saveAll': () => {
+      import('./solid/stores/docStore.js').then((m) => {
+        for (const d of state.documents) if (!d.kind && d.modified && d.path) m.saveDocument(d, { interactive: false });
+      });
+    },
+    'file.openFolder': () => { import('./solid/stores/projectStore.js').then((m) => m.openProjectFolder()); },
+    'file.newGraph': () => { import('./graph/graph-doc.js').then((m) => m.newGraphDocument()); },
+    'file.compare': () => { import('./solid/components/CompareDialog.jsx').then((m) => m.openCompare()); },
+    'file.settings': () => { import('./solid/stores/settingsStore.js').then((m) => m.setShowConfig(true)); },
+    'tabs.next': () => { if (state.documents.length) import('./solid/stores/docStore.js').then((m) => m.switchTo((state.activeIndex + 1) % state.documents.length)); },
+    'tabs.prev': () => { if (state.documents.length) import('./solid/stores/docStore.js').then((m) => m.switchTo((state.activeIndex - 1 + state.documents.length) % state.documents.length)); },
+    'edit.formatTable': () => { import('./editor/commands.js').then((m) => m.tblFormat()); },
+    'insert.table': () => { import('./solid/components/Wizards.jsx').then((m) => m.openTableWizard()); },
+    'insert.figure': () => { import('./solid/components/Wizards.jsx').then((m) => m.openFigureWizard()); },
+    'insert.file': () => { import('./solid/components/InsertFileDialog.jsx').then((m) => m.openInsertFile()); },
+    'calc.interrupt': () => { import('./editor/cell-runner.js').then((m) => m.interruptKernel()); },
+    'view.sidebar': () => { state.sidePanelHidden = !state.sidePanelHidden; },
+    'view.ribbon': () => { state.ribbonHidden = !state.ribbonHidden; },
+    'view.explorer': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'files' ? null : 'files'; },
+    'view.structure': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'structure' ? null : 'structure'; },
+    'view.toc': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'toc' ? null : 'toc'; },
+    'view.symbols': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'symbols' ? null : 'symbols'; },
+    'view.pdfLayout': () => {
+      const order = ['continuous', 'single', 'spread'];
+      setGeneral({ pdfLayout: order[(order.indexOf(gv('pdfLayout') || 'continuous') + 1) % order.length] });
+    },
+    'view.pdfNight': () => { import('./solid/stores/previewStore.js').then((m) => m.setInvert(!m.invert())); },
+    'tools.mcp': () => { import('./solid/components/McpDialog.jsx').then((m) => m.openMcp()); },
+    'help.manual': () => { openExternal(t('https://lorgioo.github.io/Pyx-web/manual/', 'https://lorgioo.github.io/Pyx-web/en/manual/')); },
   });
 
   window.addEventListener('keydown', (e) => {

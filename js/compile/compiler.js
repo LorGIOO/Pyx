@@ -647,6 +647,8 @@ function analyzeFile(path, content) {
     // macro to exist, in case the environment showing it fails to load.
     usesPy: content.indexOf('\\py') >= 0,
     usesGraphics: content.indexOf('\\includegraphics') >= 0,
+    // a Pyx graph (.tikz) \input here, or pasted in (js/graph/graph-model.js)
+    usesGraphFiles: /\.tikz\s*\}/.test(content) || content.indexOf('%#pyxgraph ') >= 0,
     // \hoja / \celda: cells of an Excel workbook (compile/sheets.js).
     usesSheets: /\\(?:celda|hoja|cell|sheet)(?![A-Za-z@])/.test(content),
     // Does this file need a processed .build copy of its own?
@@ -1529,6 +1531,17 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       ? '\\makeatletter\\@ifpackageloaded{graphicx}{}{\\RequirePackage{graphicx}}\\@ifpackageloaded{tikz}{}{\\RequirePackage{tikz}}\\makeatother'
         + '\\usetikzlibrary{svg.path}\n' + svgUsed.map((x) => x.def).join('\n')
       : '';
+    // Pyx graphs (.tikz): pgfplots, and the house styles of Configuración →
+    // Gráficos, so a change of style reaches every graph at the next compile.
+    // Each .tikz carries its own copy of its style, used only where the
+    // document does not define it (outside Pyx: TeXstudio, Overleaf…).
+    if ([...files.values()].some((f) => f.usesGraphFiles)) {
+      let styles = '';
+      try { styles = await (await import('../graph/graph-styles.js')).stylesPreamble(); } catch (_) { styles = ''; }
+      use.extra = (use.extra ? use.extra + '\n' : '')
+        + '\\makeatletter\\IfFileExists{pgfplots.sty}{\\@ifpackageloaded{pgfplots}{}{\\RequirePackage{pgfplots}\\pgfplotsset{compat=1.18}}'
+        + '\\@ifpackageloaded{pgfplots}{' + styles.replace(/\n/g, '') + '}{}}{}\\makeatother';
+    }
     const shim = safetyPreamble(use);
 
     /* The engine (compile/engine.js): this document's choice, a % !TeX

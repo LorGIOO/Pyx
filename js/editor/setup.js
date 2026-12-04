@@ -68,6 +68,7 @@ import { pyxSearchPanel } from './search-panel.js';
 import { dynamicKeys } from './dynamic-keys.js';
 import { pathLinks } from './link-paths.js';
 import { latexFold } from './latex-fold.js';
+import { graphDataFold } from './graph-data-fold.js';
 import { spellCheck, spellRefresh } from './spellcheck.js';
 import { setDocSnap, scheduleDerived } from '../solid/stores/structureStore.js';
 import { gv } from '../solid/stores/settingsStore.js';
@@ -234,6 +235,10 @@ let changeHandler = null;
 export function setChangeHandler(fn) {
   changeHandler = fn;
 }
+// Anyone else who needs to know that a document's text changed (a graph's
+// workspace follows its .tikz): fn(docId, transactions).
+const docListeners = new Set();
+export function onDocChanged(fn) { docListeners.add(fn); return () => docListeners.delete(fn); }
 
 /* ---------- panes ---------- */
 const paneViews = new Map(); // paneId -> EditorView
@@ -273,6 +278,7 @@ function makeUpdateListener(docId) {
         }
       }
       if (!fromSync && changeHandler) changeHandler();
+      if (!fromSync) for (const fn of docListeners) { try { fn(docId, u.transactions); } catch (_) { /* a listener's own problem */ } }
       if (!fromSync) {
         // Which pane produced this update?
         let srcPane = null;
@@ -333,6 +339,8 @@ export function createDocState(docId, content) {
       // gutter (hidden via Configuración → Editor → Plegado).
       codeFolding(),
       latexFold,
+      // the model and image lines of a graph (.tikz) shown as one line
+      graphDataFold,
       foldGutter({ openText: '▾', closedText: '▸' }),
       // Word-style proofing: red spell underline + blue grammar underline.
       spellCheck,
@@ -387,8 +395,6 @@ export function createDocState(docId, content) {
         // VS Code: a cursor more on the line above / below (Ctrl+Alt+↑/↓).
         { key: 'Ctrl-Alt-ArrowUp', run: (v) => addCursorVertically(v, -1), preventDefault: true },
         { key: 'Ctrl-Alt-ArrowDown', run: (v) => addCursorVertically(v, 1), preventDefault: true },
-        // Mayús+Alt+F: the table's & lined up in the code (VS Code's Format).
-        { key: 'Shift-Alt-f', run: (v) => { import('./latex-table.js').then((m) => { if (!m.tableAlign(v)) m.tableAlignAll(v); }); return true; }, preventDefault: true },
         { key: 'Alt-ArrowLeft', run: historyBack, preventDefault: true },
         { key: 'Alt-ArrowRight', run: historyForward, preventDefault: true },
         // TeXstudio-style bookmarks.

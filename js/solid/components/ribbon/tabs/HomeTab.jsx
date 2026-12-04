@@ -164,6 +164,9 @@ export default function HomeTab() {
             nowhere to put its LaTeX and stayed on screen doing nothing. */}
         <RibbonButton icon={icons.table} label={t('Tabla', 'Table')} disabled={!hasDoc()} title={t('Asistente de tabla', 'Table wizard')} onClick={openTableWizard} />
         <RibbonButton icon={icons.image} label={t('Imagen', 'Image')} disabled={!hasDoc()} title={t('Insertar imagen / figura', 'Insert image / figure')} onClick={() => openFigureWizard()} />
+        <RibbonButton icon={icons.graph} label={t('Gráfico', 'Graph')}
+          title={t('Gráfico nuevo: crear con funciones y datos, calcar uno antiguo desde una imagen y consultar sus valores (Ctrl+Alt+G)', 'New graph: create it from functions and data, trace an old one from an image and query its values (Ctrl+Alt+G)')}
+          onClick={() => import('../../../../graph/graph-doc.js').then((m) => m.newGraphDocument())} />
         <RibbonButton icon={icons.attach} label={t('Archivo', 'File')} disabled={!hasDoc()}
           title={t('Insertar archivo: Excel, CSV, Jupyter, Python, PDF, imagen, LaTeX… (también puedes arrastrarlo al editor)', 'Insert file: Excel, CSV, Jupyter, Python, PDF, image, LaTeX… (you can also drag it onto the editor)')}
           onClick={() => openInsertFile()} />
@@ -187,6 +190,12 @@ export default function HomeTab() {
           <RibbonDropdown compact label={t('Alinear', 'Align')} title={t('Alinear la columna actual (izquierda/centro/derecha)', 'Align the current column (left/center/right)')}
             items={COL_ALIGN()} onPick={(it) => tblAlign(it.a)} />
         </div>
+      </RibbonGroup>
+
+      <RibbonGroup id="ai" icon={icons.ai} label={t('IA', 'AI')}>
+        <RibbonButton icon={icons.ai} label={t('Conectar IA', 'Connect AI')}
+          title={t('Conectar Claude, ChatGPT (Codex), Cursor… con Pyx por MCP: la IA lee y edita tus documentos, compila, ejecuta Python y trabaja con gráficos (Ctrl+Alt+M)', 'Connect Claude, ChatGPT (Codex), Cursor… to Pyx over MCP: the AI reads and edits your documents, compiles, runs Python and works with graphs (Ctrl+Alt+M)')}
+          onClick={() => import('../../McpDialog.jsx').then((m) => m.openMcp())} />
       </RibbonGroup>
 
       <RibbonGroup id="structure" icon={icons.section} label={t('Estructura', 'Structure')}>

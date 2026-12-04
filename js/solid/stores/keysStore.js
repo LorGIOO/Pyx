@@ -4,6 +4,7 @@
 // always shows the live binding.
 
 import { createMutable } from 'solid-js/store';
+import { createSignal } from 'solid-js';
 import { t } from '../../core/i18n.js';
 
 // `group` is a STABLE key (also used for display via groupLabel); `label`/`en`
@@ -14,16 +15,30 @@ export const KEY_ACTIONS = [
   { id: 'file.open', group: 'Archivo', label: 'Abrir…', en: 'Open…', def: 'Ctrl+O' },
   { id: 'file.save', group: 'Archivo', label: 'Guardar', en: 'Save', def: 'Ctrl+S' },
   { id: 'file.close', group: 'Archivo', label: 'Cerrar pestaña', en: 'Close tab', def: 'Ctrl+W' },
+  { id: 'file.saveAs', group: 'Archivo', label: 'Guardar como…', en: 'Save as…', def: 'Ctrl+Shift+S' },
+  { id: 'file.saveAll', group: 'Archivo', label: 'Guardar todo', en: 'Save all', def: 'Ctrl+Alt+S' },
+  { id: 'file.openFolder', group: 'Archivo', label: 'Abrir carpeta de proyecto', en: 'Open project folder', def: 'Ctrl+Alt+O' },
+  { id: 'file.newGraph', group: 'Archivo', label: 'Nuevo gráfico', en: 'New graph', def: 'Ctrl+Alt+G' },
+  { id: 'file.compare', group: 'Archivo', label: 'Comparar versiones', en: 'Compare versions', def: '' },
+  { id: 'file.settings', group: 'Archivo', label: 'Configuración', en: 'Settings', def: 'Ctrl+,' },
+  { id: 'tabs.next', group: 'Archivo', label: 'Pestaña siguiente', en: 'Next tab', def: 'Ctrl+PageDown' },
+  { id: 'tabs.prev', group: 'Archivo', label: 'Pestaña anterior', en: 'Previous tab', def: 'Ctrl+PageUp' },
 
   { id: 'edit.find', group: 'Edición', label: 'Buscar (editor o PDF, según el foco)', en: 'Find (editor or PDF, depending on focus)', def: 'Ctrl+F' },
   { id: 'edit.replace', group: 'Edición', label: 'Reemplazar (la palabra seleccionada, si la hay)', en: 'Replace (the selected word, if any)', def: 'Ctrl+R' },
   { id: 'edit.findProject', group: 'Edición', label: 'Buscar en todo el proyecto', en: 'Search the whole project', def: 'Ctrl+Shift+F' },
+  { id: 'app.palette', group: 'Edición', label: 'Paleta de comandos (todas las acciones)', en: 'Command palette (every action)', def: 'Ctrl+Shift+P' },
+  { id: 'edit.formatTable', group: 'Edición', label: 'Alinear la tabla en el código (todas, fuera de una)', en: 'Line the table up in the code (all, outside one)', def: 'Alt+Shift+F' },
+  { id: 'insert.table', group: 'Edición', label: 'Insertar tabla (asistente)', en: 'Insert table (wizard)', def: 'Ctrl+Alt+Shift+T' },
+  { id: 'insert.figure', group: 'Edición', label: 'Insertar imagen / figura', en: 'Insert image / figure', def: 'Ctrl+Alt+Shift+G' },
+  { id: 'insert.file', group: 'Edición', label: 'Insertar archivo (Excel, cuaderno, PDF…)', en: 'Insert file (Excel, notebook, PDF…)', def: 'Ctrl+Alt+Shift+A' },
 
   { id: 'calc.runCell', group: 'Cálculo', label: 'Ejecutar la celda actual', en: 'Run the current cell', def: 'Ctrl+Enter' },
   { id: 'calc.runAdvance', group: 'Cálculo', label: 'Ejecutar celda y avanzar', en: 'Run cell and advance', def: 'Shift+Enter' },
   { id: 'calc.newCell', group: 'Cálculo', label: 'Nueva celda Python', en: 'New Python cell', def: 'Ctrl+Alt+C' },
   { id: 'calc.runAll', group: 'Cálculo', label: 'Ejecutar todas las celdas', en: 'Run all cells', def: 'Ctrl+Alt+Enter' },
   { id: 'calc.restart', group: 'Cálculo', label: 'Reiniciar el kernel', en: 'Restart the kernel', def: 'Ctrl+Alt+R' },
+  { id: 'calc.interrupt', group: 'Cálculo', label: 'Interrumpir la ejecución', en: 'Interrupt execution', def: 'Ctrl+Alt+I' },
 
   { id: 'compile.run', group: 'Compilación', label: 'Compilar y ver', en: 'Compile & view', def: 'Ctrl+Shift+B' },
   { id: 'compile.fresh', group: 'Compilación', label: 'Recompilar desde cero (kernel nuevo, sin datos auxiliares)', en: 'Recompile from scratch (fresh kernel, no auxiliary files)', def: 'Ctrl+Alt+Shift+B' },
@@ -38,7 +53,20 @@ export const KEY_ACTIONS = [
   // error was to leave zen. The compile LED's menu shows this binding.
   { id: 'view.log', group: 'Vista', label: 'Mostrar/ocultar el registro de compilación', en: 'Show/hide the compile log', def: 'Ctrl+Alt+L' },
   { id: 'view.split', group: 'Vista', label: 'Dividir el editor', en: 'Split the editor', def: 'Ctrl+Alt+D' },
+  { id: 'view.sidebar', group: 'Vista', label: 'Mostrar/ocultar la barra lateral', en: 'Show/hide the side bar', def: 'Ctrl+Alt+B' },
+  { id: 'view.ribbon', group: 'Vista', label: 'Mostrar/ocultar la cinta de herramientas', en: 'Show/hide the ribbon', def: 'Ctrl+F1' },
+  { id: 'view.explorer', group: 'Vista', label: 'Panel: Explorador', en: 'Panel: Explorer', def: 'Ctrl+Shift+E' },
+  { id: 'view.structure', group: 'Vista', label: 'Panel: Estructura', en: 'Panel: Structure', def: 'Ctrl+Shift+O' },
+  { id: 'view.toc', group: 'Vista', label: 'Panel: Índice (TOC)', en: 'Panel: Outline (TOC)', def: 'Ctrl+Shift+U' },
+  { id: 'view.symbols', group: 'Vista', label: 'Panel: Símbolos', en: 'Panel: Symbols', def: 'Ctrl+Shift+Y' },
+  { id: 'view.pdfLayout', group: 'Vista', label: 'Visor: continuo → una página → dos páginas', en: 'Viewer: continuous → one page → two pages', def: '' },
+  { id: 'view.pdfNight', group: 'Vista', label: 'Visor: modo noche', en: 'Viewer: night mode', def: '' },
+  { id: 'tools.mcp', group: 'Vista', label: 'Conectar con una IA (MCP)', en: 'Connect an AI (MCP)', def: 'Ctrl+Alt+M' },
+  { id: 'help.manual', group: 'Vista', label: 'Manual de usuario', en: 'User manual', def: 'F1' },
 ];
+
+// The command palette (Ctrl+Mayús+P): every action, typed for.
+export const [paletteOpen, setPaletteOpen] = createSignal(false);
 
 // Display label for an action / a group, in the active language.
 export const actionLabel = (a) => t(a.label, a.en || a.label);
@@ -48,6 +76,7 @@ export const groupLabel = (g) => ({
   Cálculo: t('Cálculo', 'Python'),
   Compilación: t('Compilación', 'Compile'),
   Vista: t('Vista', 'View'),
+  Insertar: t('Insertar', 'Insert'),
 }[g] || g);
 
 // id -> combo string override ('' = sin atajo). Reactive so the config UI and
@@ -91,6 +120,9 @@ export function comboFromEvent(e) {
   if (e.altKey) parts.push('Alt');
   if (e.shiftKey) parts.push('Shift');
   let k = e.key;
+  // AltGr (Ctrl+Alt on Windows) typing a character — @ # [ ] { } \ € — is
+  // text, never a shortcut.
+  if (e.ctrlKey && e.altKey && k.length === 1 && !/[A-Za-z0-9]/.test(k)) return null;
   if (k === ' ') k = 'Space';
   else if (k === 'Escape') k = 'Esc';
   else if (k.length === 1) k = k.toUpperCase();

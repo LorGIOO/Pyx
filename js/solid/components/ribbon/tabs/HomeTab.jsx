@@ -1,8 +1,10 @@
+import { Show } from 'solid-js';
 import RibbonGroup from '../RibbonGroup.jsx';
 import RibbonButton from '../RibbonButton.jsx';
 import RibbonDropdown from '../RibbonDropdown.jsx';
 import { icons } from '../icons.js';
 import { state } from '../../../../core/state.js';
+import { general } from '../../../stores/settingsStore.js';
 import { t } from '../../../../core/i18n.js';
 import { promptDialog } from '../../../../core/platform.js';
 import {
@@ -164,9 +166,6 @@ export default function HomeTab() {
             nowhere to put its LaTeX and stayed on screen doing nothing. */}
         <RibbonButton icon={icons.table} label={t('Tabla', 'Table')} disabled={!hasDoc()} title={t('Asistente de tabla', 'Table wizard')} onClick={openTableWizard} />
         <RibbonButton icon={icons.image} label={t('Imagen', 'Image')} disabled={!hasDoc()} title={t('Insertar imagen / figura', 'Insert image / figure')} onClick={() => openFigureWizard()} />
-        <RibbonButton icon={icons.graph} label={t('Gráfico', 'Graph')}
-          title={t('Gráfico nuevo: crear con funciones y datos, calcar uno antiguo desde una imagen y consultar sus valores (Ctrl+Alt+G)', 'New graph: create it from functions and data, trace an old one from an image and query its values (Ctrl+Alt+G)')}
-          onClick={() => import('../../../../graph/graph-doc.js').then((m) => m.newGraphDocument())} />
         <RibbonButton icon={icons.attach} label={t('Archivo', 'File')} disabled={!hasDoc()}
           title={t('Insertar archivo: Excel, CSV, Jupyter, Python, PDF, imagen, LaTeX… (también puedes arrastrarlo al editor)', 'Insert file: Excel, CSV, Jupyter, Python, PDF, image, LaTeX… (you can also drag it onto the editor)')}
           onClick={() => openInsertFile()} />
@@ -192,11 +191,16 @@ export default function HomeTab() {
         </div>
       </RibbonGroup>
 
-      <RibbonGroup id="ai" icon={icons.ai} label={t('IA', 'AI')}>
-        <RibbonButton icon={icons.ai} label={t('Conectar IA', 'Connect AI')}
-          title={t('Conectar Claude, ChatGPT (Codex), Cursor… con Pyx por MCP: la IA lee y edita tus documentos, compila, ejecuta Python y trabaja con gráficos (Ctrl+Alt+M)', 'Connect Claude, ChatGPT (Codex), Cursor… to Pyx over MCP: the AI reads and edits your documents, compiles, runs Python and works with graphs (Ctrl+Alt+M)')}
-          onClick={() => import('../../McpDialog.jsx').then((m) => m.openMcp())} />
-      </RibbonGroup>
+      <Show when={general.aiConnector !== false}>
+        <RibbonGroup id="ai" icon={icons.ai} label={t('IA', 'AI')}>
+          <RibbonButton icon={icons.ai} label={t('Conectar IA', 'Connect AI')}
+            title={t('Elige Claude, ChatGPT (Codex) o un modelo local y pulsa un botón: Pyx se configura y lo abre. La IA edita tus documentos a la vez que tú, con su cursor a la vista (Ctrl+Alt+M)', 'Pick Claude, ChatGPT (Codex) or a local model and press one button: Pyx sets itself up and opens it. The AI edits your documents while you do, with its cursor in sight (Ctrl+Alt+M)')}
+            onClick={() => import('../../AiDialog.jsx').then((m) => m.openAiDialog())} />
+          <RibbonButton icon={icons.chat} label={t('Chat', 'Chat')}
+            title={t('Chat con un modelo local (Ollama, LM Studio, Jan…) dentro de Pyx (Ctrl+Alt+A)', 'Chat with a local model (Ollama, LM Studio, Jan…) inside Pyx (Ctrl+Alt+A)')}
+            onClick={() => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'ai' ? null : 'ai'; }} />
+        </RibbonGroup>
+      </Show>
 
       <RibbonGroup id="structure" icon={icons.section} label={t('Estructura', 'Structure')}>
         <div class="ribbon-dd-stack">

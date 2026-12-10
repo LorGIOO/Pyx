@@ -7,6 +7,7 @@ mod update;
 mod workspace;
 mod config;
 mod sheets;
+mod ai;
 mod mcp;
 
 use kernel::KernelState;
@@ -1631,8 +1632,55 @@ fn mcp_new_token() -> String {
     mcp::new_token()
 }
 #[tauri::command]
-fn mcp_add_claude_desktop() -> Result<String, String> {
-    mcp::add_to_claude_desktop()
+fn mcp_cache_tools(tools: serde_json::Value) {
+    mcp::cache_tools(tools)
+}
+
+/* ---------------- «Conectar una IA» (ai.rs) ---------------- */
+
+#[tauri::command]
+async fn ai_clients() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(ai::clients).await.unwrap_or_default()
+}
+#[tauri::command]
+fn ai_connect(id: String) -> Result<Vec<String>, String> {
+    ai::connect(&id)
+}
+#[tauri::command]
+fn ai_disconnect(id: String) -> Result<Vec<String>, String> {
+    ai::disconnect(&id)
+}
+#[tauri::command]
+async fn ai_running(id: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || ai::running(&id)).await.unwrap_or(false)
+}
+#[tauri::command]
+async fn ai_quit(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || ai::quit(&id)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn ai_launch(id: String, folder: Option<String>) -> Result<bool, String> {
+    ai::launch(&id, folder)
+}
+#[tauri::command]
+async fn ai_probe_local(extra: Vec<String>) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(move || ai::probe_local(extra)).await.unwrap_or_default()
+}
+#[tauri::command]
+async fn ai_local_installed() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(ai::local_installed).await.unwrap_or_default()
+}
+#[tauri::command]
+async fn ai_start_local(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || ai::start_local(&id)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn ai_http_stream(id: u64, url: String, headers: std::collections::HashMap<String, String>, body: String) -> Result<(), String> {
+    ai::http_stream(id, url, headers, body)
+}
+#[tauri::command]
+fn ai_http_cancel(id: u64) {
+    ai::http_cancel(id)
 }
 #[tauri::command]
 fn mcp_exe_path() -> String {
@@ -1665,6 +1713,7 @@ pub fn run() {
         .manage(KernelState::default())
         .setup(|app| {
             mcp::set_app(app.handle().clone());
+            ai::set_app(app.handle().clone());
             // Pyx's own files the same in the app folder and the user folder
             // (config.rs: what was edited in one is not lost to an update).
             std::thread::spawn(config::sync_all);
@@ -1707,7 +1756,18 @@ pub fn run() {
             mcp_status,
             mcp_reply,
             mcp_new_token,
-            mcp_add_claude_desktop,
+            mcp_cache_tools,
+            ai_clients,
+            ai_connect,
+            ai_disconnect,
+            ai_running,
+            ai_quit,
+            ai_launch,
+            ai_probe_local,
+            ai_local_installed,
+            ai_start_local,
+            ai_http_stream,
+            ai_http_cancel,
             mcp_exe_path,
             sheet_names,
             open_excel_at,

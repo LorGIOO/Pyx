@@ -1,9 +1,10 @@
 // What an AI assistant connected through MCP (src-tauri/src/mcp.rs) can do
 // inside Pyx — the same things a person does, through the same code paths:
-// read and edit the documents (an open one through its editor, so Undo
-// works and the change is seen at once), compile and read the problems,
+// read and edit the documents (through the editor, so the change is seen at
+// once, with the AI's caret and its marks — js/editor/ai-marks.js — while
+// the person goes on typing), compile and read the problems,
 // run Python in the document's kernel, read Excel, look at a page of the
-// PDF, and (graph/mcp-graph.js) create, trace and query graphs.
+// PDF.
 //
 // Each tool is { name, description, inputSchema, run(args) → content }.
 // `content` is MCP's: [{ type: 'text', text }] or [{ type: 'image', data,
@@ -12,18 +13,29 @@
 import { onAppEvent, invoke, isTauri, readDir, readTextFile, writeTextFile, sheetValues, pathExists } from '../core/platform.js';
 import { state } from '../core/state.js';
 import { joinPath, dirOf, samePath } from '../core/paths.js';
+import { diffChanges } from '../ai/diff.js';
 
 const TOOLS = new Map();
-/** Add a tool (other modules add theirs: graph/mcp-graph.js). */
+/** Add a tool. */
 export function registerTool(tool) { TOOLS.set(tool.name, tool); }
 export function listTools() {
   return [...TOOLS.values()].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, ...(annotations ? { annotations } : {}) }));
 }
 
-/** Run a tool as the bridge does (also what the tests use). */
-export async function callTool(name, args = {}) {
+// Who is calling (its name and colour, for the caret and the marks): the
+// MCP client's name, or the local model of the chat.
+let caller = { name: 'IA', color: '#8b5cf6' };
+const callerInfo = () => caller;
+
+/** Run a tool as the bridge does (also what the tests use and the chat).
+ *  `who` = the AI's name (Claude, Codex, Ollama · qwen…). */
+export async function callTool(name, args = {}, who = null) {
   const tool = TOOLS.get(name);
   if (!tool) throw new Error(`Herramienta desconocida: ${name}`);
+  if (who) {
+    const { aiColor } = await import('../editor/ai-marks.js');
+    caller = { name: who, color: aiColor(who) };
+  }
   return tool.run(args || {});
 }
 
@@ -62,8 +74,9 @@ async function targetDoc(path) {
   const abs = await resolvePath(path);
   let d = docByPath(abs);
   if (!d) {
+    // in a tab of its own, behind: the person stays where they are
     const ds = await import('../solid/stores/docStore.js');
-    await ds.openPath(abs);
+    await ds.openPath(abs, { background: true });
     d = docByPath(abs);
   }
   if (!d) throw new Error(`No se pudo abrir ${abs}`);
@@ -73,9 +86,9 @@ async function docText(d) {
   const { getDocContent } = await import('../editor/setup.js');
   return getDocContent(d.id) || '';
 }
-async function docView(d) {
-  const { getViewOfDoc } = await import('../editor/setup.js');
-  return getViewOfDoc(d.id);
+async function aiApply(d, changes) {
+  const { applyAiChanges } = await import('../editor/setup.js');
+  if (!applyAiChanges(d.id, changes, callerInfo())) throw new Error('El documento ya no está abierto.');
 }
 const waitIdle = async (max = 600000) => {
   const t0 = Date.now();
@@ -130,6 +143,13 @@ registerTool({
     else throw new Error('No hay documento activo.');
     const lines = content.split('\n');
     const a = Math.max(1, from_line || 1), b = Math.min(lines.length, to_line || lines.length);
+    if (open && !open.kind && from_line) {
+      // the AI's caret shows where it is reading
+      const { moveAiCaret } = await import('../editor/setup.js');
+      let pos = 0;
+      for (let k = 0; k < a - 1; k++) pos += lines[k].length + 1;
+      moveAiCaret(open.id, pos, callerInfo());
+    }
     return text(lines.slice(a - 1, b).map((l, i) => `${String(a + i).padStart(5)}  ${l}`).join('\n'));
   },
 });
@@ -137,7 +157,7 @@ registerTool({
 registerTool({
   name: 'edit_document',
   title: 'Editar documento',
-  description: 'Sustituye en un documento un fragmento EXACTO (old_text, que debe aparecer una sola vez salvo replace_all) por new_text. El documento se abre en Pyx si no lo está; el cambio se ve al momento y se puede deshacer con Ctrl+Z. No guarda: usa save_document.',
+  description: 'Sustituye en un documento un fragmento EXACTO (old_text, que debe aparecer una sola vez salvo replace_all) por new_text. El documento se abre en Pyx (en segundo plano) si no lo está; el cambio se ve al momento, con tu cursor y marcado para que la persona lo acepte o lo revierta, mientras ella sigue escribiendo: vuelve a leer antes de otro cambio. No guarda: usa save_document.',
   inputSchema: {
     type: 'object',
     properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } },
@@ -145,15 +165,13 @@ registerTool({
   },
   async run({ path, old_text: oldText, new_text: newText, replace_all: all }) {
     const d = await targetDoc(path);
-    const view = await docView(d);
-    const content = view ? view.state.doc.toString() : await docText(d);
+    const content = await docText(d);
     const hits = [];
     for (let i = content.indexOf(oldText); i >= 0 && oldText; i = content.indexOf(oldText, i + oldText.length)) hits.push(i);
     if (!hits.length) throw new Error('old_text no aparece en el documento (copia el texto exacto con read_document).');
     if (hits.length > 1 && !all) throw new Error(`old_text aparece ${hits.length} veces: amplíalo para que sea único, o usa replace_all.`);
     const changes = (all ? hits : [hits[0]]).map((from) => ({ from, to: from + oldText.length, insert: newText }));
-    if (!view) throw new Error('El documento no está en un editor.');
-    view.dispatch({ changes, userEvent: 'input.mcp' });
+    await aiApply(d, changes);
     return text(`Hecho: ${changes.length} cambio(s) en ${d.path || d.fileName}. Sin guardar todavía.`);
   },
 });
@@ -161,19 +179,25 @@ registerTool({
 registerTool({
   name: 'write_document',
   title: 'Escribir documento',
-  description: 'Crea un documento nuevo en el disco o reemplaza TODO el texto de uno (abierto o no) y lo abre en Pyx. Para cambios parciales usa edit_document.',
+  description: 'Crea un documento nuevo en el disco o reemplaza TODO el texto de uno (abierto o no) y lo abre en Pyx. Solo se marcan las líneas que cambian. Para cambios parciales usa edit_document.',
   inputSchema: { type: 'object', properties: { path: { type: 'string' }, text: { type: 'string' } }, required: ['path', 'text'] },
   async run({ path, text: body }) {
     const abs = await resolvePath(path);
-    const open = docByPath(abs);
+    let open = docByPath(abs);
+    if (!open && (await pathExists(abs))) {
+      const ds = await import('../solid/stores/docStore.js');
+      await ds.openPath(abs, { background: true });
+      open = docByPath(abs);
+    }
     if (open) {
-      const view = await docView(open);
-      if (view) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body }, userEvent: 'input.mcp' }); return text(`Reemplazado el texto de ${abs} (sin guardar).`); }
+      const changes = diffChanges(await docText(open), body);
+      if (changes.length) await aiApply(open, changes);
+      return text(`Reemplazado el texto de ${abs}: ${changes.length} bloque(s) cambiado(s), sin guardar.`);
     }
     if (/\.pltx$/i.test(abs)) await invoke('pltx_write', { path: abs, source: body, outputs: null });
     else await writeTextFile(abs, body);
     const ds = await import('../solid/stores/docStore.js');
-    await ds.openPath(abs);
+    await ds.openPath(abs, { background: true });
     return text(`Escrito y abierto: ${abs}`);
   },
 });
@@ -264,7 +288,7 @@ registerTool({
 registerTool({
   name: 'pdf_page',
   title: 'Ver una página del PDF',
-  description: 'Una página del PDF que muestra Pyx, como imagen, para comprobar cómo ha quedado (maquetación, tablas, gráficos). Página 1 por defecto.',
+  description: 'Una página del PDF que muestra Pyx, como imagen, para comprobar cómo ha quedado (maquetación, tablas, figuras). Página 1 por defecto.',
   inputSchema: { type: 'object', properties: { page: { type: 'integer' }, scale: { type: 'number', description: '1 = 72 ppp; 2 por defecto' } } },
   annotations: { readOnlyHint: true },
   async run({ page, scale }) {
@@ -278,7 +302,7 @@ registerTool({
 registerTool({
   name: 'open_document',
   title: 'Abrir documento',
-  description: 'Abre un archivo en Pyx (un documento, una imagen, un PDF, un gráfico .tikz).',
+  description: 'Abre un archivo en Pyx (un documento, una imagen, un PDF).',
   inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
   async run({ path }) {
     const abs = await resolvePath(path);
@@ -296,18 +320,19 @@ let started = false;
 export function startMcpBridge() {
   if (started || !isTauri()) return;
   started = true;
-  // the graph tools register themselves
-  import('../graph/mcp-graph.js').catch(() => {});
+  // the tools, for the stdio bridge to answer «tools/list» while Pyx is
+  // closed (the AI app sees them before Pyx opens)
+  invoke('mcp_cache_tools', { tools: listTools() }).catch(() => {});
   onAppEvent('mcp:call', async (msg) => {
-    const { id, method, params } = msg || {};
+    const { id, method, params, client } = msg || {};
     let result;
     try {
       if (method === 'tools/list') result = { tools: listTools() };
       else if (method === 'tools/call') {
         const tool = TOOLS.get(params && params.name);
         if (!tool) throw new Error(`Herramienta desconocida: ${params && params.name}`);
-        state.mcpActivity = `${tool.title || tool.name}…`;
-        const content = await callTool(tool.name, params && params.arguments);
+        state.mcpActivity = `${client ? `${client} · ` : ''}${tool.title || tool.name}…`;
+        const content = await callTool(tool.name, params && params.arguments, client || 'IA');
         result = { content };
       } else throw new Error(`Método no admitido: ${method}`);
     } catch (e) {

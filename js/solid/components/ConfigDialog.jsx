@@ -142,6 +142,14 @@ const FIELDS = () => [
       'A coloured dot at the end of the tabs: grey not compiled, blinking blue compiling, yellow running Python, green fine, amber with warnings, red on error. A click goes to the first error (or opens the log) and a right-click can stop the compile. In zen mode it is always shown, since there is no ribbon or status bar there.'],
   },
 
+  {
+    cat: 'general', sec: ['Inteligencia artificial', 'Artificial intelligence'], key: 'aiConnector', type: 'check',
+    label: 'Mostrar el conector de IA', en: 'Show the AI connector',
+    after: (v) => import('../../ai/connector.js').then((m) => m.connectorChanged(v !== false)),
+    hint: ['El grupo «IA» de Inicio (Conectar IA y Chat), el panel de chat, sus atajos y la palabra en la paleta de comandos. Desactivado, todo eso desaparece y el servidor que usan Claude, ChatGPT y las demás apps se apaga: ninguna IA puede entrar en Pyx.',
+      'The «AI» group in Home (Connect AI and Chat), the chat panel, its shortcuts and its entries in the command palette. Off, all of that disappears and the server Claude, ChatGPT and the other apps use is switched off: no AI can get into Pyx.'],
+  },
+
   /* ---------------- Editor ---------------- */
   // The font picker is a searchable list, not a plain control: the dialog
   // renders it itself (see `custom`), but it is declared here so it keeps its

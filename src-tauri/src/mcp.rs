@@ -1,6 +1,6 @@
 //! Pyx as an MCP server: an AI assistant (Claude Desktop, Claude Code,
 //! ChatGPT, Cursor, VS Code…) works inside the app — reads and edits the
-//! documents, compiles, runs Python, reads Excel, traces and queries graphs.
+//! documents, compiles, runs Python, reads Excel, looks at the PDF.
 //!
 //! Two doors, both to the SAME running Pyx:
 //!   * HTTP on 127.0.0.1 («Streamable HTTP», the MCP transport for local
@@ -33,6 +33,16 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static PENDING: OnceLock<Mutex<HashMap<u64, mpsc::Sender<Value>>>> = OnceLock::new();
 static SETTINGS: Mutex<Option<(u16, String)>> = Mutex::new(None);
+/// The app behind each session (its `clientInfo` at initialize): the name
+/// the AI's cursor carries in the editor («Claude», «Cursor»…).
+static CLIENTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+fn clients() -> &'static Mutex<HashMap<String, String>> {
+    CLIENTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// What every assistant is told about Pyx when it connects.
+const INSTRUCTIONS: &str = "Pyx es un editor LaTeX con celdas de Python (documentos .pltx). Empieza por pyx_state para ver los documentos abiertos. Lee antes de editar (read_document), edita con edit_document (texto exacto a sustituir) y compila con compile para comprobar el PDF. \\py{expr} escribe un valor de Python en el texto; \\hoja{libro.xlsx} y \\celda{E4} colocan celdas de Excel.";
 
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -61,6 +71,18 @@ pub fn new_token() -> String {
 /// Where the stdio door finds the running server.
 fn door_file() -> std::path::PathBuf {
     crate::config::user_dir().join("mcp.json")
+}
+
+/// The tools, as the app last listed them: the stdio door answers
+/// tools/list with them while Pyx is still closed, and opens Pyx at the first
+/// call.
+fn tools_file() -> std::path::PathBuf {
+    crate::config::user_dir().join("mcp-tools.json")
+}
+
+pub fn cache_tools(tools: Value) {
+    let _ = std::fs::create_dir_all(crate::config::user_dir());
+    let _ = std::fs::write(tools_file(), tools.to_string());
 }
 
 /// Start (or restart) the HTTP door on `port` with `token`.
@@ -114,37 +136,51 @@ pub fn reply(id: u64, result: Value) {
 }
 
 /// Ask the app to run `method` (tools/list or tools/call) and wait for it.
-fn ask_app(method: &str, params: Value) -> Result<Value, String> {
+fn ask_app(method: &str, params: Value, client: &str) -> Result<Value, String> {
     let app = APP.get().ok_or("Pyx no está listo")?;
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = mpsc::channel();
     pending().lock().unwrap().insert(id, tx);
-    app.emit_to("main", "mcp:call", json!({ "id": id, "method": method, "params": params })).map_err(|e| e.to_string())?;
+    app.emit_to("main", "mcp:call", json!({ "id": id, "method": method, "params": params, "client": client })).map_err(|e| e.to_string())?;
     let r = rx.recv_timeout(Duration::from_secs(300));
     pending().lock().unwrap().remove(&id);
     r.map_err(|_| "Pyx no respondió a tiempo (5 min).".to_string())
 }
 
 /// One JSON-RPC message → its answer (None for a notification).
+#[allow(dead_code)]
 pub fn dispatch(msg: &Value) -> Option<Value> {
+    dispatch_in(msg, "")
+}
+
+/// The same, knowing the session (so a tool call carries its app's name).
+pub fn dispatch_in(msg: &Value, session: &str) -> Option<Value> {
     let id = msg.get("id").cloned();
     let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
     id.as_ref()?;
     let result: Result<Value, (i64, String)> = match method {
         "initialize" => {
+            let info = params.get("clientInfo");
+            let name = info.and_then(|i| i.get("title").or_else(|| i.get("name"))).and_then(|n| n.as_str()).unwrap_or("IA");
+            if !session.is_empty() {
+                clients().lock().unwrap().insert(session.to_string(), client_label(name));
+            }
             let asked = params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOLS[0]);
             let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] };
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": "pyx", "title": "Pyx", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Pyx es un editor LaTeX con celdas de Python (documentos .pltx). Empieza por pyx_state para ver los documentos abiertos. Lee antes de editar (read_document), edita con edit_document (texto exacto a sustituir) y compila con compile para comprobar el PDF. \\py{expr} escribe un valor de Python en el texto; \\hoja{libro.xlsx} y \\celda{E4} colocan celdas de Excel. Los gráficos son archivos .tikz (pgfplots) con sus datos dentro: graph_* los crea, calca y consulta."
+                "instructions": INSTRUCTIONS
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => ask_app("tools/list", params).map_err(|e| (-32603, e)),
-        "tools/call" => ask_app("tools/call", params).map_err(|e| (-32603, e)),
+        "tools/list" => ask_app("tools/list", params, "").map_err(|e| (-32603, e)),
+        "tools/call" => {
+            let who = clients().lock().unwrap().get(session).cloned().unwrap_or_else(|| "IA".into());
+            ask_app("tools/call", params, &who).map_err(|e| (-32603, e))
+        }
         "resources/list" => Ok(json!({ "resources": [] })),
         "prompts/list" => Ok(json!({ "prompts": [] })),
         _ => Err((-32601, format!("Método desconocido: {method}"))),
@@ -153,6 +189,24 @@ pub fn dispatch(msg: &Value) -> Option<Value> {
         Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
         Err((code, m)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": m } }),
     })
+}
+
+/// A short, recognisable name for the app («claude-ai» → «Claude»).
+pub fn client_label(raw: &str) -> String {
+    let l = raw.to_ascii_lowercase();
+    let known = [
+        ("claude-code", "Claude Code"), ("claude code", "Claude Code"), ("claude", "Claude"), ("codex", "Codex"),
+        ("chatgpt", "ChatGPT"), ("openai", "ChatGPT"), ("gemini", "Gemini"), ("cursor", "Cursor"),
+        ("visual studio code", "Copilot"), ("vscode", "Copilot"), ("copilot", "Copilot"), ("windsurf", "Windsurf"),
+        ("lm studio", "LM Studio"), ("lmstudio", "LM Studio"), ("jan", "Jan"), ("anythingllm", "AnythingLLM"),
+    ];
+    for (k, v) in known {
+        if l.contains(k) {
+            return v.to_string();
+        }
+    }
+    let t: String = raw.chars().take(24).collect();
+    if t.trim().is_empty() { "IA".into() } else { t }
 }
 
 fn respond(s: &mut TcpStream, code: u16, reason: &str, body: &str, extra: &str) -> std::io::Result<()> {
@@ -228,10 +282,10 @@ fn handle(stream: TcpStream, token: &str) -> std::io::Result<()> {
     let extra = format!("Mcp-Session-Id: {session}\r\n");
     let answer = match &msg {
         Value::Array(list) => {
-            let v: Vec<Value> = list.iter().filter_map(dispatch).collect();
+            let v: Vec<Value> = list.iter().filter_map(|m| dispatch_in(m, &session)).collect();
             if v.is_empty() { None } else { Some(Value::Array(v)) }
         }
-        one => dispatch(one),
+        one => dispatch_in(one, &session),
     };
     match answer {
         Some(a) => respond(&mut out, 200, "OK", &a.to_string(), &extra),
@@ -262,16 +316,41 @@ fn post(port: u16, token: &str, session: &mut Option<String>, body: &str) -> Res
     }
     let status = head.split_whitespace().nth(1).unwrap_or("");
     if status == "401" {
-        return Err("El token guardado no coincide: abre Pyx → Inicio → Conectar IA y vuelve a añadir Pyx.".into());
+        return Err("El token guardado no coincide: abre Pyx → Inicio → Conectar IA y vuelve a conectar la aplicación.".into());
     }
     Ok(rest.to_string())
 }
 
-/// Run as the stdio door until stdin closes. Never opens a window.
+fn read_door() -> Option<(u16, String)> {
+    std::fs::read_to_string(door_file())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| Some((v.get("port")?.as_u64()? as u16, v.get("token")?.as_str()?.to_string())))
+        .filter(|(port, _)| TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], *port)), Duration::from_millis(400)).is_ok())
+}
+
+/// Pyx closed when the assistant needs it: open it, and wait for its server.
+fn open_pyx_and_wait() -> Option<(u16, String)> {
+    let exe = std::env::current_exe().ok()?;
+    let _ = std::process::Command::new(exe).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    for _ in 0..90 {
+        std::thread::sleep(Duration::from_millis(500));
+        if let Some(d) = read_door() {
+            return Some(d);
+        }
+    }
+    None
+}
+
+const CLOSED: &str = "Pyx no está abierto, o el conector de IA está desactivado en Pyx (Configuración → General).";
+
+/// Run as the stdio door until stdin closes. Never opens a window of its own
+/// (it opens Pyx when a tool is called and Pyx is closed).
 pub fn stdio_bridge() {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     let mut session: Option<String> = None;
+    let mut last_init: Option<String> = None;
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
@@ -281,13 +360,25 @@ pub fn stdio_bridge() {
             Ok(v) => v,
             Err(_) => continue,
         };
-        let door: Option<(u16, String)> = std::fs::read_to_string(door_file())
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| Some((v.get("port")?.as_u64()? as u16, v.get("token")?.as_str()?.to_string())));
+        let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("").to_string();
+        let mut door = read_door();
+        if door.is_none() && method == "tools/call" {
+            door = open_pyx_and_wait();
+        }
+        // a new Pyx: its server has never seen this client
+        if door.is_some() && session.is_none() && method != "initialize" {
+            if let Some(init) = &last_init {
+                if let Some((port, token)) = &door {
+                    let _ = post(*port, token, &mut session, init);
+                }
+            }
+        }
+        if method == "initialize" {
+            last_init = Some(line.clone());
+        }
         let answer = match door {
             Some((port, token)) => post(port, &token, &mut session, &line),
-            None => Err("Pyx no está abierto, o su servidor MCP está apagado (Pyx → Inicio → Conectar IA).".to_string()),
+            None => Err(CLOSED.to_string()),
         };
         match answer {
             Ok(body) if !body.trim().is_empty() => {
@@ -299,9 +390,16 @@ pub fn stdio_bridge() {
                     // initialize must still succeed, or the client gives up
                     // before the user can open Pyx; the tools then say why
                     let ans = if msg.get("method").and_then(|m| m.as_str()) == Some("initialize") {
-                        json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": "2025-06-18", "capabilities": { "tools": {} }, "serverInfo": { "name": "pyx", "version": env!("CARGO_PKG_VERSION") }, "instructions": e } })
+                        {
+                        let asked = msg.pointer("/params/protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOLS[0]);
+                        let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] };
+                        json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": version, "capabilities": { "tools": { "listChanged": false } }, "serverInfo": { "name": "pyx", "title": "Pyx", "version": env!("CARGO_PKG_VERSION") }, "instructions": INSTRUCTIONS } })
+                    }
                     } else if msg.get("method").and_then(|m| m.as_str()) == Some("tools/list") {
-                        json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": [] } })
+                        // the list Pyx gave last time: the assistant sees the tools, and
+                        // the first call opens Pyx
+                        let tools = std::fs::read_to_string(tools_file()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_else(|| json!([]));
+                        json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } })
                     } else {
                         json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": e } })
                     };
@@ -311,36 +409,6 @@ pub fn stdio_bridge() {
         }
         let _ = stdout.flush();
     }
-}
-
-/// Add Pyx to Claude Desktop's configuration (claude_desktop_config.json):
-/// `{"mcpServers": {"pyx": {"command": <this exe>, "args": ["--mcp-stdio"]}}}`,
-/// keeping every other server and setting. Returns the file written.
-pub fn add_to_claude_desktop() -> Result<String, String> {
-    #[cfg(windows)]
-    let dir = std::env::var_os("APPDATA").map(std::path::PathBuf::from).map(|p| p.join("Claude"));
-    #[cfg(target_os = "macos")]
-    let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Application Support/Claude"));
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config/Claude"));
-    let dir = dir.ok_or("No se encontró la carpeta de Claude Desktop")?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join("claude_desktop_config.json");
-    let mut cfg: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
-    if !cfg.is_object() {
-        return Err("claude_desktop_config.json no es un objeto JSON: no lo toco.".into());
-    }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let servers = cfg.as_object_mut().unwrap().entry("mcpServers").or_insert_with(|| json!({}));
-    if !servers.is_object() {
-        *servers = json!({});
-    }
-    servers.as_object_mut().unwrap().insert("pyx".into(), json!({ "command": exe.to_string_lossy(), "args": ["--mcp-stdio"] }));
-    if file.exists() {
-        let _ = std::fs::copy(&file, file.with_extension("json.bak"));
-    }
-    std::fs::write(&file, serde_json::to_string_pretty(&cfg).unwrap()).map_err(|e| e.to_string())?;
-    Ok(file.to_string_lossy().to_string())
 }
 
 #[cfg(test)]

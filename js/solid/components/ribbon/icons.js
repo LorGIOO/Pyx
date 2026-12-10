@@ -114,8 +114,9 @@ export const icons = {
   tblAddCol: svg('<rect x="2.5" y="1.5" width="6.6" height="13" rx="1"/><path d="M5.8 1.5v13M2.5 8h6.6"/><path d="M13 9.6v4M11 11.6h4"/>'),
   tblDelRow: svg('<rect x="1.5" y="2.5" width="13" height="6.6" rx="1"/><path d="M1.5 5.8h13M8 2.5v6.6"/><path d="M9.6 13h4"/>'),
   tblDelCol: svg('<rect x="2.5" y="1.5" width="6.6" height="13" rx="1"/><path d="M5.8 1.5v13M2.5 8h6.6"/><path d="M11 11.6h4"/>'),
-  graph: svg('<path d="M2 2v12h12"/><path d="M3.5 11.5c2-5 4-6 5.5-3s3 1 4.5-4.5"/><circle cx="9" cy="8.6" r="0.9"/>'),
   ai: svg('<path d="M8 1.8l1.3 3.4 3.4 1.3-3.4 1.3L8 11.2 6.7 7.8 3.3 6.5l3.4-1.3z"/><path d="M12.6 10.4l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>'),
+  // codicon: comment-discussion — the AI chat
+  chat: svg('<path d="M2 3.2a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v4.6a1 1 0 0 1-1 1H5.6L3 11V8.8H3a1 1 0 0 1-1-1z"/><path d="M11 5.2h2a1 1 0 0 1 1 1v4.6a1 1 0 0 1-1 1h-.6V14l-2.6-2.2H7.2a1 1 0 0 1-1-1v-.6"/>'),
   tblFormat: svg('<path d="M2 3.5h12M2 8h12M2 12.5h12"/><path d="M6 2v12M10.5 2v12" stroke-dasharray="1.6 1.4"/>'),
   tblHline: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="1"/><path d="M6 2.5v11M10.2 2.5v11"/><path d="M1.5 8h13" stroke-width="2.1"/>'),
   tblAlign: svg('<rect x="4" y="2.5" width="8" height="11" rx="1"/><path d="M5.8 5.6h4.4M5.4 8h5.2M6.2 10.4h3.6"/>'),

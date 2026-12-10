@@ -18,7 +18,6 @@ export const KEY_ACTIONS = [
   { id: 'file.saveAs', group: 'Archivo', label: 'Guardar como…', en: 'Save as…', def: 'Ctrl+Shift+S' },
   { id: 'file.saveAll', group: 'Archivo', label: 'Guardar todo', en: 'Save all', def: 'Ctrl+Alt+S' },
   { id: 'file.openFolder', group: 'Archivo', label: 'Abrir carpeta de proyecto', en: 'Open project folder', def: 'Ctrl+Alt+O' },
-  { id: 'file.newGraph', group: 'Archivo', label: 'Nuevo gráfico', en: 'New graph', def: 'Ctrl+Alt+G' },
   { id: 'file.compare', group: 'Archivo', label: 'Comparar versiones', en: 'Compare versions', def: '' },
   { id: 'file.settings', group: 'Archivo', label: 'Configuración', en: 'Settings', def: 'Ctrl+,' },
   { id: 'tabs.next', group: 'Archivo', label: 'Pestaña siguiente', en: 'Next tab', def: 'Ctrl+PageDown' },
@@ -61,7 +60,15 @@ export const KEY_ACTIONS = [
   { id: 'view.symbols', group: 'Vista', label: 'Panel: Símbolos', en: 'Panel: Symbols', def: 'Ctrl+Shift+Y' },
   { id: 'view.pdfLayout', group: 'Vista', label: 'Visor: continuo → una página → dos páginas', en: 'Viewer: continuous → one page → two pages', def: '' },
   { id: 'view.pdfNight', group: 'Vista', label: 'Visor: modo noche', en: 'Viewer: night mode', def: '' },
-  { id: 'tools.mcp', group: 'Vista', label: 'Conectar con una IA (MCP)', en: 'Connect an AI (MCP)', def: 'Ctrl+Alt+M' },
+  // The AI connector (hidden, with its shortcuts, when it is off: Configuración → General).
+  { id: 'tools.mcp', group: 'Vista', ai: true, label: 'Conectar una IA (Claude, ChatGPT, local…)', en: 'Connect an AI (Claude, ChatGPT, local…)', def: 'Ctrl+Alt+M' },
+  { id: 'ai.chat', group: 'Vista', ai: true, label: 'Chat con IA (panel lateral)', en: 'AI chat (side panel)', def: 'Ctrl+Alt+A' },
+  { id: 'ai.locate', group: 'Vista', ai: true, label: 'IA: ir a donde está editando', en: 'AI: go to where it is editing', def: 'Ctrl+Alt+J' },
+  { id: 'ai.marks', group: 'Vista', ai: true, label: 'IA: ver u ocultar sus cambios', en: 'AI: show or hide its changes', def: 'Ctrl+Alt+K' },
+  { id: 'ai.next', group: 'Vista', ai: true, label: 'IA: siguiente cambio', en: 'AI: next change', def: '' },
+  { id: 'ai.prev', group: 'Vista', ai: true, label: 'IA: cambio anterior', en: 'AI: previous change', def: '' },
+  { id: 'ai.accept', group: 'Vista', ai: true, label: 'IA: aceptar todos sus cambios', en: 'AI: accept all its changes', def: '' },
+  { id: 'ai.revert', group: 'Vista', ai: true, label: 'IA: revertir todos sus cambios', en: 'AI: revert all its changes', def: '' },
   { id: 'help.manual', group: 'Vista', label: 'Manual de usuario', en: 'User manual', def: 'F1' },
 ];
 

@@ -2,6 +2,7 @@
 // found by typing a few letters of its name, with its shortcut beside it —
 // the way to reach anything without the mouse, and to learn the shortcuts.
 import { createSignal, createEffect, For, Show, onCleanup } from 'solid-js';
+import { general } from '../stores/settingsStore.js';
 import { KEY_ACTIONS, actionLabel, groupLabel, comboOf, runAction, paletteOpen, setPaletteOpen } from '../stores/keysStore.js';
 import { registerDialog } from '../stores/dialogStore.js';
 import { t } from '../../core/i18n.js';
@@ -23,7 +24,8 @@ export default function CommandPalette() {
   let input;
   const off = registerDialog(paletteOpen, () => setPaletteOpen(false));
   onCleanup(off);
-  const list = () => filterActions(q());
+  // the AI's commands only while the connector is on
+  const list = () => filterActions(q()).filter((a) => !a.ai || general.aiConnector !== false);
   createEffect(() => {
     if (paletteOpen()) { setQ(''); setSel(0); setTimeout(() => input && input.focus(), 0); }
   });

@@ -43,6 +43,7 @@ import { state as appState } from '../core/state.js';
 import { docIdFacet, syncAnnotation, remoteAnnotation } from './doc-id.js';
 import { collabHooks } from '../collab/hooks.js';
 import { remoteCarets } from '../collab/carets.js';
+import { aiMarks, aiAnnotation, aiEdit, aiCaret, aiClear, isAiDocEffect, aiInfo, revertChanges } from './ai-marks.js';
 import { cellsExtension, selectCellOrAll, refreshCells } from './cells.js';
 import {
   toggleLineComment, formatRange, smartEnter, smartTab, moveCellOrLineUp, moveCellOrLineDown,
@@ -68,7 +69,6 @@ import { pyxSearchPanel } from './search-panel.js';
 import { dynamicKeys } from './dynamic-keys.js';
 import { pathLinks } from './link-paths.js';
 import { latexFold } from './latex-fold.js';
-import { graphDataFold } from './graph-data-fold.js';
 import { hoverPolicy } from './hover-policy.js';
 import { lintHover } from './lint-hover.js';
 import { spellCheck, spellRefresh } from './spellcheck.js';
@@ -237,8 +237,8 @@ let changeHandler = null;
 export function setChangeHandler(fn) {
   changeHandler = fn;
 }
-// Anyone else who needs to know that a document's text changed (a graph's
-// workspace follows its .tikz): fn(docId, transactions).
+// Anyone else who needs to know that a document's text changed (the AI's
+// marks follow the user's edits): fn(docId, transactions).
 const docListeners = new Set();
 export function onDocChanged(fn) { docListeners.add(fn); return () => docListeners.delete(fn); }
 
@@ -288,13 +288,24 @@ function makeUpdateListener(docId) {
         for (const vw of viewsOfDoc(docId, srcPane)) {
           for (const tr of u.transactions) {
             if (!tr.docChanged) continue;
-            // Another person's edit stays out of the sibling's undo history too.
-            const annotations = tr.annotation(remoteAnnotation)
+            // Another person's (or the AI's) edit stays out of the sibling's
+            // undo history too; the AI's marks go with it.
+            const annotations = tr.annotation(remoteAnnotation) || tr.annotation(aiAnnotation)
               ? [syncAnnotation.of(true), Transaction.addToHistory.of(false)]
               : syncAnnotation.of(true);
-            vw.dispatch({ changes: tr.changes, annotations, filter: false });
+            vw.dispatch({ changes: tr.changes, annotations, effects: tr.effects.filter(isAiDocEffect), filter: false });
           }
         }
+      }
+    }
+    if (!u.docChanged) {
+      // The AI's caret moved or its marks were accepted: the same in the
+      // sibling panes showing this document.
+      const effs = u.transactions.filter((tr) => !tr.annotation(syncAnnotation)).flatMap((tr) => tr.effects.filter(isAiDocEffect));
+      if (effs.length) {
+        let srcPane = null;
+        for (const [pid, vw] of paneViews) if (vw === u.view) { srcPane = pid; break; }
+        for (const vw of viewsOfDoc(docId, srcPane)) vw.dispatch({ effects: effs, annotations: syncAnnotation.of(true) });
       }
     }
     if ((u.selectionSet || u.docChanged) && collabHooks.selection) collabHooks.selection(docId, u.view);
@@ -345,8 +356,6 @@ export function createDocState(docId, content) {
       // gutter (hidden via Configuración → Editor → Plegado).
       codeFolding(),
       latexFold,
-      // the model and image lines of a graph (.tikz) shown as one line
-      graphDataFold,
       foldGutter({ openText: '▾', closedText: '▸' }),
       // Word-style proofing: red spell underline + blue grammar underline.
       spellCheck,
@@ -381,6 +390,8 @@ export function createDocState(docId, content) {
       }),
       // The other people's carets and selections, with their names.
       remoteCarets,
+      // The AI's caret and what it changed (ai-marks.js).
+      aiMarks,
       keymap.of([
         { key: 'Mod-a', run: selectCellOrAll },
         { key: 'Ctrl-t', run: toggleLineComment, preventDefault: true },
@@ -600,6 +611,70 @@ export function applyRemoteChanges(id, changes) {
   if (changeHandler) changeHandler();
   return true;
 }
+
+/* ---------- the AI's edits (ai-marks.js) ---------- */
+
+// A transaction on a document wherever its text lives (a pane or the stored
+// state of a background tab).
+function updateDoc(id, spec) {
+  const view = getViewOfDoc(id);
+  if (view) { view.dispatch(spec); return true; }
+  const st = docStates.get(id);
+  if (!st) return false;
+  const tr = st.update(spec);
+  docStates.set(id, tr.state);
+  if (tr.docChanged) {
+    if (collabHooks.local) collabHooks.local(id, tr.changes, st.doc);
+    const doc = appState.documents.find((d) => d.id === id);
+    if (doc && !doc.modified && (!collabHooks.modified || collabHooks.modified(id))) doc.modified = true;
+    pushDocText(tr.state.doc, id);
+    if (changeHandler) changeHandler();
+    for (const fn of docListeners) { try { fn(id, [tr]); } catch (_) { /* a listener's own problem */ } }
+  }
+  return true;
+}
+
+/** An AI's edit: seen at once, with its caret and marks, out of the
+ *  person's undo history (they accept or revert it instead). It goes to a
+ *  shared session like anything typed here. info = {name, color}. */
+export function applyAiChanges(id, changes, info) {
+  return updateDoc(id, {
+    changes,
+    effects: aiEdit.of({ info }),
+    annotations: [aiAnnotation.of(true), Transaction.addToHistory.of(false), Transaction.userEvent.of('input.ai')],
+    filter: false,
+  });
+}
+/** Put the AI's caret somewhere (what it is reading or about to change). */
+export function moveAiCaret(id, pos, info) { return updateDoc(id, { effects: aiCaret.of({ pos, info }) }); }
+
+function stateOf(id) {
+  const view = getViewOfDoc(id);
+  return view ? view.state : docStates.get(id) || null;
+}
+/** The marks and caret of a document ({marks, caret}). */
+export function aiStateOf(id) {
+  const st = stateOf(id);
+  return st ? aiInfo(st) : { marks: [], caret: null };
+}
+/** Accept marks (they just go): `ids` or all of them. */
+export function acceptAi(id, ids = null) {
+  return updateDoc(id, { effects: aiClear.of(ids ? { ids, caret: false } : { caret: false }) });
+}
+/** Revert marks: their old text comes back (undoable with Ctrl+Z). */
+export function revertAi(id, ids = null) {
+  const st = stateOf(id);
+  if (!st) return false;
+  const marks = aiInfo(st).marks.filter((m) => !ids || ids.includes(m.id));
+  if (!marks.length) return false;
+  return updateDoc(id, {
+    changes: revertChanges(marks),
+    effects: aiClear.of({ ids: marks.map((m) => m.id), caret: false }),
+    userEvent: 'input.ai-revert',
+  });
+}
+/** Forget the AI in a document: marks and caret. */
+export function clearAi(id) { return updateDoc(id, { effects: aiClear.of({ caret: true }) }); }
 
 export function disposeDoc(id) {
   docStates.delete(id);

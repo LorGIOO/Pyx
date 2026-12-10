@@ -6,6 +6,10 @@ import { wordCount } from '../stores/structureStore.js';
 import { icons } from './ribbon/icons.js';
 import { cancelCompile } from '../../compile/compiler.js';
 import { compileStatus } from '../stores/compileStatus.js';
+import { showContextMenu } from './ContextMenu.jsx';
+import { comboOf } from '../stores/keysStore.js';
+import { aiTick, marksShown } from '../../editor/ai-marks.js';
+import { aiDocsNow } from '../../ai/marks-commands.js';
 
 // The compile item is drawn from compileStatus — the same answer the compile
 // LED gives in zen mode, so the two never say different things. Only the
@@ -54,6 +58,35 @@ const kernelLabel = () => ({
   busy: t('Ejecutando…', 'Running…'),
   error: t('Kernel: error', 'Kernel: error'),
 });
+
+// The AI's presence: who, and how many changes are still marked.
+function aiSummary() {
+  aiTick();
+  void state.documents.length;
+  const list = aiDocsNow();
+  if (!list.length) return null;
+  const n = list.reduce((k, x) => k + x.marks.length, 0);
+  const who = list.map((x) => x.caret).filter(Boolean).sort((a, b) => b.at - a.at)[0] || list.find((x) => x.marks.length)?.marks[0];
+  const name = who ? who.name : t('IA', 'AI');
+  return {
+    color: who ? who.color : null,
+    text: n ? t(`${name} · ${n} cambio${n === 1 ? '' : 's'}`, `${name} · ${n} change${n === 1 ? '' : 's'}`) : name,
+  };
+}
+function aiMenu(e) {
+  const run = (name, ...a) => () => import('../../ai/marks-commands.js').then((m) => m[name](...a));
+  showContextMenu(e, [
+    { label: t('Ir a donde está la IA', 'Go to where the AI is'), icon: icons.ai, shortcut: comboOf('ai.locate'), onClick: run('locateAi') },
+    { label: marksShown() ? t('Ocultar sus cambios', 'Hide its changes') : t('Ver sus cambios', 'Show its changes'), icon: icons.find, shortcut: comboOf('ai.marks'), onClick: run('toggleAiMarks') },
+    { label: t('Siguiente cambio', 'Next change'), icon: icons.arrowDown, onClick: run('nextAiChange', 1) },
+    { separator: true },
+    { label: t('Aceptar todos los cambios', 'Accept all changes'), icon: icons.check, onClick: run('acceptAllAi') },
+    { label: t('Revertir todos los cambios', 'Revert all changes'), icon: icons.undo, danger: true, onClick: run('revertAllAi') },
+    { separator: true },
+    { label: t('Chat con IA', 'AI chat'), icon: icons.chat, shortcut: comboOf('ai.chat'), onClick: () => { state.sidePanelHidden = false; state.sidePanelTab = 'ai'; } },
+    { label: t('Conectar una IA…', 'Connect an AI…'), icon: icons.ai, shortcut: comboOf('tools.mcp'), onClick: () => import('./AiDialog.jsx').then((m) => m.openAiDialog()) },
+  ]);
+}
 
 export default function StatusBar() {
   // the clock of the compile in flight
@@ -105,10 +138,13 @@ export default function StatusBar() {
         </button>
       </Show>
 
-      <Show when={state.mcpActivity}>
-        <div class="status-item status-mcp" title={t('Lo que está haciendo la IA conectada (MCP)', 'What the connected AI is doing (MCP)')}>
-          ✦ {t('IA', 'AI')}: {state.mcpActivity}
-        </div>
+      <Show when={general.aiConnector !== false && (state.mcpActivity || aiSummary())}>
+        <button class="status-item status-mcp" type="button"
+          title={t('La IA en tus documentos: clic para localizarla, ver u ocultar sus cambios, aceptarlos o revertirlos', 'The AI in your documents: click to locate it, show or hide its changes, accept or revert them')}
+          onClick={aiMenu}>
+          <span class="status-ai-dot" style={{ '--c': aiSummary()?.color || 'var(--theme-accent)' }} classList={{ busy: !!state.mcpActivity }} />
+          {state.mcpActivity || aiSummary()?.text}
+        </button>
       </Show>
 
       <div class="status-spacer"></div>

@@ -14,6 +14,7 @@ import { getView, broadcastSpellRefresh, forEachEditorView } from '../../editor/
 import { spellInfoAt, addToUserDict, grammarInfoAt, silenceGrammar } from '../../editor/spellcheck.js';
 import { forEachDiagnostic } from '@codemirror/lint';
 import { showContextMenu } from './ContextMenu.jsx';
+import { aiMarkAt } from '../../ai/marks-commands.js';
 import { icons } from './ribbon/icons.js';
 import { setLastArea } from '../stores/previewStore.js';
 import ImageViewerPane from './viewers/ImageViewerPane.jsx';
@@ -86,7 +87,22 @@ function editorMenu(e) {
       if (diags.length) findingItems.push({ separator: true });
     }
   }
+  // A change the AI made, under the pointer: keep it or put back what was there.
+  let aiItems = [];
+  if (view) {
+    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+    const hit = pos != null ? aiMarkAt(view, pos) : null;
+    if (hit) {
+      aiItems = [
+        { header: t(`Cambio de ${hit.mark.name}`, `Change by ${hit.mark.name}`) },
+        { label: t('Aceptar este cambio', 'Accept this change'), icon: icons.check, onClick: () => import('../../editor/setup.js').then((m) => m.acceptAi(hit.docId, [hit.mark.id])) },
+        { label: t('Revertir este cambio', 'Revert this change'), icon: icons.undo, onClick: () => import('../../editor/setup.js').then((m) => m.revertAi(hit.docId, [hit.mark.id])) },
+        { separator: true },
+      ];
+    }
+  }
   const items = [
+    ...aiItems,
     ...spellItems,
     ...findingItems,
     { label: t('Cortar', 'Cut'), icon: icons.cut, shortcut: 'Ctrl+X', onClick: () => clip('cut') },

@@ -2,6 +2,42 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.7.0] — 2026-12-10
+
+### Añadido
+
+- **Conector de IA automático** (Inicio → IA → Conectar IA, Ctrl+Alt+M). Eliges
+  tu asistente y pulsas «Conectar y abrir»: Pyx se escribe en la configuración
+  de esa app (guardando una copia de la anterior) y la abre, sin que nadie
+  toque archivos. Claude (se reinicia si estaba abierto), ChatGPT a través de
+  Codex, Claude Code, Gemini CLI, Cursor, VS Code · Copilot, Windsurf,
+  LM Studio, Jan y AnythingLLM. Cada tarjeta dice si la app está instalada y
+  conectada; «Desconectar» quita a Pyx de ella. Si la IA llama con Pyx
+  cerrado, Pyx se abre solo.
+- **Chat con modelos locales dentro de Pyx** (Inicio → IA → Chat, Ctrl+Alt+A):
+  detecta Ollama, LM Studio, Jan, GPT4All, KoboldCpp, text-generation-webui,
+  vLLM, llama.cpp, LocalAI, LiteLLM o Msty en marcha (o los inicia si están
+  instalados), y vale cualquier servidor compatible con la API de OpenAI, también
+  remoto con su clave. El modelo usa las mismas herramientas que Claude: lee,
+  edita, compila y ejecuta Python.
+- **Edición simultánea con la IA**: mientras escribes, la IA edita el mismo
+  documento. Se ve su cursor con su nombre y color, el texto nuevo resaltado,
+  el quitado tachado y una barra en el margen. Los documentos se abren en
+  segundo plano sin cambiarte de pestaña. «Localizar» (Ctrl+Alt+J) te lleva a
+  donde está; Ctrl+Alt+K oculta o muestra las marcas; cada cambio se acepta o
+  se revierte con el clic derecho, o todos a la vez desde la barra de estado.
+  Los cambios de la IA no se mezclan con tu Ctrl+Z. `write_document` solo
+  marca las líneas que cambian.
+- **Configuración → General → «Mostrar el conector de IA»**: desactivado,
+  desaparecen el grupo IA, el panel de chat, sus atajos y sus comandos, y el
+  servidor se apaga.
+
+### Quitado
+
+- El módulo de gráficos de la 2.6 (Inicio → Gráfico, archivos `.tikz` de Pyx,
+  `grafico()` en Python y sus herramientas MCP). Los `.tikz` siguen siendo
+  pgfplots normal y compilan con `\input`.
+
 ## [2.6.0] — 2026-12-04
 
 ### Añadido

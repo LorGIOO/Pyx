@@ -81,16 +81,16 @@ Visor de PDF integrado y rápido con documentos largos, Ctrl+clic exacto entre c
 
 </td><td valign="top">
 
-**Gráficos y ábacos**
+**Escribir a la vez que la IA**
 
-Un gráfico es un archivo `.tikz` (pgfplots) que funciona en cualquier editor LaTeX. En Pyx se edita como en GeoGebra: funciones, deslizadores, datos de Excel, ajustes. Calca gráficos antiguos escaneados y consulta valores entre curvas de un ábaco, también desde Python con `grafico()`.
+La IA edita el documento mientras tú escribes: ves su cursor con su nombre y lo que cambia, marcado. Cada cambio se acepta o se revierte, uno a uno o todos, y las marcas se ocultan con un clic.
 
 </td></tr>
 <tr><td valign="top">
 
 **Con tu IA**
 
-Servidor MCP integrado: conecta Claude, ChatGPT/Codex u otro asistente con un botón y podrá leer y editar tus documentos, compilar, ejecutar Python y crear o calcar gráficos.
+Elige Claude, ChatGPT (Codex), Cursor, Copilot… y pulsa un botón: Pyx se configura en esa app y la abre, sin tocar archivos. Con Ollama, LM Studio, Jan o cualquier servidor local compatible con OpenAI, chateas dentro de Pyx. La IA lee y edita tus documentos, compila y ejecuta Python. Se oculta desde Configuración.
 
 </td><td valign="top">
 

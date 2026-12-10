@@ -167,8 +167,13 @@ if (viewerBoot) {
 
   // Every app action is rebindable (Configuración → Atajos). Cell actions are
   // dispatched from inside the editor (dynamic-keys.js); these are global.
-  // The MCP server, if it was left on (Inicio → Conectar IA).
-  if (gv('mcpEnabled') === true) setTimeout(() => { import('./solid/components/McpDialog.jsx').then((m) => m.startMcp()).catch(() => {}); }, 1500);
+  // The AI connector's server, if it was left on (Inicio → Conectar IA), and
+  // whether the AI's marks were shown.
+  import('./ai/connector.js').then((m) => m.startAtLaunch()).catch(() => {});
+  import('./ai/marks-commands.js').then((m) => m.restoreAiMarks()).catch(() => {});
+  // With the connector off (Configuración → General) its shortcuts do nothing.
+  const ai = (fn) => () => (gv('aiConnector') === false ? false : fn());
+  const aiCmd = (name, ...args) => import('./ai/marks-commands.js').then((m) => m[name](...args));
 
   registerKeyHandlers({
     'file.new': () => { openNewDoc(); },
@@ -205,7 +210,6 @@ if (viewerBoot) {
       });
     },
     'file.openFolder': () => { import('./solid/stores/projectStore.js').then((m) => m.openProjectFolder()); },
-    'file.newGraph': () => { import('./graph/graph-doc.js').then((m) => m.newGraphDocument()); },
     'file.compare': () => { import('./solid/components/CompareDialog.jsx').then((m) => m.openCompare()); },
     'file.settings': () => { import('./solid/stores/settingsStore.js').then((m) => m.setShowConfig(true)); },
     'tabs.next': () => { if (state.documents.length) import('./solid/stores/docStore.js').then((m) => m.switchTo((state.activeIndex + 1) % state.documents.length)); },
@@ -226,7 +230,14 @@ if (viewerBoot) {
       setGeneral({ pdfLayout: order[(order.indexOf(gv('pdfLayout') || 'continuous') + 1) % order.length] });
     },
     'view.pdfNight': () => { import('./solid/stores/previewStore.js').then((m) => m.setInvert(!m.invert())); },
-    'tools.mcp': () => { import('./solid/components/McpDialog.jsx').then((m) => m.openMcp()); },
+    'tools.mcp': ai(() => { import('./solid/components/AiDialog.jsx').then((m) => m.openAiDialog()); }),
+    'ai.chat': ai(() => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'ai' ? null : 'ai'; }),
+    'ai.locate': ai(() => { aiCmd('locateAi'); }),
+    'ai.marks': ai(() => { aiCmd('toggleAiMarks'); }),
+    'ai.next': ai(() => { aiCmd('nextAiChange', 1); }),
+    'ai.prev': ai(() => { aiCmd('nextAiChange', -1); }),
+    'ai.accept': ai(() => { aiCmd('acceptAllAi'); }),
+    'ai.revert': ai(() => { aiCmd('revertAllAi'); }),
     'help.manual': () => { openExternal(t('https://lorgioo.github.io/Pyx-web/manual/', 'https://lorgioo.github.io/Pyx-web/en/manual/')); },
   });
 

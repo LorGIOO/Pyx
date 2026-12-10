@@ -23,8 +23,6 @@ use std::time::{Duration, Instant};
 /// The embedded kernel script. Shipped in the binary so there is nothing to
 /// install or locate at runtime — we drop it into a temp file and run it.
 const KERNEL_PY: &str = include_str!("../python/kernel.py");
-/// `from pyx import grafico` (the graphs, js/graph): written beside the kernel.
-const PYX_GRAPH_PY: &str = include_str!("../python/pyx_graph.py");
 
 pub struct KernelProc {
     child: Child,
@@ -345,17 +343,6 @@ fn kernel_path() -> std::path::PathBuf {
 fn ensure_kernel_file() -> Result<std::path::PathBuf, String> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let path = kernel_path();
-    // the graphs' module, beside it (same write-then-rename rule)
-    if let Some(dir) = path.parent() {
-        let g = dir.join("pyx_graph.py");
-        if std::fs::read(&g).map(|b| b != PYX_GRAPH_PY.as_bytes()).unwrap_or(true) {
-            let _ = std::fs::create_dir_all(dir);
-            let tmp = g.with_extension(format!("py.{}.tmp", std::process::id()));
-            if std::fs::write(&tmp, PYX_GRAPH_PY).is_ok() && std::fs::rename(&tmp, &g).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-            }
-        }
-    }
     let intact = |p: &std::path::Path| std::fs::read(p).map(|b| b == KERNEL_PY.as_bytes()).unwrap_or(false);
     if intact(&path) {
         return Ok(path);

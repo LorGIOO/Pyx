@@ -1,0 +1,79 @@
+// The conversation of the «IA» side panel (js/solid/components/AiChat.jsx):
+// it lives here, not in the component, so closing the panel or switching
+// tabs keeps it.
+import { createSignal } from 'solid-js';
+import { createStore, produce } from 'solid-js/store';
+import { state } from '../core/state.js';
+import { general, setGeneral } from '../solid/stores/settingsStore.js';
+import { lang as getLang } from '../core/i18n.js';
+import { runTurn, SYSTEM } from './chat.js';
+
+// What the panel shows: { role: 'user'|'assistant'|'tool'|'error'|'note', text, name?, state? }
+const [items, setItems] = createStore([]);
+export { items };
+const [busy, setBusy] = createSignal(false);
+export { busy };
+let history = [];
+let controller = null;
+
+/** Open the «IA» panel. */
+export function openAiChat() { state.sidePanelTab = 'ai'; }
+
+export const chatConfig = () => general.aiChat || {};
+export const setChatConfig = (patch) => setGeneral({ aiChat: { ...chatConfig(), ...patch } });
+/** The AI's name, for its caret and marks («Ollama · qwen2.5»). */
+export const chatName = () => {
+  const c = chatConfig();
+  const m = String(c.model || '').split('/').pop().replace(/:latest$/, '');
+  return c.label ? `${c.label.split(' ')[0]}${m ? ` · ${m}` : ''}` : (m || 'IA');
+};
+
+export function clearChat() {
+  stopChat();
+  history = [];
+  setItems([]);
+}
+export function stopChat() {
+  if (controller) controller.abort();
+  controller = null;
+  setBusy(false);
+}
+
+export async function sendChat(text) {
+  const c = chatConfig();
+  if (!text.trim() || busy()) return;
+  if (!c.base || !c.model) {
+    setItems(items.length, { role: 'error', text: getLang() === 'en' ? 'Choose a model first (Settings above).' : 'Elige primero un modelo (Ajustes, arriba).' });
+    return;
+  }
+  if (!history.length) history.push({ role: 'system', content: SYSTEM(getLang()) });
+  history.push({ role: 'user', content: text });
+  setItems(items.length, { role: 'user', text });
+  setBusy(true);
+  controller = new AbortController();
+  let cur = -1; // the assistant item being written
+  try {
+    await runTurn({
+      base: c.base, model: c.model, apiKey: c.key || '', messages: history, name: chatName(), signal: controller.signal,
+      cb: {
+        onStart: () => { cur = -1; },
+        onText: (t) => {
+          if (cur < 0) { cur = items.length; setItems(cur, { role: 'assistant', text: '' }); }
+          setItems(cur, 'text', t);
+        },
+        onTool: (ev) => {
+          const at = items.findIndex((x) => x.role === 'tool' && x.callId === ev.id);
+          if (at < 0) setItems(items.length, { role: 'tool', callId: ev.id, name: ev.name, args: ev.args, state: ev.state });
+          else setItems(produce((arr) => { arr[at].state = ev.state; arr[at].result = ev.result; }));
+          cur = -1;
+        },
+        onNoTools: () => setItems(items.length, { role: 'note', text: getLang() === 'en' ? 'This model cannot use tools: it can answer, but not edit or compile. Try qwen2.5, llama3.1, mistral-nemo…' : 'Este modelo no sabe usar herramientas: puede responder, pero no editar ni compilar. Prueba qwen2.5, llama3.1, mistral-nemo…' }),
+      },
+    });
+  } catch (e) {
+    setItems(items.length, { role: 'error', text: String((e && e.message) || e) });
+  } finally {
+    controller = null;
+    setBusy(false);
+  }
+}

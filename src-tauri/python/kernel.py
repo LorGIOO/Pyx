@@ -1306,19 +1306,8 @@ def _build_pyx_module():
     mod.Image = Image
     mod.Audio = Audio
     mod.Video = Video
-    def grafico(path):
-        """A Pyx graph (.tikz) to query: g = grafico("graficos/abaco.tikz");
-        g.y(3.2, p=125) — see pyx_graph.py."""
-        import importlib.util
-        here = os.path.dirname(os.path.abspath(__file__))
-        spec = importlib.util.spec_from_file_location("pyx_graph", os.path.join(here, "pyx_graph.py"))
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        return m.grafico(path)
-
-    mod.grafico = grafico
     mod.__all__ = ["figure", "figtex", "tabletex", "tex", "texesc", "display",
-                   "HTML", "Markdown", "Image", "Audio", "Video", "grafico"]
+                   "HTML", "Markdown", "Image", "Audio", "Video"]
     return mod
 
 

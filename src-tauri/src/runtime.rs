@@ -49,6 +49,11 @@ pub fn tools_dir() -> PathBuf {
     std::env::temp_dir().join("pyx-tools")
 }
 
+/// The app's identifier (tauri.conf.json), the name of its data folder.
+/// Only Windows builds paths from it (`%LOCALAPPDATA%\<id>`).
+#[cfg(windows)]
+pub const DATA_ID: &str = "com.pyx.studio";
+
 /// Move what earlier versions kept next to the program (`%LOCALAPPDATA%\Pyx`)
 /// into the data folder: Python environments, Tectonic, the recognizer,
 /// working directories, logs and notebook snapshots. Moved, not copied — the

@@ -104,15 +104,15 @@ fn zip_text(z: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<String
     Some(s)
 }
 
-fn entity(name: &[u8]) -> String {
+fn entity(name: &str) -> String {
     match name {
-        b"amp" => "&".into(),
-        b"lt" => "<".into(),
-        b"gt" => ">".into(),
-        b"quot" => "\"".into(),
-        b"apos" => "'".into(),
-        n if n.first() == Some(&b'#') => {
-            let s = String::from_utf8_lossy(&n[1..]).to_string();
+        "amp" => "&".into(),
+        "lt" => "<".into(),
+        "gt" => ">".into(),
+        "quot" => "\"".into(),
+        "apos" => "'".into(),
+        n if n.starts_with('#') => {
+            let s = &n[1..];
             let code = if let Some(h) = s.strip_prefix('x').or_else(|| s.strip_prefix('X')) {
                 u32::from_str_radix(h, 16).ok()
             } else {
@@ -124,9 +124,9 @@ fn entity(name: &[u8]) -> String {
     }
 }
 
-fn attr(e: &quick_xml::events::BytesStart, key: &[u8]) -> Option<String> {
+fn attr(e: &quick_xml::events::BytesStart, key: &str) -> Option<String> {
     e.attributes().flatten().find(|a| a.key.as_ref() == key || a.key.local_name().as_ref() == key).map(|a| {
-        let raw = String::from_utf8_lossy(&a.value).to_string();
+        let raw = a.value.to_string();
         raw.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
     })
 }
@@ -138,19 +138,19 @@ fn shared_strings(xml: &str) -> Vec<String> {
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"si" => { in_si = true; cur.clear(); }
-                b"t" if in_si && !in_ph => in_t = true,
-                b"rPh" => in_ph = true, // phonetic guide: not part of the text
+                "si" => { in_si = true; cur.clear(); }
+                "t" if in_si && !in_ph => in_t = true,
+                "rPh" => in_ph = true, // phonetic guide: not part of the text
                 _ => {}
             },
             Ok(Event::End(e)) => match e.local_name().as_ref() {
-                b"si" => { in_si = false; out.push(std::mem::take(&mut cur)); }
-                b"t" => in_t = false,
-                b"rPh" => in_ph = false,
+                "si" => { in_si = false; out.push(std::mem::take(&mut cur)); }
+                "t" => in_t = false,
+                "rPh" => in_ph = false,
                 _ => {}
             },
-            Ok(Event::Empty(e)) if e.local_name().as_ref() == b"si" => out.push(String::new()),
-            Ok(Event::Text(t)) if in_t => cur.push_str(&String::from_utf8_lossy(&t)),
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => out.push(String::new()),
+            Ok(Event::Text(t)) if in_t => cur.push_str(&t),
             Ok(Event::GeneralRef(g)) if in_t => cur.push_str(&entity(&g)),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
@@ -188,52 +188,52 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
     // next row / the next column, as Excel reads them.
     let (mut row_no, mut col_no) = (0u32, 0u32);
     let open_cell = |e: &quick_xml::events::BytesStart, row_no: u32, col_no: &mut u32| -> Option<(u32, u32)> {
-        let p = attr(e, b"r").and_then(|s| cell_pos(&s)).unwrap_or((row_no.max(1), *col_no + 1));
+        let p = attr(e, "r").and_then(|s| cell_pos(&s)).unwrap_or((row_no.max(1), *col_no + 1));
         *col_no = p.1;
         Some(p)
     };
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"row" => {
-                    row_no = attr(&e, b"r").and_then(|s| s.parse().ok()).unwrap_or(row_no + 1);
+                "row" => {
+                    row_no = attr(&e, "r").and_then(|s| s.parse().ok()).unwrap_or(row_no + 1);
                     col_no = 0;
                 }
-                b"c" => {
+                "c" => {
                     pos = open_cell(&e, row_no, &mut col_no);
-                    if let (Some(p), Some(st)) = (pos, attr(&e, b"s").and_then(|v| v.parse::<usize>().ok())) {
+                    if let (Some(p), Some(st)) = (pos, attr(&e, "s").and_then(|v| v.parse::<usize>().ok())) {
                         if st > 0 {
                             extra.styles.insert(p, st);
                         }
                     }
-                    kind = attr(&e, b"t").unwrap_or_default();
+                    kind = attr(&e, "t").unwrap_or_default();
                     text.clear();
                     formula.clear();
                     shared_si = None;
                 }
-                b"v" => in_v = true,
-                b"t" => in_t = true,
-                b"f" => {
+                "v" => in_v = true,
+                "t" => in_t = true,
+                "f" => {
                     in_f = true;
-                    shared_si = (attr(&e, b"t").as_deref() == Some("shared")).then(|| attr(&e, b"si")).flatten();
+                    shared_si = (attr(&e, "t").as_deref() == Some("shared")).then(|| attr(&e, "si")).flatten();
                 }
                 _ => {}
             },
             Ok(Event::Empty(e)) => match e.local_name().as_ref() {
-                b"row" => {
-                    row_no = attr(&e, b"r").and_then(|s| s.parse().ok()).unwrap_or(row_no + 1);
+                "row" => {
+                    row_no = attr(&e, "r").and_then(|s| s.parse().ok()).unwrap_or(row_no + 1);
                     col_no = 0;
                 }
-                b"c" => {
+                "c" => {
                     let _ = open_cell(&e, row_no, &mut col_no);
                 }
-                b"f" => {
-                    if attr(&e, b"t").as_deref() == Some("shared") {
-                        shared_si = attr(&e, b"si");
+                "f" => {
+                    if attr(&e, "t").as_deref() == Some("shared") {
+                        shared_si = attr(&e, "si");
                     }
                 }
-                b"mergeCell" => {
-                    if let Some(rf) = attr(&e, b"ref") {
+                "mergeCell" => {
+                    if let Some(rf) = attr(&e, "ref") {
                         let mut it = rf.split(':');
                         if let (Some(a), Some(b)) = (it.next().and_then(cell_pos), it.next().and_then(cell_pos)) {
                             extra.merges.push((a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)));
@@ -243,10 +243,10 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
                 _ => {}
             },
             Ok(Event::End(e)) => match e.local_name().as_ref() {
-                b"v" => in_v = false,
-                b"t" => in_t = false,
-                b"f" => in_f = false,
-                b"c" => {
+                "v" => in_v = false,
+                "t" => in_t = false,
+                "f" => in_f = false,
+                "c" => {
                     if let Some(p) = pos.take() {
                         let v = match kind.as_str() {
                             "s" => text.trim().parse::<usize>().ok().and_then(|i| strings.get(i)).map(|s| Value::String(s.clone())),
@@ -273,9 +273,9 @@ fn sheet_cells(xml: &str, strings: &[String]) -> (Grid, SheetExtra) {
                 }
                 _ => {}
             },
-            Ok(Event::Text(t)) if in_f => formula.push_str(&String::from_utf8_lossy(&t)),
+            Ok(Event::Text(t)) if in_f => formula.push_str(&t),
             Ok(Event::GeneralRef(gr)) if in_f => formula.push_str(&entity(&gr)),
-            Ok(Event::Text(t)) if in_v || in_t => text.push_str(&String::from_utf8_lossy(&t)),
+            Ok(Event::Text(t)) if in_v || in_t => text.push_str(&t),
             Ok(Event::GeneralRef(gr)) if in_v || in_t => text.push_str(&entity(&gr)),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
@@ -945,19 +945,19 @@ fn style_formats(xml: &str) -> Vec<Option<String>> {
     let mut in_fmts = false;
     loop {
         match r.read_event() {
-            Ok(Event::Start(e)) if e.local_name().as_ref() == b"numFmts" => in_fmts = true,
-            Ok(Event::End(e)) if e.local_name().as_ref() == b"numFmts" => in_fmts = false,
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "numFmts" => in_fmts = true,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "numFmts" => in_fmts = false,
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match e.local_name().as_ref() {
-                b"numFmt" if in_fmts => {
-                    if let (Some(id), Some(code)) = (attr(&e, b"numFmtId").and_then(|v| v.parse().ok()), attr(&e, b"formatCode")) {
+                "numFmt" if in_fmts => {
+                    if let (Some(id), Some(code)) = (attr(&e, "numFmtId").and_then(|v| v.parse().ok()), attr(&e, "formatCode")) {
                         custom.insert(id, code);
                     }
                 }
-                b"cellXfs" => in_xfs = true,
-                b"xf" if in_xfs => ids.push(attr(&e, b"numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0)),
+                "cellXfs" => in_xfs = true,
+                "xf" if in_xfs => ids.push(attr(&e, "numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0)),
                 _ => {}
             },
-            Ok(Event::End(e)) if e.local_name().as_ref() == b"cellXfs" => in_xfs = false,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "cellXfs" => in_xfs = false,
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
@@ -982,8 +982,8 @@ fn read_xlsx(p: &Path) -> Result<Book, String> {
     let mut rr = Reader::from_str(&rels);
     loop {
         match rr.read_event() {
-            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == b"Relationship" => {
-                if let (Some(id), Some(t)) = (attr(&e, b"Id"), attr(&e, b"Target")) {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == "Relationship" => {
+                if let (Some(id), Some(t)) = (attr(&e, "Id"), attr(&e, "Target")) {
                     let t = t.trim_start_matches('/');
                     let t = if t.starts_with("xl/") { t.to_string() } else { format!("xl/{t}") };
                     targets.insert(id, t);
@@ -1001,19 +1001,19 @@ fn read_xlsx(p: &Path) -> Result<Book, String> {
     let mut in_name: Option<(String, String)> = None; // (name, text so far)
     loop {
         match wr.read_event() {
-            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == b"sheet" => {
-                if let (Some(n), Some(id)) = (attr(&e, b"name"), attr(&e, b"id")) {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == "sheet" => {
+                if let (Some(n), Some(id)) = (attr(&e, "name"), attr(&e, "id")) {
                     order.push((n, id));
                 }
             }
             // <definedName name="Caudal">Datos!$B$4</definedName> (built-in
             // ones like _xlnm.Print_Area are skipped)
-            Ok(Event::Start(e)) if e.local_name().as_ref() == b"definedName" => {
-                in_name = attr(&e, b"name").filter(|n| !n.starts_with("_xlnm.")).map(|n| (n, String::new()));
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "definedName" => {
+                in_name = attr(&e, "name").filter(|n| !n.starts_with("_xlnm.")).map(|n| (n, String::new()));
             }
             Ok(Event::Text(t)) if in_name.is_some() => {
                 if let Some((_, buf)) = in_name.as_mut() {
-                    buf.push_str(&String::from_utf8_lossy(t.as_ref()));
+                    buf.push_str(&t);
                 }
             }
             Ok(Event::GeneralRef(r)) if in_name.is_some() => {
@@ -1021,7 +1021,7 @@ fn read_xlsx(p: &Path) -> Result<Book, String> {
                     buf.push_str(&entity(r.as_ref()));
                 }
             }
-            Ok(Event::End(e)) if e.local_name().as_ref() == b"definedName" => {
+            Ok(Event::End(e)) if e.local_name().as_ref() == "definedName" => {
                 if let Some((n, txt)) = in_name.take() {
                     defined.insert(n.to_lowercase(), txt.trim().to_string());
                 }

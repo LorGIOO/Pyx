@@ -47,5 +47,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.js'],
+    // The Solid plugin resolves the 'browser' export condition, and ws's
+    // browser build has no server: the relay test needs the Node one.
+    alias: { ws: new URL('./node_modules/ws/wrapper.mjs', import.meta.url).pathname },
   },
 });

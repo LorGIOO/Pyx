@@ -10,7 +10,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Node 24, el mismo con el que se desarrolla. Con Node 20 fallaban tres
       # pruebas por el propio Node y no por la app: le falta
@@ -18,7 +18,7 @@ jobs:
       # Windows-1252 no trata bien los bytes 0x80-0x9F. En la app esas dos
       # cosas las pone el WebView, no Node.
       - name: Configurar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 

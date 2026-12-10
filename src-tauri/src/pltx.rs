@@ -177,7 +177,7 @@ pub fn read(path: &str, restore: bool) -> Result<PltxRead, String> {
     // Restore the working directory (best-effort: a failure here costs one
     // extra compile pass, never the document).
     let names: Vec<String> = (0..zip.len())
-        .filter_map(|i| zip.name_for_index(i).map(str::to_string))
+        .filter_map(|i| zip.name_for_index(i)?.ok().map(|n| n.into_owned()))
         .filter(|n| restore && n.starts_with(BUILD_PREFIX))
         .collect();
     if !names.is_empty() {
@@ -256,12 +256,12 @@ pub fn write(path: &str, source: &str, outputs: Option<&str>) -> Result<(), Stri
         let file = fs::File::create(&tmp)
             .map_err(|e| format!("No se pudo escribir el .pltx: {e}"))?;
         let mut zip = zip::ZipWriter::new(file);
-        let deflate: zip::write::FileOptions<'_, ()> =
+        let deflate: zip::write::FileOptions<'_, '_, ()> =
             zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         let mut put = |name: &str,
                        data: &[u8],
-                       opts: zip::write::FileOptions<'_, ()>|
+                       opts: zip::write::FileOptions<'_, '_, ()>|
          -> Result<(), String> {
             zip.start_file(name, opts).map_err(|e| format!("zip: {e}"))?;
             zip.write_all(data).map_err(|e| format!("zip: {e}"))?;
@@ -339,7 +339,7 @@ mod tests {
         write(doc, r"\documentclass{article}", Some("{\"a\":1}")).unwrap();
         let bytes = fs::read(doc).unwrap();
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
-        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
+        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().into_owned()).collect();
         assert_eq!(names, vec!["manifest.json", "source.tex", "outputs.json"]);
         assert!(bytes.len() < 2_000, "{} bytes", bytes.len());
         assert_eq!(fs::read_to_string(work.join("_Informe.build.tex")).unwrap(), "COPIA");

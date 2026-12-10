@@ -82,7 +82,7 @@ jobs:
             args: '--target universal-apple-darwin'
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Una release v1.5.0 que contenga una app que dice ser la 1.4.0 es el
       # error que nadie ve hasta que un usuario lo reporta: se para aquí.
@@ -97,9 +97,9 @@ jobs:
           fi
 
       - name: Configurar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Configurar Rust
         # Versión de Rust FIJA. Con «stable», la 1.8.0 salió con Rust 1.100.0
@@ -164,7 +164,7 @@ jobs:
       - name: Subir los instaladores sin firmar (para SignPath)
         id: sinfirmar
         if: steps.firma.outputs.on == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-sin-firmar
           path: |
@@ -228,7 +228,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 

@@ -390,7 +390,12 @@ pub fn check(channel: &str) -> Result<UpdateInfo, String> {
 fn sha256_of(path: &Path) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut h = Sha256::new();
-    std::io::copy(&mut f, &mut h).ok()?;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf).ok()?;
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+    }
     Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 

@@ -33,7 +33,7 @@ fn cache_root() -> PathBuf {
         return PathBuf::from(local).join(crate::runtime::DATA_ID).join("build");
     }
     #[cfg(windows)]
-    let base: Option<PathBuf> = None;
+    let base: Option<PathBuf> = std::env::var_os("TEMP").map(PathBuf::from);
     #[cfg(target_os = "macos")]
     let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches"));
     #[cfg(all(unix, not(target_os = "macos")))]

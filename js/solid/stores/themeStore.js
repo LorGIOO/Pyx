@@ -68,7 +68,7 @@ function themeVariables(base) {
 }
 
 /** The starting theme.css: every colour of the base theme, commented. */
-export function seedThemeCss(base = customBase()) {
+function seedThemeCss(base = customBase()) {
   const vars = themeVariables(base);
   const lines = [...vars].map(([k, v]) => `  ${k}: ${v};`);
   return `/* Pyx — ${t('tema personalizado', 'custom theme')} (theme.css)

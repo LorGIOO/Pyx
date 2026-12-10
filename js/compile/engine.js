@@ -38,7 +38,7 @@ export function requiredEngine(text) {
 }
 
 /** Does the source use pdfTeX-only primitives (whatever engine runs it)? */
-export const usesPdfPrimitives = (text) => PDF_ONLY.test(code(text));
+const usesPdfPrimitives = (text) => PDF_ONLY.test(code(text));
 
 const MAGIC = /^\s*%\s*!TeX\s+(?:TS-)?program\s*=\s*(pdflatex|xelatex|lualatex|tectonic)\s*$/im;
 

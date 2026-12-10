@@ -14,7 +14,7 @@ import { gv } from '../solid/stores/settingsStore.js';
 import { t } from '../core/i18n.js';
 
 /** LaTeX of a value made readable as plain text. */
-export function readable(tex) {
+function readable(tex) {
   return String(tex)
     .replace(/\\ensuremath\{([\s\S]*)\}/g, '$1')
     .replace(/\\ifmmode\s*([\s\S]*?)\\else[\s\S]*?\\fi/g, '$1')

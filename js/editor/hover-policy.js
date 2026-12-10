@@ -30,11 +30,11 @@ const st = {
   buttons: 0,
 };
 
-export function hoverMode() {
+function hoverMode() {
   const m = gv('hoverMode');
   return m === 'ctrl' || m === 'off' ? m : 'auto';
 }
-export function hoverDelay() {
+function hoverDelay() {
   const d = +gv('hoverDelay');
   return Number.isFinite(d) && d >= 100 ? Math.min(3000, d) : 700;
 }

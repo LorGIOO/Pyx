@@ -75,8 +75,7 @@ function openHtmlTab(html) {
 // editor in. Re-exported here because everything cell-shaped is imported from
 // this module.
 export {
-  CELL_OPEN, CELL_CLOSE, cellKey, codeHashMap,
-  parseCells, parseCellsText, cellAtLine,
+  parseCells, cellAtLine,
 } from './cell-parse.js';
 import { t as tr } from '../core/i18n.js';
 
@@ -156,7 +155,7 @@ async function activeCwd() {
  * would invalidate the cell positions mid-iteration; doing it up front keeps
  * the run over a single, consistent snapshot.
  */
-export function ensureCellIds(view) {
+function ensureCellIds(view) {
   const cells = parseCells(view.state);
   const changes = [];
   const seen = new Set();
@@ -578,15 +577,6 @@ function copyText(text) {
     try { document.execCommand('copy'); } catch (__) {}
     ta.remove();
   }
-}
-
-/** Run the cell containing `pos` (the controls use it). Resolves when done. */
-export async function runCellAt(view, pos) {
-  const ln = view.state.doc.lineAt(pos).number;
-  if (!cellAtLine(parseCells(view.state), ln)) return;
-  const cells = ensureCellIds(view);
-  const cell = cellAtLine(cells, ln);
-  if (cell) await runOne(view, cell);
 }
 
 export function runCellAtCursor(view) {

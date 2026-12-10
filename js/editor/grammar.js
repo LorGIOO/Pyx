@@ -157,12 +157,6 @@ export function grammarHits(masked, lang = 'es') {
 
 /* ---------------- LanguageTool ---------------- */
 
-/** The prose LanguageTool should read: `lines` masked, at the same offsets
- *  (lines inside cells, math or the preamble are given as null → blanked). */
-export function proseForLanguageTool(lines) {
-  return lines.map((l) => (l == null ? '' : l)).join('\n');
-}
-
 const LT_LANG = { es: 'es', en: 'en-US' };
 // What LaTeX's own spacing and our masking make noisy.
 export const LT_DISABLED = ['WHITESPACE_RULE', 'COMMA_PARENTHESIS_WHITESPACE', 'UPPERCASE_SENTENCE_START',

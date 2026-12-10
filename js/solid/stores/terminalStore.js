@@ -33,7 +33,7 @@ const FLUSH_MS = 50;
 let pending = [];
 let flushTimer = 0;
 
-export function flushTerminal() {
+function flushTerminal() {
   clearTimeout(flushTimer);
   flushTimer = 0;
   if (!pending.length) return;

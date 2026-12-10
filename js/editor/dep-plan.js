@@ -121,7 +121,7 @@ const topPackage = (mod) => String(mod || '').replace(/^\.+/, '').split('.')[0];
  * @param {import('./py-deps.js').CellInfo[]} infos
  * @param {Iterable<string>} immutable names whose current value is immutable (from the kernel)
  */
-export function buildContext(infos, immutable = []) {
+function buildContext(infos, immutable = []) {
   const imports = new Map();
   const assigned = new Set();
   const fns = new Map();
@@ -208,7 +208,7 @@ function fnEffects(name, ctx, seen = new Set()) {
 const RNG = '@rng';
 
 /** A cell's effective definitions and reads, mutations and calls included. */
-export function effective(info, ctx) {
+function effective(info, ctx) {
   const D = new Set(info.defs);
   const U = new Set(info.reads);
   // `from math import *` defines what the module exports.
@@ -241,7 +241,7 @@ export function effective(info, ctx) {
  * into the run, R3 every earlier one, and one Mayús+Intro re-ran the whole
  * document.
  */
-export function stableNames(infos, effects) {
+function stableNames(infos, effects) {
   const target = new Map(); // name -> import target | false
   infos.forEach((info, i) => {
     for (const n of effects[i].D) {

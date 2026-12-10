@@ -1563,7 +1563,6 @@ export async function goToOutline(item) {
   scheduleVisible();
   return true;
 }
-export function hasPdf() { return !!pdfDoc; }
 
 // Anchor = which page is under the cursor + the fractional position inside it.
 // Scale-independent, so zoom lands exactly under the mouse. Pure arithmetic:

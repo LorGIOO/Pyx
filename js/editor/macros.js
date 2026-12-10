@@ -15,7 +15,7 @@ import { t } from '../core/i18n.js';
 
 // The macros also live in macros.json, in Pyx's folder next to config.json:
 // a file to read, back up or share. Edited there, it is read at start.
-export const MACROS_FILE = 'macros.json';
+const MACROS_FILE = 'macros.json';
 export async function initMacrosFile() {
   const text = await readUserFile(MACROS_FILE);
   if (text == null) {

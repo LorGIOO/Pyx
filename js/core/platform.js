@@ -231,7 +231,7 @@ export async function promptDialog(message, { title, value = '', placeholder = '
 /** Decode a text file the way the editor opens one: strict UTF-8 first (a BOM
  *  is dropped), then windows-1252, so a legacy .tex with accents saved as
  *  latin-1 reads correctly instead of turning every accent into "�". */
-export function decodeText(bytes) {
+function decodeText(bytes) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch (_) {
@@ -345,14 +345,9 @@ export const kernelSetPython = (path) => invoke('kernel_set_python', { path: pat
 export const kernelInterrupt = (hard = false) => invoke('kernel_interrupt', { hard });
 export const listPythons = () => invoke('list_pythons');
 // What Pyx sets up by itself (runtime.rs): its own Python (uv) and Tectonic.
-export const runtimeInfo = () => invoke('runtime_info');
 export const installTectonic = () => invoke('install_tectonic');
 export const setupPython = (packages = []) => invoke('setup_python', { packages });
 export const installPackages = (python, packages) => invoke('install_packages', { python, packages });
-export async function imageToLatex(bytes) {
-  if (!isTauri()) return notDesktop('Imagen → LaTeX');
-  return tauriInvoke('image_to_latex', bytes); // raw body: the image itself
-}
 export const revealInExplorer = (path) => invoke('reveal_in_explorer', { path });
 export const openExternal = (path) => invoke('open_external', { path });
 // A compiled PDF, in the system's PDF application: a copy of it, kept up to

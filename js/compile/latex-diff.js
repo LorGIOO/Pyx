@@ -111,7 +111,7 @@ function markArgs(tok, kind, stats) {
  * brace…), 'comment', 'cell' (a Python cell), 'env' (with children), 'aenv'
  * (an atomic environment, raw).
  */
-export function tokenize(src) {
+function tokenize(src) {
   const s = String(src);
   let i = 0;
   const n = s.length;

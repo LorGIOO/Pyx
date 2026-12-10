@@ -19,7 +19,7 @@
 
 import { readTextFile, writeTextFile } from '../core/platform.js';
 
-export const MAP_FILE = 'pyx-mapas.json';
+const MAP_FILE = 'pyx-mapas.json';
 
 /** build basename (lowercase) -> srcLines[] */
 let maps = Object.create(null);

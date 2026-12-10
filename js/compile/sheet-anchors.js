@@ -6,7 +6,7 @@
 // The .tex keeps saying the truth, also outside Pyx.
 
 /** Where the argument {…} of the command starting at `start` is: [from, to). */
-export function argRange(text, start) {
+function argRange(text, start) {
   const m = /^\\[A-Za-z@]+\*?\s*(?:\[[^\]]*\]\s*)?\{/.exec(text.slice(start, start + 400));
   if (!m) return null;
   const from = start + m[0].length;

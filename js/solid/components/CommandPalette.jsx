@@ -10,7 +10,7 @@ import { t } from '../../core/i18n.js';
 const fold = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Actions matching every word of `q` (accents and case ignored). */
-export function filterActions(q, actions = KEY_ACTIONS) {
+function filterActions(q, actions = KEY_ACTIONS) {
   const words = fold(q).split(/\s+/).filter(Boolean);
   return actions.filter((a) => {
     const hay = fold(`${actionLabel(a)} ${a.label} ${a.en || ''} ${groupLabel(a.group)} ${comboOf(a.id)}`);

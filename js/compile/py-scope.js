@@ -18,7 +18,7 @@ import { analyzePython } from '../editor/py-deps.js';
 import { isBuiltin } from '../editor/dep-plan.js';
 
 /** The mark a scoped expression carries (stripped by the kernel). */
-export const SCOPE_TAG = /\s?#@s\d+/g;
+const SCOPE_TAG = /\s?#@s\d+/g;
 /** An expression as the user wrote it (the mark removed), for messages. */
 export const stripScopeTag = (expr) => String(expr).replace(SCOPE_TAG, '');
 

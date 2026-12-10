@@ -16,7 +16,7 @@ const stampName = () => {
 };
 
 /** Save `bytes` into the project's image folder and insert the figure. */
-export async function insertImageAsFigure(view, bytes, ext = 'png') {
+async function insertImageAsFigure(view, bytes, ext = 'png') {
   if (!view || !bytes || !bytes.length) return false;
   const { activeDoc } = await import('../core/state.js');
   const ad = activeDoc();

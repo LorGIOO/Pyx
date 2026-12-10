@@ -201,14 +201,14 @@ export function labelCompletionOptions(labels) {
 
 /* ---------------- packages, classes, colours ---------------- */
 
-export const PACKAGES = ('amsmath amssymb amsthm mathtools bm siunitx physics graphicx xcolor tikz pgfplots booktabs array tabularx longtable multirow makecell '
+const PACKAGES = ('amsmath amssymb amsthm mathtools bm siunitx physics graphicx xcolor tikz pgfplots booktabs array tabularx longtable multirow makecell '
   + 'caption subcaption float placeins wrapfig geometry fancyhdr titlesec titletoc tocloft hyperref cleveref url babel polyglossia fontspec inputenc fontenc '
   + 'lmodern microtype csquotes biblatex natbib enumitem listings minted xparse etoolbox ifthen calc setspace parskip lipsum todonotes pdfpages '
   + 'standalone circuitikz chemfig mhchem tcolorbox mdframed framed appendix glossaries acronym nomencl imakeidx makeidx index '
   + 'colortbl xltabular tabu tabularray threeparttable diagbox rotating pdflscape lscape afterpage pgf pgfplotstable xfrac nicefrac cancel '
   + 'upgreek textcomp gensymb eurosym marvosym fontawesome5 svg epstopdf comment verbatim fancyvrb lineno soul ulem xurl bookmark hyperxmp').split(' ').sort();
-export const CLASSES = ['article', 'report', 'book', 'memoir', 'scrartcl', 'scrreprt', 'scrbook', 'beamer', 'letter', 'standalone', 'extarticle', 'extreport', 'IEEEtran', 'elsarticle', 'revtex4-2', 'tikzposter', 'moderncv', 'amsart', 'amsbook'];
-export const COLORS = ['black', 'white', 'red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'gray', 'darkgray', 'lightgray', 'brown', 'lime', 'olive', 'orange', 'pink', 'purple', 'teal', 'violet'];
+const CLASSES = ['article', 'report', 'book', 'memoir', 'scrartcl', 'scrreprt', 'scrbook', 'beamer', 'letter', 'standalone', 'extarticle', 'extreport', 'IEEEtran', 'elsarticle', 'revtex4-2', 'tikzposter', 'moderncv', 'amsart', 'amsbook'];
+const COLORS = ['black', 'white', 'red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'gray', 'darkgray', 'lightgray', 'brown', 'lime', 'olive', 'orange', 'pink', 'purple', 'teal', 'violet'];
 const PKG_RE = /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^{}]*)$/;
 const CLASS_RE = /\\documentclass\s*(?:\[[^\]]*\])?\s*\{([^{}]*)$/;
 const COLOR_RE = /\\(?:textcolor|color|colorbox|fcolorbox|pagecolor|rowcolor|cellcolor|columncolor)\s*(?:\[[^\]]*\])?\s*\{([^{}]*)$/;

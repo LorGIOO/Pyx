@@ -13,7 +13,7 @@ export const noLintBox = { tooltipFilter: () => [] };
 
 const SEV_ORDER = { error: 0, warning: 1, info: 2, hint: 3 };
 
-export function diagnosticsAt(state, pos) {
+function diagnosticsAt(state, pos) {
   const found = [];
   forEachDiagnostic(state, (d, from, to) => {
     if (from <= pos && pos <= to && (from < to || pos === from)) found.push({ d, from, to });

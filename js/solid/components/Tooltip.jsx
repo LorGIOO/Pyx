@@ -39,7 +39,7 @@ let watcher = null;
 /* ---------- title -> data-pyx-tip (+ aria) ---------- */
 
 /** Move an element's `title` into our own attribute, keeping accessibility. */
-export function hoist(el) {
+function hoist(el) {
   if (!el || el.nodeType !== 1) return;
   const title = el.getAttribute('title');
   if (title === null) return;
@@ -55,7 +55,7 @@ export function hoist(el) {
 }
 
 /** Props helper for new markup: `<button {...tip('Guardar', 'Ctrl+S')}>`. */
-export function tip(text, combo) {
+function tip(text, combo) {
   const p = { [TIP]: text, 'aria-label': text };
   if (combo) p[KEY] = combo;
   return p;
@@ -205,7 +205,7 @@ function onFocus(e) {
 let installed = false;
 
 /** Install the hover widget. Idempotent; called on import. */
-export function initTooltips() {
+function initTooltips() {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   const start = () => {
@@ -227,4 +227,3 @@ export function initTooltips() {
 
 initTooltips();
 
-export default initTooltips;

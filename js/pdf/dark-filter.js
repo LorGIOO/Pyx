@@ -19,7 +19,7 @@
 
 const BG = 0.118; // #1e1e1e
 const FG = 0.9;   // #e6e6e6
-export const DARK_FILTER_ID = 'pyx-pdf-dark';
+const DARK_FILTER_ID = 'pyx-pdf-dark';
 
 function filterMarkup(bg = BG, fg = FG) {
   const Z = '0 0 0 0 0', A1 = '0 0 0 0 1';
@@ -68,4 +68,4 @@ export function ensureDarkFilter() {
   document.body.appendChild(holder);
 }
 
-export { filterMarkup };
+

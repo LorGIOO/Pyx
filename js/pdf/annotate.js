@@ -97,7 +97,6 @@ function restore(from, to) {
 }
 export const undo = () => restore(undoStack, redoStack);
 export const redo = () => restore(redoStack, undoStack);
-export const undoLast = undo;
 
 /** Remove every mark of page `n`. True when there was something to remove. */
 export function clearPage(n) {

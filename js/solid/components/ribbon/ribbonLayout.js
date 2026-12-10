@@ -30,7 +30,7 @@ const RANK = { large: 0, medium: 1, small: 2, collapsed: 3 };
 // A layout that still fits is kept until the next larger one fits with this
 // much room to spare. Without it the ribbon flips back and forth on the exact
 // pixel where "Compilar y ver" becomes "Compilando…" and back.
-export const HYSTERESIS = 8;
+const HYSTERESIS = 8;
 
 // Sub-pixel widths add up to fractions; a group row that is 0.3px "too wide"
 // fits on screen.

@@ -25,7 +25,7 @@ export function showContextMenu(e, items) {
   setMenu({ x: e.clientX, y: e.clientY, items });
 }
 
-export function hideContextMenu() {
+function hideContextMenu() {
   setMenu(null);
   setPlaced(null);
 }

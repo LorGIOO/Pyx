@@ -85,7 +85,7 @@ function preambleSlot(doc) {
 // first. \\textcolor{color}{texto} → into «texto»; \\frac{num}{den} → «num».
 const TEXT_FIELD = /^(texto|text|contenido|content|palabra|word|cuerpo|body|t[ií]tulo|title)$/i;
 const MARK = '\u2063';
-export function fillField(template) {
+function fillField(template) {
   const re = /\$\{(\d+)(?::([^{}]*))?\}/g;
   const fields = [...template.matchAll(re)];
   if (!fields.length) return template;

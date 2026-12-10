@@ -34,7 +34,7 @@ function save() {
 }
 
 /** Remember that `label` was chosen (scope: 'py' or 'tex'). */
-export function recordPick(scope, label) {
+function recordPick(scope, label) {
   if (!label) return;
   const k = scope + ':' + label;
   const m = load();
@@ -109,7 +109,6 @@ function texUsage(text) {
 
 let texRanked = { opts: null, text: null, stamp: 0, out: null };
 let pickStamp = 0;
-export const bumpPicks = () => { pickStamp++; };
 
 /** The LaTeX options with their boosts for THIS project and this person. */
 export function rankLatex(opts, text) {

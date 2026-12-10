@@ -79,7 +79,7 @@ export function parseTsv(text) {
 /** Did this HTML come from a spreadsheet (Excel, LibreOffice Calc, Google
  *  Sheets)? Their copy of ONE column has no tab in it, so only the HTML says
  *  that those lines are the rows of a table. */
-export const isSpreadsheetHtml = (html) => /urn:schemas-microsoft-com:office:excel|ProgId\s+content=["']?Excel|content=["']?LibreOffice|google-sheets-html-origin|data-sheets-/i.test(html || '');
+const isSpreadsheetHtml = (html) => /urn:schemas-microsoft-com:office:excel|ProgId\s+content=["']?Excel|content=["']?LibreOffice|google-sheets-html-origin|data-sheets-/i.test(html || '');
 
 /** Rows of cells from an HTML table (spreadsheet, web page, Word), or null:
  *  [{ text, span, bold }]. A cell merged DOWNWARDS (rowspan) keeps its text in

@@ -35,7 +35,7 @@ let kernelChain = Promise.resolve();
 // queueing politely behind a sequence is exactly the wrong thing to do when
 // the sequence is the runaway cell you are trying to escape from.
 let pending = 0;
-export function kernelSequenceActive() { return pending > 0; }
+function kernelSequenceActive() { return pending > 0; }
 export function withKernelLock(fn) {
   pending++;
   const run = kernelChain.then(fn, fn);
@@ -64,7 +64,7 @@ const ns = createExecState();
 /** The kernel was just reset: the namespace is empty and we know it exactly. */
 export const nsReset = (cwd) => ns.reset(cwd);
 /** The namespace changed in a way we cannot describe (crash, restart). */
-export const nsInvalidate = () => ns.invalidate();
+const nsInvalidate = () => ns.invalidate();
 /** A cell ran to completion: `D` is what it defines (the plan's effects). */
 export const nsRecord = (key, hash, cwd, reads, D) => ns.record(key, hash, cwd, reads, D);
 /** A cell failed or was interrupted. */
@@ -96,7 +96,7 @@ export const programOf = (entries) => entries.map(({ key, cell, info }) => ({
    snapshot of Pyx's own run, its data files — are the same). Only when
    neither exists do the notebook's cells run here, and then the snapshot is
    taken from that run, so they do not run again next time. */
-export async function notebookLink(op, payload) {
+async function notebookLink(op, payload) {
   if (!isTauri()) return { source: null, reason: tr('requiere la app de escritorio', 'needs the desktop app') };
   await ensureKernel();
   return kernelExec({ id: reqId++, nblink: op, ...payload });
@@ -806,7 +806,7 @@ export async function kernelInspect(code, line, col, cwd) {
 // Top-level modules a document imports that the interpreter does not have
 // (the status bar offers to install them). Forgotten when the process changes.
 const missing = new Set();
-export const missingModules = () => [...missing];
+const missingModules = () => [...missing];
 
 /** Run a user macro in the kernel (its own namespace). */
 export async function kernelMacro(code, { selection, document, line, cwd } = {}) {

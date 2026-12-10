@@ -37,7 +37,7 @@ export const hasInstrument = (kind) => instruments().some((i) => i.kind === kind
 
 /* ---------------- units ---------------- */
 // CSS px per PDF point is the viewer's scale; 72 pt = 1 in = 25.4 mm.
-export const pxPerMm = () => getScale() * (72 / 25.4);
+const pxPerMm = () => getScale() * (72 / 25.4);
 export const UNITS = {
   mm: { mm: 1, label: 'mm', major: 10, minor: 1, mid: 5, every: 10 },
   cm: { mm: 10, label: 'cm', major: 1, minor: 0.1, mid: 0.5, every: 1 },
@@ -66,7 +66,7 @@ export function sizeOf(kind) {
   return { R: Math.max(90, 55 * mm) };                                  // 5.5 cm radius
 }
 /** The straight edges (and the rim) of an instrument, local coordinates. */
-export function localEdges(ins) {
+function localEdges(ins) {
   const s = sizeOf(ins.kind);
   if (ins.kind === 'ruler') return [{ seg: [[-12, 0], [s.L + 12, 0]] }, { seg: [[-12, RULER_H], [s.L + 12, RULER_H]] }];
   if (ins.kind === 'setsquare') return [{ seg: [[-s.R, 0], [s.R, 0]] }, { seg: [[-s.R, 0], [0, s.R]] }, { seg: [[s.R, 0], [0, s.R]] }];
@@ -74,7 +74,7 @@ export function localEdges(ins) {
 }
 
 /** Local point → overlay point. */
-export function toOverlay(ins, [lx, ly]) {
+function toOverlay(ins, [lx, ly]) {
   const r = -ins.a * Math.PI / 180;
   return [ins.x + lx * Math.cos(r) - ly * Math.sin(r), ins.y + lx * Math.sin(r) + ly * Math.cos(r)];
 }

@@ -27,7 +27,7 @@ export function smoothPath(p) {
 
 /** Straight segments through flat points [x, y, x, y…] (what is left of a
  *  shape after the eraser cut it: its corners must stay corners). */
-export function polyPath(p) {
+function polyPath(p) {
   if (p.length < 2) return '';
   let d = `M${r2(p[0])} ${r2(p[1])}`;
   for (let i = 2; i + 1 < p.length; i += 2) d += ` L${r2(p[i])} ${r2(p[i + 1])}`;
@@ -56,7 +56,7 @@ function rectPath(x, y, w, h, r) {
 
 /** Where a line or arrow is "held" in the middle: the point the curve passes
  *  through, or the centre of an elbow's cross segment. */
-export function lineMid(a) {
+function lineMid(a) {
   if (a.kind === 'curve' && a.mx != null) return [a.mx, a.my];
   if (a.kind === 'elbow') {
     if (a.el === 'v') { const my = a.my != null ? a.my : (a.y0 + a.y1) / 2; return [(a.x0 + a.x1) / 2, my]; }
@@ -124,7 +124,7 @@ const polyLen = (pts) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - pts[
 const flat = (pts) => pts.flatMap((p) => p);
 
 /** Size of an arrow head for a stroke of width `w`: [length, width]. */
-export function headSize(w, len) {
+function headSize(w, len) {
   const L = Math.min(len, Math.max(7, w * 4));
   return [L, L * 0.62];
 }

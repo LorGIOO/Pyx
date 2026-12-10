@@ -33,9 +33,9 @@ function codeCmds(state) {
 }
 
 /** A finding's kind, without the words it quotes: «Palabra repetida». */
-export const ruleKey = (h) => h.rule || String(h.message).split(/[:«(]/)[0].trim();
+const ruleKey = (h) => h.rule || String(h.message).split(/[:«(]/)[0].trim();
 /** Kinds of grammar finding switched off from the right-click menu. */
-export function grammarOff() { return new Set(Array.isArray(general.grammarOff) ? general.grammarOff : []); }
+function grammarOff() { return new Set(Array.isArray(general.grammarOff) ? general.grammarOff : []); }
 
 import { esFormation } from './spell-es.js';
 
@@ -96,7 +96,7 @@ function loadDict(code) {
   return building.get(code);
 }
 
-export function buildSpeller() {
+function buildSpeller() {
   const code = spellLang();
   if (spellers.has(code)) {
     speller = spellers.get(code);
@@ -128,7 +128,7 @@ export function setSpellLang(code) {
    per line, in Pyx's folder next to config.json — they survive updates and a
    new computer (copy the file), and can be edited by hand. The copy in the
    browser storage is only the fallback while the file is read. */
-export const USER_DICT_FILE = 'diccionario.txt';
+const USER_DICT_FILE = 'diccionario.txt';
 const userWords = (() => {
   try { return new Set(JSON.parse(localStorage.getItem('pyx-userdict') || '[]')); }
   catch (_) { return new Set(); }
@@ -188,7 +188,7 @@ function isCorrect(word) {
   cache.set(word, ok);
   return ok;
 }
-export function spellSuggest(word) {
+function spellSuggest(word) {
   if (!speller || !word) return [];
   let base = [];
   try { base = speller.suggest(word); } catch (_) { /* none */ }

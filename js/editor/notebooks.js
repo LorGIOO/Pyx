@@ -182,7 +182,7 @@ export async function resolveLinkPath(rootDir, raw, cmd, ownDir = null) {
 }
 
 /** A Python script (`\pyfile{calculos.py}`), not a notebook. */
-export const isPyScript = (path) => /\.py$/i.test(String(path || ''));
+const isPyScript = (path) => /\.py$/i.test(String(path || ''));
 
 /* A script's cells: the `# %%` markers VS Code, Spyder, PyCharm and Jupytext
    use (`#%%`, `# %% Título`, `# In[3]:` too) — or the whole file as one cell

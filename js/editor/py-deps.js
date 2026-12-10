@@ -149,7 +149,7 @@ function logicalStarts(lines) {
  * namespace. `{ code, opaque, foreign }`: opaque = a reason when some line
  * cannot be accounted for; foreign = the body is not Python run here.
  */
-export function ipythonToPython(raw) {
+function ipythonToPython(raw) {
   const lines = raw.split('\n');
   const starts = logicalStarts(lines);
   let opaque = false;

@@ -267,10 +267,6 @@ export function errorName(v, es) {
   return (es ? ES_ERR : EN_ERR)[k] || String(v).trim();
 }
 
-// An error or an empty cell writes NOTHING in the PDF — a stray «#REF!» or
-// symbol in a finished document is worse than a blank — and the editor says
-// it (the grey note next to the command, in orange, and the log's warning).
-export const EMPTY_MARK = '';
 
 /** The cells of a grid that are empty or hold an error: [{ addr, error }]. */
 export function gridIssues(grid, ref) {
@@ -291,7 +287,7 @@ function colIndex(letters) { let n = 0; for (const ch of letters.toUpperCase()) 
 function colName(i) { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; }
 
 /** «celda vacía» / «#¡REF! en E6» / «2 celdas vacías (E6, E7)». */
-export function issueText(issues, es) {
+function issueText(issues, es) {
   const errs = issues.filter((x) => x.error);
   const empties = issues.filter((x) => !x.error);
   const list = (xs) => xs.slice(0, 6).map((x) => x.addr).filter(Boolean).join(', ') + (xs.length > 6 ? '…' : '');
@@ -303,7 +299,7 @@ export function issueText(issues, es) {
 
 /** A «General» number as Excel shows it: at most 11 characters, so ten
  *  significant digits, no float noise; scientific beyond that. */
-export function generalNumber(v, comma = false) {
+function generalNumber(v, comma = false) {
   const a = Math.abs(v);
   let s;
   if (a !== 0 && (a >= 1e11 || a < 1e-9)) {

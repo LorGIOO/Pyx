@@ -165,4 +165,4 @@ export function hydrateDoc(docId, json, codeHashes) {
   enforceBudget();
 }
 
-export const codeHash = hashString;
+const codeHash = hashString;

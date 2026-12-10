@@ -19,16 +19,16 @@ registerDialog(() => collab.dialog, () => { collab.dialog = false; });
 
 const app = () => import('../../collab/app.js');
 
-export const PERM_OPTIONS = [
+const PERM_OPTIONS = [
   { key: 'both', label: 'Python y LaTeX', perms: { python: true, latex: true } },
   { key: 'latex', label: 'Solo LaTeX', perms: { python: false, latex: true } },
   { key: 'python', label: 'Solo Python', perms: { python: true, latex: false } },
   { key: 'read', label: 'Solo lectura', perms: { python: false, latex: false } },
 ];
-export const permKey = (p) => (p && p.python ? (p.latex ? 'both' : 'python') : (p && p.latex ? 'latex' : 'read'));
+const permKey = (p) => (p && p.python ? (p.latex ? 'both' : 'python') : (p && p.latex ? 'latex' : 'read'));
 const permsOf = (key) => PERM_OPTIONS.find((o) => o.key === key).perms;
 
-export function PermSelect(props) {
+function PermSelect(props) {
   return (
     <select class="collab-perm" value={permKey(props.value)} disabled={props.disabled}
       title="Qué puede modificar esta persona"
@@ -49,7 +49,7 @@ export function PermSelect(props) {
 export const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 
 /** Where someone is right now, in words. */
-export function whereIs(mid) {
+function whereIs(mid) {
   const p = person(mid);
   const s = p && p.state;
   if (!s) return p && p.online === false ? 'desconectado' : '';
@@ -60,7 +60,7 @@ export function whereIs(mid) {
 }
 
 /** A ticking signal so "where is" texts refresh a few times per second. */
-export function usePresenceTick() {
+function usePresenceTick() {
   const [tick, setTick] = createSignal(0);
   let t = 0;
   const off = onPresenceChange(() => {
@@ -252,7 +252,7 @@ function HostPanel() {
   );
 }
 
-export function JoinRequests() {
+function JoinRequests() {
   return (
     <Show when={collab.joins.length}>
       <div class="collab-joins">

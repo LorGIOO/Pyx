@@ -24,7 +24,7 @@ function listen() {
 
 /** POST json; `onData` gets each SSE `data:` line. Resolves {status, body}.
  *  `signal` stops it. */
-export async function postStream(url, headers, body, onData, signal) {
+async function postStream(url, headers, body, onData, signal) {
   if (/^http:\/\//i.test(url)) {
     if (!isTauri()) throw new Error('Los servidores locales solo se alcanzan desde la app de escritorio.');
     await listen();

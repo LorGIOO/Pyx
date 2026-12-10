@@ -118,7 +118,7 @@ function withCells(view, m) {
   });
 }
 
-export const mathHover = politeHover((view, pos) => {
+const mathHover = politeHover((view, pos) => {
   if (gv('mathHover') === false) return null;
   const m = mathAt(view.state.doc.toString(), pos);
   if (!m || !m.tex.trim()) return null;

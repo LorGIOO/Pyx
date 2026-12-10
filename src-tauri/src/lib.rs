@@ -1722,7 +1722,6 @@ pub fn run() {
             emit_open(app, documents_in(argv));
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .manage(KernelState::default())
         .setup(|app| {
             mcp::set_app(app.handle().clone());

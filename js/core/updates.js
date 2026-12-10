@@ -126,7 +126,7 @@ export function startAutoUpdate() {
 }
 
 /** Close Pyx, install, reopen — after asking about unsaved documents. */
-export async function restartToUpdate() {
+async function restartToUpdate() {
   const { resolveUnsaved } = await import('../solid/stores/docStore.js');
   const go = await resolveUnsaved({
     title: t('Instalar la actualización', 'Install the update'),

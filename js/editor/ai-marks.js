@@ -21,7 +21,7 @@ export const aiCaret = StateEffect.define();
 /** Drop marks: {ids?: number[]} (all when absent), {caret: true} drops it too. */
 export const aiClear = StateEffect.define();
 /** Repaint (the global «show the marks» switch changed). */
-export const aiRefresh = StateEffect.define();
+const aiRefresh = StateEffect.define();
 
 /** Effects that belong to the DOCUMENT (sibling panes showing it get them too). */
 export const isAiDocEffect = (e) => e.is(aiEdit) || e.is(aiCaret) || e.is(aiClear);
@@ -64,7 +64,7 @@ export function aiColor(name) {
 // `cs` is the edit; `old` the old text. A change touching an earlier mark
 // merges with it, and the merged mark remembers the text from BEFORE both,
 // so «revert» always gives back what the person had.
-export function marksAfterEdit(marks, cs, old, info, at) {
+function marksAfterEdit(marks, cs, old, info, at) {
   const out = [];
   const used = new Set();
   const regions = [];

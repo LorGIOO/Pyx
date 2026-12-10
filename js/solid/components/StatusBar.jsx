@@ -37,7 +37,7 @@ function shortExe(path) {
 }
 
 /** 59 s → «59 s»; 61 s → «1 min 1 s»; 3 723 s → «1 h 2 min 3 s». */
-export function formatElapsed(sec) {
+function formatElapsed(sec) {
   const n = Math.max(0, Math.floor(sec));
   const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
   if (h) return `${h} h ${m} min ${s} s`;

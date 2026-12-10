@@ -20,8 +20,7 @@ import {
 } from './rulers-core.js';
 
 export {
-  instruments, setInstruments, rulerUnit, setRulerUnit, angleUnit, setAngleUnit, toggleInstrument,
-  hasInstrument, UNITS, formatAngle, rulerSnapStart, rulerSnap,
+  instruments, rulerUnit, setRulerUnit, angleUnit, setAngleUnit, toggleInstrument, hasInstrument, UNITS,
 } from './rulers-core.js';
 
 /* ---------------- drawing ---------------- */

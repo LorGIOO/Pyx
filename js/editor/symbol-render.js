@@ -9,7 +9,7 @@ import { mySymbols } from '../data/svg-symbols.js';
 import { createRoot, createEffect } from 'solid-js';
 
 // Text-mode symbols (LaTeX kernel, textcomp, babel's Spanish ones).
-export const TEXT_SYMBOLS = {
+const TEXT_SYMBOLS = {
   textordfeminine: 'ª', textordmasculine: 'º', textdegree: '°', textcelsius: '℃',
   S: '§', P: '¶', textsection: '§', textparagraph: '¶',
   copyright: '©', textcopyright: '©', textregistered: '®', texttrademark: '™',

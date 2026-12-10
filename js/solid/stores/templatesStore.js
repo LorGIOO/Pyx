@@ -21,7 +21,6 @@ import { createSignal } from 'solid-js';
 import { t } from '../../core/i18n.js';
 import { readUserFile, writeUserFile, deleteUserFile, listUserFiles, fileNameOf } from '../../core/userfiles.js';
 
-export const KINDS = ['tables', 'figures', 'files'];
 const DIR = (kind) => `templates/${kind}`;
 const MARK = (kind) => `templates/${kind}/.pyx-seeded`;
 

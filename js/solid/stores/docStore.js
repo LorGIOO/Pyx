@@ -41,7 +41,7 @@ function docHasCells(doc) {
  * gives the file back that way (core/encoding.js says why). The setting in
  * Configuración → Archivos is what NEW documents get — and files that are
  * pure ASCII, whose bytes cannot say which encoding they are in. */
-export function defaultFormat() {
+function defaultFormat() {
   return formatFromSetting(general.encoding || 'UTF-8');
 }
 function formatOf(doc) {
@@ -189,7 +189,7 @@ function trimTrailingWhitespace(doc) {
 let nextId = 1;
 let nextPaneId = 2; // pane 1 exists in the initial state
 
-export function activePane() {
+function activePane() {
   return state.panes.find((p) => p.id === state.activePaneId) || state.panes[0];
 }
 
@@ -609,7 +609,7 @@ export async function autosaveAll() {
 }
 
 /** Open documents with changes that are not on disk (viewer tabs never are). */
-export function unsavedDocs() {
+function unsavedDocs() {
   return state.documents.filter((d) => d.modified && !d.kind);
 }
 

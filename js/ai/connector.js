@@ -17,7 +17,7 @@ export const aiEnabled = () => general.aiConnector !== false;
 
 /** Start the server with the saved port and token (a token is made the
  *  first time). */
-export async function startMcp() {
+async function startMcp() {
   if (!isTauri() || !aiEnabled()) return { running: false };
   let token = general.mcpToken;
   if (!token) { token = await invoke('mcp_new_token'); setGeneral({ mcpToken: token }); }
@@ -33,7 +33,7 @@ export async function startMcp() {
   startMcpBridge();
   return s;
 }
-export async function stopMcp() {
+async function stopMcp() {
   if (isTauri()) await invoke('mcp_stop').catch(() => {});
   setStatus({ running: false });
 }

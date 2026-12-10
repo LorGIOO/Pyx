@@ -24,7 +24,6 @@ import { findPyExprs, findPyIfExprs, collectPyIfConds } from '../compile/latex-b
 import { LINK_CMD_SRC } from '../editor/notebooks.js';
 
 export const PERM_NONE = Object.freeze({ python: false, latex: false });
-export const PERM_ALL = Object.freeze({ python: true, latex: true });
 
 export function normPerms(p) {
   return { python: !!(p && p.python), latex: !!(p && p.latex) };
@@ -87,7 +86,7 @@ export function pythonRegions(text) {
 }
 
 /** Everything that would execute, in order, as one comparable string. */
-export function pythonProjection(text) {
+function pythonProjection(text) {
   const cells = parseCellsText(text);
   const lines = cells.length ? text.split('\n') : [];
   const parts = cells.map((c) => `C${lines[c.headerLine - 1].trim()}\n${c.code}`);

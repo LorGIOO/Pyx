@@ -90,7 +90,7 @@ export function liveCompileSuspended() {
 }
 
 /** Drop a background compile that was armed and has not fired. */
-export function cancelLiveCompile() {
+function cancelLiveCompile() {
   clearTimeout(liveTimer);
   liveTimer = null;
   state.livePending = false;

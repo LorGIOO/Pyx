@@ -91,7 +91,7 @@ function styleEl() {
   return el;
 }
 
-export function applySettings() {
+function applySettings() {
   // TeXstudio-grade per-token styling: color, bold, italic, underline,
   // strikeout, wavy underline and background — all user-overridable.
   let css = '';
@@ -273,7 +273,7 @@ export const GENERAL_SECTIONS = {
   },
 };
 
-export const GENERAL_DEFAULTS = Object.assign({}, ...Object.values(GENERAL_SECTIONS));
+const GENERAL_DEFAULTS = Object.assign({}, ...Object.values(GENERAL_SECTIONS));
 
 export const general = createMutable(loadGeneral());
 function loadGeneral() {
@@ -301,7 +301,7 @@ function generalStyleEl() {
   return el;
 }
 
-export function applyGeneral() {
+function applyGeneral() {
   let css = '';
   css += `.editor-host .cm-editor{font-size:${num(gv('fontSize'), 13.5, 6, 40)}px}\n`;
   const ff = safeFont(gv('fontFamily'));

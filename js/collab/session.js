@@ -25,8 +25,8 @@ import { allowedChange, normPerms, PERM_NONE, quickVerdict } from './permissions
 import { chunkify, ChunkCache } from './cdc.js';
 import { cleanPresence, cleanName, COLORS } from './presence-format.js';
 
-export const PROTOCOL = 1;
-export const ORIGIN_NET = Symbol('pyx-net');      // an update that came from the network
+const PROTOCOL = 1;
+const ORIGIN_NET = Symbol('pyx-net');      // an update that came from the network
 const MAX_UPDATE = 1024 * 1024;                   // one Yjs update from a guest
 const MAX_DOC = 32 * 1024 * 1024;                 // a shared text may not grow past this
 const BATCH_MS = 16;                              // edits are merged per frame

@@ -10,7 +10,7 @@ import { docIdOf } from '../editor/doc-id.js';
 import { others, onSelectionChange } from './presence-store.js';
 import { indexFromRel, boundPath } from './ybridge.js';
 
-export const caretsRefresh = StateEffect.define();
+const caretsRefresh = StateEffect.define();
 
 class CaretWidget extends WidgetType {
   // `at` = when that person last moved: a move rebuilds the widget, which

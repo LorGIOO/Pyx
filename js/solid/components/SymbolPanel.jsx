@@ -17,12 +17,12 @@ import { openSvgDialog, readTextFile, messageDialog } from '../../core/platform.
 // user's own: any command, with or without arguments. Add them here or edit
 // the file.
 
-export const SYMBOLS_FILE = 'symbols.json';
+const SYMBOLS_FILE = 'symbols.json';
 
 const cache = new Map();
 /** The drawing of an SVG symbol, as an image (its own colours dropped: it
  *  takes the text's, as in the PDF). */
-export function svgImg(svg, cls = 'sym-svg') {
+function svgImg(svg, cls = 'sym-svg') {
   const mono = String(svg || '').replace(/(fill|stroke)="(?!none)[^"]*"/g, '$1="currentColor"');
   const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mono);
   return `<span class="${cls}" style="-webkit-mask-image:url('${url}');mask-image:url('${url}')"></span>`;

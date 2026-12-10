@@ -27,7 +27,7 @@ export const isAcronym = (w) => w === w.toUpperCase(); // SI, PDF, LOCALAPPDATA
 // One {argument}, with escaped braces and one level of nested ones:
 // \texttt{\{\{colspec\}\}}, \py{d["a"]}, \py{f"{x:.2f}"}.
 const ARG = '\\{(?:[^{}\\\\]|\\\\.|\\{(?:[^{}\\\\]|\\\\.|\\{[^{}]*\\})*\\})*\\}';
-export const NOPROSE = new RegExp(
+const NOPROSE = new RegExp(
   '\\\\(?:' +
   'includegraphics|includepdf|include|input|' +
   'ref|eqref|pageref|autoref|nameref|cref|Cref|label|cite[a-zA-Z]*|' +

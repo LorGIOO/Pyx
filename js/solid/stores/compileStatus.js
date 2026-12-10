@@ -20,7 +20,7 @@ import { problems, firstError } from './problemsStore.js';
 // What the compile in flight is doing right now. "Compilando…" alone gave no
 // clue whether a slow compile was waiting on a Python cell or on LaTeX — and
 // those have different cures (a heavy cell vs. a heavy document).
-export const phaseLabel = () => ({
+const phaseLabel = () => ({
   prep: t('Preparando…', 'Preparing…'),
   python: t('Ejecutando Python…', 'Running Python…'),
   latex: t('Componiendo LaTeX…', 'Typesetting LaTeX…'),

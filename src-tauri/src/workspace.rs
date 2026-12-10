@@ -165,7 +165,7 @@ pub fn purge_all() {
 }
 
 fn purge_all_in(root: &Path) {
-    if let Ok(entries) = std::fs::read_dir(&root) {
+    if let Ok(entries) = std::fs::read_dir(root) {
         for e in entries.flatten() {
             let p = e.path();
             if p.is_dir() && !is_busy(&p) {

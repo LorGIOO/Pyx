@@ -63,7 +63,8 @@ fn tr(es: String, en: String) -> String {
 }
 
 type Stamp = (u128, u64);
-static CACHE: Mutex<Option<HashMap<String, (Stamp, Arc<Book>)>>> = Mutex::new(None);
+type BookCache = HashMap<String, (Stamp, Arc<Book>)>;
+static CACHE: Mutex<Option<BookCache>> = Mutex::new(None);
 
 fn stamp(p: &Path) -> Result<Stamp, String> {
     let m = std::fs::metadata(p).map_err(|_| tr(format!("No existe {}.", p.display()), format!("{} does not exist.", p.display())))?;
@@ -852,9 +853,14 @@ fn eval_formula(book: &Book, sheet: &str, f: &str, depth: u32) -> Result<Fv, Str
     Ok(v)
 }
 
+/// (row, column), 1-based.
+type Pos = (u32, u32);
+/// A cell of the book: its sheet and position.
+type CellKey = (String, Pos);
+
 /// Work out every formula that came without its result.
 fn resolve_formulas(book: &mut Book) {
-    let pending: Vec<((String, (u32, u32)), String)> = book.pending.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let pending: Vec<(CellKey, String)> = book.pending.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     let mut done = Vec::new();
     for ((sheet, p), f) in pending {
         match eval_formula(book, &sheet, &f, 0) {
@@ -1106,7 +1112,7 @@ fn read_csv(p: &Path) -> Result<Book, String> {
     let (mut row, mut col) = (1u32, 1u32);
     let (mut field, mut quoted) = (String::new(), false);
     let mut chars = text.chars().peekable();
-    let mut push = |row: u32, col: u32, f: &mut String, g: &mut Grid| {
+    let push = |row: u32, col: u32, f: &mut String, g: &mut Grid| {
         if let Some(v) = csv_value(f, decimal_comma) {
             g.insert((row, col), v);
         }
@@ -1141,7 +1147,7 @@ fn read_csv(p: &Path) -> Result<Book, String> {
 /* ---------------- addresses ---------------- */
 
 /// "Hoja 2!B2:D5" -> (Some("Hoja 2"), (2,2), (5,4)); "E4" -> (None, (4,5), (4,5)).
-fn parse_ref(r: &str) -> Result<(Option<String>, (u32, u32), (u32, u32)), String> {
+fn parse_ref(r: &str) -> Result<(Option<String>, Pos, Pos), String> {
     let r = r.trim();
     let (sheet, cells) = match r.rfind('!') {
         Some(i) => (Some(r[..i].trim().trim_matches('\'').to_string()), &r[i + 1..]),

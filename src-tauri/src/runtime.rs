@@ -49,9 +49,6 @@ pub fn tools_dir() -> PathBuf {
     std::env::temp_dir().join("pyx-tools")
 }
 
-/// The app's identifier (tauri.conf.json), the name of its data folder.
-pub const DATA_ID: &str = "com.pyx.studio";
-
 /// Move what earlier versions kept next to the program (`%LOCALAPPDATA%\Pyx`)
 /// into the data folder: Python environments, Tectonic, the recognizer,
 /// working directories, logs and notebook snapshots. Moved, not copied — the
@@ -371,24 +368,6 @@ pub fn install_packages(app: Say, python: &str, packages: &[String]) -> Result<(
     Ok(())
 }
 
-#[derive(serde::Serialize)]
-pub struct RuntimeInfo {
-    pub tools_dir: String,
-    pub env_python: Option<String>,
-    pub tectonic: Option<String>,
-    pub uv: bool,
-}
-
-pub fn info() -> RuntimeInfo {
-    let tec = tectonic_dir().join(format!("tectonic{EXE}"));
-    RuntimeInfo {
-        tools_dir: tools_dir().to_string_lossy().to_string(),
-        env_python: env_python().map(|p| p.to_string_lossy().to_string()),
-        tectonic: tec.exists().then(|| tec.to_string_lossy().to_string()),
-        uv: uv_path().exists(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,7 +384,7 @@ mod tests {
         let exe = install_tectonic(&say).expect("tectonic");
         let out = Command::new(&exe).arg("--version").output().expect("runs");
         assert!(String::from_utf8_lossy(&out.stdout).contains("Tectonic"));
-        assert!(info().tectonic.is_some());
+        assert!(tectonic_dir().join(format!("tectonic{EXE}")).exists());
         // uv into a throwaway venv (fast): the package path the "Instalar" button uses.
         let uv = ensure_uv(&say).expect("uv");
         let venv = home.join("v");

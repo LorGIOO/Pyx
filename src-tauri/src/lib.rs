@@ -1013,13 +1013,6 @@ fn setup_say(app: &tauri::AppHandle) -> impl Fn(String) + Sync {
     }
 }
 
-/// What Pyx has set up by itself (runtime.rs): its Python environment, its
-/// Tectonic, and where they live.
-#[tauri::command]
-fn runtime_info() -> runtime::RuntimeInfo {
-    runtime::info()
-}
-
 /// Download Tectonic into Pyx's data folder (no LaTeX installed).
 #[tauri::command]
 async fn install_tectonic(app: tauri::AppHandle) -> Result<String, String> {
@@ -1109,13 +1102,6 @@ async fn kernel_reset(state: tauri::State<'_, KernelState>) -> Result<serde_json
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-async fn kernel_shutdown(state: tauri::State<'_, KernelState>) -> Result<(), String> {
-    let k = state.handle();
-    tauri::async_runtime::spawn_blocking(move || kernel::shutdown(&k))
-        .await
-        .map_err(|e| e.to_string())?
-}
 
 /// Set the interpreter the kernel uses (None = automatic) and respawn it.
 #[tauri::command]
@@ -1373,7 +1359,7 @@ async fn open_viewer_window(app: tauri::AppHandle, path: String) -> Result<(), S
         .decorations(true)
         // Serialized, not pasted: the path is a JS string literal here, and a
         // quote or backslash in it must not end the literal.
-        .initialization_script(&format!(
+        .initialization_script(format!(
             "window.__PYX_VIEWER__={{pdf:{}}};",
             serde_json::to_string(&path).map_err(|e| e.to_string())?
         ))
@@ -1763,7 +1749,7 @@ pub fn run() {
                 std::thread::spawn(move || versioned_desktop_shortcut(&desk));
             }
             // Cold start: the document the OS launched us with.
-            emit_open(&app.handle(), documents_in(std::env::args()));
+            emit_open(app.handle(), documents_in(std::env::args()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1820,7 +1806,6 @@ pub fn run() {
             read_dir,
             project_texts,
             languagetool_check,
-            runtime_info,
             install_tectonic,
             setup_python,
             install_packages,
@@ -1830,7 +1815,6 @@ pub fn run() {
             kernel_start,
             kernel_exec,
             kernel_reset,
-            kernel_shutdown,
             kernel_set_python,
             kernel_interrupt,
             list_pythons,

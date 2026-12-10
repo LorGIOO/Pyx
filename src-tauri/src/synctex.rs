@@ -174,6 +174,7 @@ impl Index {
     ///   - a kern's visible position is its LEFT edge (h − width);
     ///   - a blank or comment-only source line means the next line with
     ///     content (`source` is the file's text, when it can be read).
+    ///
     /// Checked against the `synctex` tool on every line of a test document.
     pub fn view_in(&self, tex: &str, line: u32, source: Option<&str>) -> Option<(u32, f64, f64)> {
         let tags = self.tags_for(tex);

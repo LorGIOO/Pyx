@@ -18,6 +18,9 @@
 //   lockMode(paranoid)               host: engine lock for this compile
 //   synctexEdit(page, x, y)          guest: PDF → source, asked to the host
 //   synctexView(doc, line)           guest: source → PDF, asked to the host
+//   boundPath(docId) → path|null     the shared file a tab is bound to
+//   indexFromRel(docId, rel) → int   a collaborator's position, in this tab
+//     (these two let the remote carets work without loading Yjs at startup)
 
 export const collabHooks = {
   local: null,
@@ -35,4 +38,6 @@ export const collabHooks = {
   lockMode: null,
   synctexEdit: null,
   synctexView: null,
+  boundPath: null,
+  indexFromRel: null,
 };

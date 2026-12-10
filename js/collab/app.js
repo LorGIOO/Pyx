@@ -17,7 +17,7 @@ import { state, activeDoc } from '../core/state.js';
 import { HostSession, GuestSession } from './session.js';
 import { collabHooks } from './hooks.js';
 import {
-  bindDoc, unbindDoc, unbindAll, isBound, boundPath, docIdOfPath, ydocOf, LOCAL,
+  bindDoc, unbindDoc, unbindAll, isBound, boundPath, docIdOfPath, ydocOf, LOCAL, indexFromRel,
 } from './ybridge.js';
 import { allowedChange, deniedMessage, fileKind, normPerms } from './permissions.js';
 import { setMembers, setPresence as storePresence, clearPresence, person } from './presence-store.js';
@@ -38,6 +38,11 @@ import { validRelay } from './default-relay.js';
 import { startPointers, stopPointers } from './pointer-layer.js';
 
 export { DEFAULT_RELAY } from './default-relay.js';
+
+// The remote carets (carets.js) read through the hooks, so the editor does not
+// load Yjs until a session actually starts.
+collabHooks.boundPath = boundPath;
+collabHooks.indexFromRel = indexFromRel;
 
 let host = null;   // HostSession
 let guest = null;  // GuestSession

@@ -8,7 +8,7 @@ import { ViewPlugin, Decoration, WidgetType, EditorView } from '@codemirror/view
 import { StateEffect } from '@codemirror/state';
 import { docIdOf } from '../editor/doc-id.js';
 import { others, onSelectionChange } from './presence-store.js';
-import { indexFromRel, boundPath } from './ybridge.js';
+import { collabHooks } from './hooks.js';
 
 const caretsRefresh = StateEffect.define();
 
@@ -32,15 +32,15 @@ class CaretWidget extends WidgetType {
 
 function build(view) {
   const docId = docIdOf(view.state);
-  const path = boundPath(docId);
+  const path = collabHooks.boundPath?.(docId);
   if (!path) return Decoration.none;
   const len = view.state.doc.length;
   const marks = [];
   for (const p of others()) {
     const s = p.state;
     if (!s || s.f !== path || !s.s) continue;
-    const a = indexFromRel(docId, s.s[0]);
-    const h = indexFromRel(docId, s.s[1]);
+    const a = collabHooks.indexFromRel(docId, s.s[0]);
+    const h = collabHooks.indexFromRel(docId, s.s[1]);
     if (a == null || h == null || a > len || h > len) continue;
     const from = Math.min(a, h), to = Math.max(a, h);
     if (to > from) {

@@ -66,11 +66,21 @@ js/editor/ac-rank.js        orden de las sugerencias: prior general + uso en el 
 src-tauri/resources/skill/  esta guía, empaquetada (comando app_paths; herramienta pyx_guide)
 js/editor/hover-policy.js   cuándo y hacia dónde se abren los carteles del ratón (politeHover)
 js/editor/lint-hover.js     el cartel único de errores (las fuentes de lint usan noLintBox)
+js/solid/components/useDialogDrag.js   mover cualquier diálogo por su barra de título (uno solo
+                            para todos: no copiar el código en cada diálogo)
+js/editor/caret-widget.js   NameCaret: cursor ajeno con banderita (colaboradores y la IA)
+js/core/project-root.js     projectRoot(): carpeta del proyecto (raíz del documento o la del explorador)
+js/collab/hooks.js          puntos de enganche del editor con una sesión compartida: el editor NUNCA
+                            importa Yjs (se carga solo al empezar una sesión, desde collab/app.js)
 test/*.test.js              vitest (los de kernel-* lanzan kernel.py real; se saltan sin Python)
 examples/*.tex              documentos de ejemplo (test_simbiosis.tex: patrones correctos)
 ```
 
 ## Comandos
+
+Antes de dar algo por terminado: `npx vitest run`, `npx vite build` (Vite 8),
+`cargo clippy --lib --tests` en `src-tauri` sin avisos (también con
+`--target x86_64-pc-windows-gnu`: hay código solo para Windows).
 
 ```bash
 npm run build                                         # frontend (Vite), debe salir sin avisos

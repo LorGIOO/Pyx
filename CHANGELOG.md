@@ -2,6 +2,26 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.7.1] — 2026-12-10
+
+Versión de mantenimiento: la app hace lo mismo y se ve igual; por dentro está
+más limpia, más ligera y al día.
+
+### Cambiado
+
+- **Dependencias al día**: Vite 8, Vitest 5, Tauri 2.13, CodeMirror, KaTeX
+  0.19, pdf.js, jsdom 31; en Rust zip 9, quick-xml 0.42 y sha2 0.11. La
+  compilación de las versiones publicadas usa Node 24 (la 20 ya no tiene
+  soporte).
+- **Arranque más ligero**: la librería de sesiones compartidas (Yjs) ya no se
+  carga al abrir Pyx, solo cuando empiezas o te unes a una sesión.
+- **Código más ordenado**: fuera funciones y exportaciones que nadie usaba, dos
+  dependencias sobrantes (`@tauri-apps/plugin-fs`, `codemirror`) y el plugin de
+  archivos de Tauri, que se cargaba sin usarse; el código repetido (arrastrar
+  los diálogos, el cursor con nombre de la IA y de los colaboradores, la
+  carpeta del proyecto) vive ahora en un solo sitio. Rust sin avisos de clippy
+  en Linux y Windows.
+
 ## [2.7.0] — 2026-12-10
 
 ### Añadido

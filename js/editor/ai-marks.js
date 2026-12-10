@@ -11,6 +11,7 @@
 import { StateField, StateEffect, Annotation } from '@codemirror/state';
 import { EditorView, Decoration, WidgetType, ViewPlugin } from '@codemirror/view';
 import { createSignal } from 'solid-js';
+import { NameCaret } from './caret-widget.js';
 
 /** Marks a transaction that brings an AI's edit in. */
 export const aiAnnotation = Annotation.define();
@@ -154,22 +155,6 @@ export const aiField = StateField.define({
 
 /* ---------------- drawing ---------------- */
 
-class CaretWidget extends WidgetType {
-  constructor(name, color, at) { super(); this.name = name; this.color = color; this.at = at; }
-  eq(o) { return o.name === this.name && o.color === this.color && o.at === this.at; }
-  toDOM() {
-    const el = document.createElement('span');
-    el.className = 'pyx-aicaret';
-    el.style.setProperty('--c', this.color);
-    const flag = document.createElement('span');
-    flag.className = 'pyx-aicaret-flag';
-    flag.textContent = `✦ ${this.name}`;
-    el.appendChild(flag);
-    return el;
-  }
-  ignoreEvent() { return true; }
-}
-
 class DeletedWidget extends WidgetType {
   constructor(text, color, id) { super(); this.text = text; this.color = color; this.id = id; }
   eq(o) { return o.text === this.text && o.color === this.color && o.id === this.id; }
@@ -204,7 +189,7 @@ function build(state) {
     }
   }
   if (caret && caret.pos <= len) {
-    deco.push(Decoration.widget({ widget: new CaretWidget(caret.name, caret.color, caret.at), side: 1 }).range(caret.pos));
+    deco.push(Decoration.widget({ widget: new NameCaret('pyx-aicaret', `✦ ${caret.name}`, caret.color, caret.at), side: 1 }).range(caret.pos));
   }
   return Decoration.set(deco, true);
 }

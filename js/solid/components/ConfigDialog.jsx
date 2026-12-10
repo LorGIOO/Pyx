@@ -21,6 +21,7 @@ import { state, activeDoc } from '../../core/state.js';
 // i18n `t` is imported as `tr` here: this file already uses `t` for token rows.
 import { t as tr, lang, setLang } from '../../core/i18n.js';
 import { icons } from './ribbon/icons.js';
+import { useDialogDrag } from './useDialogDrag.js';
 
 // Which mouse button drags the PDF (Configuración → Visor PDF, and also under
 // Atajos de teclado, where people look for it). 'right' is the original
@@ -633,7 +634,7 @@ async function configFileAction(what) {
 }
 
 export default function ConfigDialog() {
-  const [pos, setPos] = createSignal(null);
+  const drag = useDialogDrag();
   const [cat, setCat] = createSignal('general');
   const [query, setQuery] = createSignal('');
   const [confirmReset, setConfirmReset] = createSignal(false);
@@ -692,17 +693,6 @@ export default function ConfigDialog() {
     window.addEventListener('keydown', onKey, { capture: true });
     onCleanup(() => window.removeEventListener('keydown', onKey, { capture: true }));
   });
-
-  const startDrag = (e) => {
-    if (e.target.closest('.cfg-close')) return;
-    e.preventDefault();
-    const rect = e.currentTarget.parentElement.getBoundingClientRect();
-    const offX = e.clientX - rect.left, offY = e.clientY - rect.top;
-    const move = (ev) => setPos({ x: ev.clientX - offX, y: ev.clientY - offY });
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
 
   const colorVal = (t) => (settings[t.key] && settings[t.key].color) || defaultColor(t);
   const engines = () => (state.env.engines && state.env.engines.length ? state.env.engines : ['xelatex', 'pdflatex', 'lualatex', 'tectonic']);
@@ -919,8 +909,8 @@ export default function ConfigDialog() {
   return (
     <Show when={showConfig()}>
       <div class="cfg-overlay">
-        <div class="cfg-modal" style={pos() ? { left: pos().x + 'px', top: pos().y + 'px', transform: 'none' } : undefined}>
-          <div class="cfg-titlebar" onPointerDown={startDrag}>
+        <div class="cfg-modal" style={drag.style()}>
+          <div class="cfg-titlebar" onPointerDown={drag.start}>
             <span>{tr('Configuración', 'Settings')}</span>
             <button class="cfg-close" title={tr('Cerrar', 'Close')} onClick={() => setShowConfig(false)}>✕</button>
           </div>

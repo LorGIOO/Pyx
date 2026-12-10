@@ -101,15 +101,18 @@ const mkMinimap = () => showMinimap.compute([], () => ({
 }));
 const minimapExt = () => minimapCompartment.of(gv('minimap') === true ? mkMinimap() : []);
 
+/** Apply `effects` to every open pane AND every stored document state, so a
+ *  setting changes everywhere at once (no reload, no lost undo history). */
+function reconfigureEverywhere(effects) {
+  forEachEditorView((vw) => vw.dispatch({ effects }));
+  for (const [id, st] of docStates) {
+    try { docStates.set(id, st.update({ effects }).state); } catch (_) {}
+  }
+}
+
 /** Turn the minimap on/off LIVE in every pane and every stored doc state. */
 export function setMinimapEnabled(on) {
-  const eff = minimapCompartment.reconfigure(on ? mkMinimap() : []);
-  for (const vw of paneViews.values()) {
-    try { vw.dispatch({ effects: eff }); } catch (_) {}
-  }
-  for (const [id, st] of docStates) {
-    try { docStates.set(id, st.update({ effects: eff }).state); } catch (_) {}
-  }
+  reconfigureEverywhere(minimapCompartment.reconfigure(on ? mkMinimap() : []));
 }
 
 /* ---------- editor options (Configuración → Editor / Autocompletado) ----------
@@ -195,13 +198,7 @@ function editorOptions() {
 
 /** Re-apply Configuración → Editor to every pane and every stored document. */
 export function applyEditorSettings() {
-  const eff = optsCompartment.reconfigure(editorOptions());
-  for (const vw of paneViews.values()) {
-    try { vw.dispatch({ effects: eff }); } catch (_) {}
-  }
-  for (const [id, st] of docStates) {
-    try { docStates.set(id, st.update({ effects: eff }).state); } catch (_) {}
-  }
+  reconfigureEverywhere(optsCompartment.reconfigure(editorOptions()));
 }
 
 // Debounced mirror of the active document → drives the side panel, breadcrumbs
@@ -248,7 +245,7 @@ const paneViews = new Map(); // paneId -> EditorView
 // measure every editor again now, so the gutters follow at once.
 if (typeof window !== 'undefined') {
   window.addEventListener('pyx:editor-metrics', () => {
-    for (const vw of paneViews.values()) { try { vw.requestMeasure(); } catch (_) {} }
+    forEachEditorView((vw) => vw.requestMeasure());
   });
 }
 const paneDocs = new Map();  // paneId -> docId whose state the view holds
@@ -539,9 +536,7 @@ function flushCellRefresh() {
   if (!refreshQueued) return;
   refreshQueued = false;
   clearTimeout(refreshTimer);
-  for (const vw of paneViews.values()) {
-    try { vw.dispatch({ effects: refreshCells.of(null) }); } catch (_) {}
-  }
+  forEachEditorView((vw) => vw.dispatch({ effects: refreshCells.of(null) }));
 }
 export function broadcastCellRefresh() {
   if (refreshQueued) return;
@@ -552,9 +547,7 @@ export function broadcastCellRefresh() {
 
 /** Re-run spell/grammar checking in every pane (after a setting change). */
 export function broadcastSpellRefresh() {
-  for (const vw of paneViews.values()) {
-    try { vw.dispatch({ effects: spellRefresh.of(null) }); } catch (_) {}
-  }
+  forEachEditorView((vw) => vw.dispatch({ effects: spellRefresh.of(null) }));
 }
 
 /* ---------- documents ---------- */

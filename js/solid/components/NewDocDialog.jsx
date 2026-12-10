@@ -2,6 +2,7 @@ import { createSignal, Show } from 'solid-js';
 import { t } from '../../core/i18n.js';
 import { newDocument } from '../stores/docStore.js';
 import { registerDialog, closeDialogs } from '../stores/dialogStore.js';
+import { useDialogDrag } from './useDialogDrag.js';
 
 // "New document" chooser (Windows-style modal, movable, stays open on outside
 // click — like the Configuración dialog). Offers a Pyx document (.pltx, with
@@ -19,28 +20,13 @@ function create(kind) {
   else newDocument('', t('sin-título.tex', 'untitled.tex'));
 }
 
-function useDrag() {
-  const [pos, setPos] = createSignal(null);
-  const startDrag = (e) => {
-    if (e.target.closest('.cfg-close')) return;
-    e.preventDefault();
-    const rect = e.currentTarget.parentElement.getBoundingClientRect();
-    const offX = e.clientX - rect.left, offY = e.clientY - rect.top;
-    const move = (ev) => setPos({ x: ev.clientX - offX, y: ev.clientY - offY });
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  return [pos, startDrag];
-}
-
 export default function NewDocDialog() {
-  const [pos, startDrag] = useDrag();
+  const drag = useDialogDrag();
   return (
     <Show when={open()}>
       <div class="cfg-overlay">
-        <div class="cfg-modal newdoc-modal" style={pos() ? { left: pos().x + 'px', top: pos().y + 'px', transform: 'none' } : undefined}>
-          <div class="cfg-titlebar" onPointerDown={startDrag}>
+        <div class="cfg-modal newdoc-modal" style={drag.style()}>
+          <div class="cfg-titlebar" onPointerDown={drag.start}>
             <span>{t('Nuevo documento', 'New document')}</span>
             <button class="cfg-close" title={t('Cerrar', 'Close')} onClick={() => setOpen(false)}>✕</button>
           </div>

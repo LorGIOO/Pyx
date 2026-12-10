@@ -7,6 +7,7 @@ import { invoke, isTauri, choiceDialog } from '../core/platform.js';
 import { general, setGeneral } from '../solid/stores/settingsStore.js';
 import { t } from '../core/i18n.js';
 import { clientById } from './catalog.js';
+import { projectRoot } from '../core/project-root.js';
 
 export const DEFAULT_PORT = 39327;
 const [status, setStatus] = createSignal({ running: false });
@@ -58,18 +59,6 @@ export async function connectorChanged(on) {
   else if (general.mcpEnabled === true) await startMcp();
 }
 
-async function projectFolder() {
-  try {
-    const cm = await import('../compile/compiler.js');
-    const d = await cm.activeRootDir();
-    if (d) return d;
-  } catch (_) { /* none */ }
-  try {
-    const ps = await import('../solid/stores/projectStore.js');
-    if (ps.projectFolder && ps.projectFolder()) return ps.projectFolder();
-  } catch (_) { /* none */ }
-  return null;
-}
 
 export const listClients = () => (isTauri() ? invoke('ai_clients') : Promise.resolve([]));
 
@@ -95,7 +84,7 @@ export async function connectAndOpen(id) {
     }
   }
   await invoke('ai_connect', { id });
-  const folder = await projectFolder();
+  const folder = await projectRoot();
   let opened = false;
   try { opened = await invoke('ai_launch', { id, folder }); } catch (_) { /* could not open */ }
   return opened
@@ -107,5 +96,5 @@ export async function disconnect(id) {
   await invoke('ai_disconnect', { id });
 }
 export async function openClient(id) {
-  return invoke('ai_launch', { id, folder: await projectFolder() });
+  return invoke('ai_launch', { id, folder: await projectRoot() });
 }

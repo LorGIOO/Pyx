@@ -14,6 +14,7 @@ import { onAppEvent, invoke, isTauri, readDir, readTextFile, writeTextFile, shee
 import { state } from '../core/state.js';
 import { joinPath, dirOf, samePath } from '../core/paths.js';
 import { diffChanges } from '../ai/diff.js';
+import { projectRoot } from '../core/project-root.js';
 
 const TOOLS = new Map();
 /** Add a tool. */
@@ -43,15 +44,8 @@ const text = (t) => [{ type: 'text', text: typeof t === 'string' ? t : JSON.stri
 const isAbs = (p) => /^([a-zA-Z]:[\\/]|\/|\\\\)/.test(p || '');
 
 async function projectDir() {
-  try {
-    const cm = await import('../compile/compiler.js');
-    const d = await cm.activeRootDir();
-    if (d) return d;
-  } catch (_) { /* none */ }
-  try {
-    const ps = await import('../solid/stores/projectStore.js');
-    if (ps.projectFolder && ps.projectFolder()) return ps.projectFolder();
-  } catch (_) { /* none */ }
+  const root = await projectRoot();
+  if (root) return root;
   const d = state.documents[state.activeIndex];
   return d && d.path ? dirOf(d.path) : null;
 }

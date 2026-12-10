@@ -17,6 +17,7 @@ import { activeDoc } from '../../core/state.js';
 import { registerDialog, closeDialogs } from '../stores/dialogStore.js';
 import { general, setGeneral } from '../stores/settingsStore.js';
 import { t as tr } from '../../core/i18n.js';
+import { useDialogDrag } from './useDialogDrag.js';
 
 /* «Mi estilo»: the options of each assistant the user saved as their own.
    A new table or figure starts from them instead of the built-in defaults;
@@ -147,21 +148,6 @@ export const openFigureWizard = (path) => {
 registerDialog(tableOpen, () => setTableOpen(false));
 registerDialog(figureOpen, () => setFigureOpen(false));
 
-function useDrag() {
-  const [pos, setPos] = createSignal(null);
-  const startDrag = (e) => {
-    if (e.target.closest('.cfg-close')) return;
-    e.preventDefault();
-    const rect = e.currentTarget.parentElement.getBoundingClientRect();
-    const offX = e.clientX - rect.left, offY = e.clientY - rect.top;
-    const move = (ev) => setPos({ x: ev.clientX - offX, y: ev.clientY - offY });
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  return [pos, startDrag];
-}
-
 // A <div>, not a <label>: a row can hold two controls (a checkbox and its
 // companion), and a label would hand every click on the row to the first.
 const Field = (props) => (
@@ -192,7 +178,7 @@ const Needs = (props) => (
 const MAX_ROWS = 60, MAX_COLS = 16;
 
 function TableWizard() {
-  const [pos, startDrag] = useDrag();
+  const drag = useDialogDrag();
   // The grid: rows of cell texts. One signal for the whole grid — a table
   // this size re-renders in well under a frame.
   const [cells, setCells] = createSignal([
@@ -302,8 +288,8 @@ function TableWizard() {
 
   return (
     <div class="cfg-overlay">
-      <div class="cfg-modal wz-modal wz-wide" style={pos() ? { left: pos().x + 'px', top: pos().y + 'px', transform: 'none' } : undefined}>
-        <div class="cfg-titlebar" onPointerDown={startDrag}>
+      <div class="cfg-modal wz-modal wz-wide" style={drag.style()}>
+        <div class="cfg-titlebar" onPointerDown={drag.start}>
           <span>{tr('Asistente de tabla', 'Table assistant')}</span>
           <button class="cfg-close" title={tr('Cerrar', 'Close')} onClick={() => setTableOpen(false)}>✕</button>
         </div>
@@ -458,7 +444,7 @@ function Thumb(props) {
 }
 
 function FigureWizard() {
-  const [pos, startDrag] = useDrag();
+  const drag = useDialogDrag();
   const [images, setImages] = createSignal([{ path: figureStartPath || '', caption: '' }]);
   const st = savedStyle('figureStyle');
   const [unit, setUnit] = createSignal(pick(st, 'unit', 'textwidth', isOneOf('textwidth', 'cm', 'natural')));
@@ -517,8 +503,8 @@ function FigureWizard() {
 
   return (
     <div class="cfg-overlay">
-      <div class="cfg-modal wz-modal wz-wide" style={pos() ? { left: pos().x + 'px', top: pos().y + 'px', transform: 'none' } : undefined}>
-        <div class="cfg-titlebar" onPointerDown={startDrag}>
+      <div class="cfg-modal wz-modal wz-wide" style={drag.style()}>
+        <div class="cfg-titlebar" onPointerDown={drag.start}>
           <span>{tr('Asistente de figura', 'Figure assistant')}</span>
           <button class="cfg-close" title={tr('Cerrar', 'Close')} onClick={() => setFigureOpen(false)}>✕</button>
         </div>

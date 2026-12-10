@@ -10,26 +10,11 @@ import { general, setGeneral } from '../stores/settingsStore.js';
 import { CLIENTS, LOCAL_DOWNLOADS } from '../../ai/catalog.js';
 import { status, setServer, refreshStatus, connectAndOpen, disconnect, openClient, listClients, DEFAULT_PORT } from '../../ai/connector.js';
 import { listTools } from '../../mcp/tools.js';
+import { useDialogDrag } from './useDialogDrag.js';
 
 const [open, setOpen] = createSignal(false);
 registerDialog(open, () => setOpen(false));
 export function openAiDialog() { closeDialogs(); setOpen(true); }
-
-// The window moves by its title bar, as the other dialogs.
-function useDrag() {
-  const [pos, setPos] = createSignal(null);
-  const start = (e) => {
-    if (e.target.closest('.cfg-close')) return;
-    e.preventDefault();
-    const rect = e.currentTarget.parentElement.getBoundingClientRect();
-    const offX = e.clientX - rect.left, offY = e.clientY - rect.top;
-    const move = (ev) => setPos({ x: ev.clientX - offX, y: ev.clientY - offY });
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  return { start, style: () => (pos() ? { left: `${pos().x}px`, top: `${pos().y}px`, transform: 'none' } : undefined) };
-}
 
 const copy = (s) => { try { navigator.clipboard.writeText(s); } catch (_) { /* no clipboard */ } };
 
@@ -56,7 +41,7 @@ function Dialog() {
   const [exe] = createResource(() => (isTauri() ? invoke('mcp_exe_path') : Promise.resolve('Pyx.exe')));
   refreshStatus().catch(() => {});
   const info = (id) => (clients() || []).find((c) => c.id === id) || {};
-  const drag = useDrag();
+  const drag = useDialogDrag();
 
   const run = async (id, fn) => {
     setBusy(id); setMsg('');

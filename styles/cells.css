@@ -15,6 +15,9 @@
 
 :root {
   --cell-gutter: 44px;
+  /* Room on the RIGHT too: the box's border and its floating toolbar ran into
+     the edge of the editor (and the divider beside it). */
+  --cell-right: 16px;
   --cell-radius: 6px;
   /* Roughly VSCode's `notebook.output.textLineLimit` (30 lines) at this
      font-size and line-height: past it a text output scrolls in place instead
@@ -43,7 +46,7 @@
   /* 14px, not 6: the floating toolbar hangs half its height ABOVE this border,
      and the gap is what it hangs into. With 6px it covered the descenders of
      the line of prose before the cell. */
-  margin: 14px 0 0 var(--cell-gutter);
+  margin: 14px var(--cell-right) 0 var(--cell-gutter);
   padding: 0 4px;
   background: var(--theme-cell-bg);
   border: 1px solid var(--theme-cell-border);
@@ -237,6 +240,7 @@
   position: relative;
   background: var(--theme-cell-bg);
   margin-left: var(--cell-gutter);
+  margin-right: var(--cell-right);
   border-left: 1px solid var(--theme-cell-border);
   border-right: 1px solid var(--theme-cell-border);
 }
@@ -275,7 +279,7 @@
   /* The gutter is a MARGIN here, not padding, so this box and the code lines
      share the same origin arithmetic — otherwise the two halves of the focus
      bar land on different device pixels and the line looks broken. */
-  margin: 0 0 6px var(--cell-gutter);
+  margin: 0 var(--cell-right) 6px var(--cell-gutter);
   background: transparent;
 }
 /* A cell that printed nothing still carries its status bar, so the bar runs

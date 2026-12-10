@@ -478,8 +478,17 @@ export default function PreviewPane() {
 
         <div class="pv-sep"></div>
 
-        <Btn icon={ic.fitW} title={tr('Ajustar al ancho', 'Fit width')} active={fitMode() === 'width'} onClick={() => setFit('width')} />
-        <Btn icon={ic.fitH} title={tr('Ajustar al alto de la página', 'Fit page height')} active={fitMode() === 'height'} onClick={() => setFit('height')} />
+        {/* One button, two positions (Google's PDF viewer): the first click
+            fits the whole page, the next one the width, and so on. The icon
+            shows where it is now. */}
+        <Btn icon={fitMode() === 'width' ? ic.fitW : ic.fitH}
+          title={fitMode() === 'height'
+            ? tr('Ajustado al alto — pulsa para ajustar al ancho', 'Fitted to the height — click to fit the width')
+            : fitMode() === 'width'
+              ? tr('Ajustado al ancho — pulsa para ver la página entera', 'Fitted to the width — click to see the whole page')
+              : tr('Ajustar: pulsa una vez para ver la página entera y otra para el ancho', 'Fit: click once for the whole page, again for the width')}
+          active={fitMode() === 'width' || fitMode() === 'height'}
+          onClick={() => setFit(fitMode() === 'height' ? 'width' : 'height')} />
 
         <div class="pv-sep"></div>
 
@@ -581,22 +590,42 @@ export default function PreviewPane() {
         </div>
       </Show>
 
-      <Show when={!hasPdf()}>
-        <div class="preview-empty">
-          <Show
-            when={loadError()}
-            fallback={IS_AUX_VIEWER
-              ? tr('Cargando el PDF…', 'Loading the PDF…')
-              : tr(<>Compila el documento (<b>Compilar y ver</b> o <b>Ctrl+Mayús+B</b>) para ver el PDF aquí.</>,
-                <>Compile the document (<b>Compile and view</b> or <b>Ctrl+Shift+B</b>) to see the PDF here.</>)}
-          >
-            <span style={{ color: 'var(--theme-cell-error, #d16969)' }}>{loadError()}</span>
-          </Show>
-        </div>
-      </Show>
       <div class="preview-body">
         <Show when={outlineOpen() && hasPdf()}>
           <PdfOutline />
+        </Show>
+        {/* Nothing compiled yet: a quiet, centred placeholder — the page
+            icon, one line, the shortcut and the button — instead of a
+            sentence stuck to the top of a grey pane. */}
+        <Show when={!hasPdf()}>
+          <div class="preview-empty">
+            <Show
+              when={loadError()}
+              fallback={IS_AUX_VIEWER
+                ? <div class="pe-sub">{tr('Cargando el PDF…', 'Loading the PDF…')}</div>
+                : (
+                  <>
+                    <div class="pe-sheet" aria-hidden="true">
+                      <svg viewBox="0 0 64 80" width="64" height="80">
+                        <path class="pe-paper" d="M6 2h36l16 16v56a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z" />
+                        <path class="pe-fold" d="M42 2v12a4 4 0 0 0 4 4h12" />
+                        <rect class="pe-line" x="12" y="30" width="34" height="3" rx="1.5" />
+                        <rect class="pe-line" x="12" y="39" width="40" height="3" rx="1.5" />
+                        <rect class="pe-line" x="12" y="48" width="28" height="3" rx="1.5" />
+                        <rect class="pe-tag" x="12" y="60" width="22" height="10" rx="2" />
+                        <text class="pe-tagtxt" x="23" y="67.6" text-anchor="middle">PDF</text>
+                      </svg>
+                    </div>
+                    <div class="pe-title">{tr('Aún no hay PDF', 'No PDF yet')}</div>
+                    <button class="pe-btn" onClick={() => import('../../compile/compiler.js').then((m) => m.compileActive()).catch(() => {})}>
+                      {tr('Compilar', 'Compile')}<span class="pe-kbd">Ctrl+{tr('Mayús', 'Shift')}+B</span>
+                    </button>
+                  </>
+                )}
+            >
+              <div class="pe-err">{loadError()}</div>
+            </Show>
+          </div>
         </Show>
         <div class={`preview-scroll tool-${tool()}${invert() ? ' pdf-invert' : ''}${annotTool() ? ` annot-active annot-tool-${annotTool()}` : ''}${TEXT_TOOLS.has(annotTool()) ? ' annot-text' : ''}`} ref={scrollRef}></div>
         <Show when={instruments().length && hasPdf()}><Rulers /></Show>

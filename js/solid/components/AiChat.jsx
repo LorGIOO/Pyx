@@ -132,8 +132,15 @@ export default function AiChat() {
         <textarea rows="3" value={text()} placeholder={tr('Escribe a la IA… (Intro envía, Mayús+Intro salta de línea)', 'Write to the AI… (Enter sends, Shift+Enter new line)')}
           onInput={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} />
-        <Show when={busy()} fallback={<button class="ctl-btn primary" disabled={!text().trim()} onClick={send}>{tr('Enviar', 'Send')}</button>}>
-          <button class="ctl-btn" onClick={stopChat}>{tr('Detener', 'Stop')}</button>
+        {/* A round arrow inside the box (as in ChatGPT/Claude), a square
+            while it answers. */}
+        <Show when={busy()} fallback={
+          <button class="aichat-send" disabled={!text().trim()} onClick={send} title={tr('Enviar (Intro)', 'Send (Enter)')} aria-label={tr('Enviar', 'Send')}>
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>}>
+          <button class="aichat-send stop" onClick={stopChat} title={tr('Detener', 'Stop')} aria-label={tr('Detener', 'Stop')}>
+            <svg viewBox="0 0 16 16" width="12" height="12"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>
+          </button>
         </Show>
       </div>
     </div>

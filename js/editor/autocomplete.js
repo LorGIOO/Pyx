@@ -29,6 +29,8 @@ import { analyzePython } from './py-deps.js';
 import { kernelComplete, linkedNames } from './cell-runner.js';
 import { notebookRefs, resolveLinkPath, loadNotebook } from './notebooks.js';
 import { pyExprBefore } from './py-expr.js';
+import { analyzeScope, callContext, staticPython, rankJedi } from './py-complete.js';
+import { rankLatex, pickRecorder } from './ac-rank.js';
 import { state as appState } from '../core/state.js';
 import { dirOf, joinPath } from '../core/paths.js';
 import { getDocContent, getDocText } from './setup.js';
@@ -470,7 +472,7 @@ function cellSource(state, pos) {
     if (ln > c.headerLine && ln < c.endLine) {
       const offset = parts.reduce((n, p) => n + p.split('\n').length, 0);
       parts.push(c.code);
-      return { code: parts.join('\n'), line: offset + (ln - c.headerLine), col: pos - state.doc.lineAt(pos).from };
+      return { code: parts.join('\n'), line: offset + (ln - c.headerLine), col: pos - state.doc.lineAt(pos).from, start: offset };
     }
     if (c.headerLine > ln) break;
     parts.push(c.code);
@@ -495,32 +497,65 @@ function jediOption(item) {
   return { label: item.name, type: item.type, detail, boost: JEDI_BOOST[item.type] || 0 };
 }
 
+let scopeCache = { code: null, start: -1, line: -1, scope: null };
+function scopeFor(src) {
+  const curLine = src.line - 1;
+  if (scopeCache.code === src.code && scopeCache.line === curLine) return scopeCache.scope;
+  const scope = analyzeScope(src.code, src.start, curLine);
+  scopeCache = { code: src.code, start: src.start, line: curLine, scope };
+  return scope;
+}
+
+/** The statement up to the cursor: a call can run over several lines. */
+function statementBefore(src) {
+  const lines = src.code.split('\n');
+  const cur = src.line - 1;
+  const from = Math.max(src.start, cur - 8);
+  const parts = lines.slice(from, cur);
+  parts.push((lines[cur] || '').slice(0, src.col));
+  return parts.join('\n');
+}
+
 async function pythonCompletions(context) {
   const { state, pos } = context;
   const line = state.doc.lineAt(pos);
   const before = line.text.slice(0, pos - line.from);
+  if (/^\s*#/.test(before)) return null; // a comment
   const afterDot = /\.\w*$/.test(before);
-  const inString = /(['"])[^'"]*$/.test(before);
+  const inString = /^[^'"]*((['"])[^'"]*\2[^'"]*)*(['"])[^'"]*$/.test(before);
   const word = context.matchBefore(/[A-Za-z_]\w*/);
-  if (!context.explicit && !afterDot && !inString && (!word || word.from === word.to)) return null;
+  // Inside a call — print(▮, foo(a, ▮ — the list opens with nothing typed,
+  // as in VS Code: the variables first, then the arguments of that call.
+  const argSlot = /[(,=[]\s*$/.test(before) && !/^\s*(def|class)\b/.test(before);
+  if (!context.explicit && !afterDot && !inString && !argSlot && (!word || word.from === word.to)) return null;
 
   const src = cellSource(state, pos);
+  const scope = src ? scopeFor(src) : null;
+  const stmt = src ? statementBefore(src) : before;
+  const ctx = callContext(stmt);
   const res = src ? await kernelComplete(src.code, src.line, src.col, await activeCwdQuick()) : null;
   if (context.aborted) return null;
   if (res && res.items.length) {
     // jedi says how much of each name is already typed: name minus `complete`.
     const first = res.items[0];
     const typed = Math.max(0, first.name.length - first.complete.length);
-    const options = res.items.map(jediOption);
-    if (!afterDot && !inString) options.push(...PY_SNIPPETS_NOW());
+    let options = res.items.map(jediOption);
+    if (scope) options = rankJedi(options, scope, ctx);
+    if (!afterDot && !inString) {
+      const atStart = before.trim() === (word ? state.sliceDoc(word.from, word.to) : '');
+      for (const sn of PY_SNIPPETS_NOW()) options.push({ ...sn, boost: atStart && !ctx ? 12 : -30 });
+    }
     return { from: pos - typed, options, validFor: inString ? undefined : /^\w*$/ };
   }
-  if (afterDot || inString) return null; // nothing reliable to say about attributes
-  if (!word) return null;
-  const opts = [...PY_SNIPPETS_NOW(), ...pyStatic];
-  const seen = new Set(opts.map((o) => o.label));
-  for (const n of docDefinedNames(state)) if (!seen.has(n)) { seen.add(n); opts.push({ label: n, type: 'variable', boost: 30 }); }
-  return { from: word.from, options: opts, validFor: /^\w*$/ };
+  if (inString || !scope) {
+    if (inString) return null;
+    if (!word) return null;
+    return { from: word.from, options: [...PY_SNIPPETS_NOW(), ...pyStatic], validFor: /^\w*$/ };
+  }
+  const typedWord = word ? state.sliceDoc(word.from, word.to) : '';
+  const r = staticPython({ scope, before, stmtBefore: stmt, word: typedWord, snippets: PY_SNIPPETS_NOW() });
+  if (!r || !r.options.length) return null;
+  return { from: pos - r.typed.length, options: r.options, validFor: /^\w*$/ };
 }
 
 export { cellSource };
@@ -653,7 +688,8 @@ export async function calcCompletions(context) {
   // Otherwise: complete a command after a backslash.
   const cmd = context.matchBefore(/\\[a-zA-Z]*/);
   if (!cmd) return null;
-  return { from: cmd.from, options: latexOptions(), validFor: /^\\[a-zA-Z]*$/ };
+  // Ranked for this project and this person: the commands you use come first.
+  return { from: cmd.from, options: rankLatex(latexOptions(), allOpenText()), validFor: /^\\[a-zA-Z]*$/ };
 }
 
 /* Typing (or completing) `\py{` / `\pyif{` opens the variable list at once,
@@ -665,7 +701,18 @@ export const pyBraceTrigger = EditorView.updateListener.of((u) => {
   const line = u.state.doc.lineAt(sel.head);
   const before = line.text.slice(Math.max(0, sel.head - line.from - 8), sel.head - line.from);
   if (/\\py(?:if)?\{$/.test(before)) { setTimeout(() => startCompletion(u.view), 0); return; }
+  // In a cell, `(` and `,` open the list at once: inside print(▮) the
+  // variables you can pass are right there, as in VS Code.
+  if (/[(,]\s?$/.test(before) && gv('completionOnTyping') !== false && inCell(u.state, sel.head)) {
+    const lt = line.text.slice(0, sel.head - line.from);
+    if (!/^\s*(def|class)\b/.test(lt) && !/^\s*#/.test(lt)) setTimeout(() => startCompletion(u.view), 0);
+    return;
+  }
   // \ref{  \input{  \begin{  \hoja[  \usepackage{ …: their list at once, as VS Code
   const longer = line.text.slice(Math.max(0, sel.head - line.from - 200), sel.head - line.from);
   if (gv('argLists') !== false && opensList(longer)) setTimeout(() => startCompletion(u.view), 0);
 });
+
+/* Every accepted suggestion is remembered, so what you pick moves up the
+   list next time (ac-rank.js). */
+export const learnPicks = pickRecorder((state, pos) => (inCell(state, pos) ? 'py' : 'tex'));

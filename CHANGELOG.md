@@ -31,6 +31,43 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Configuración → General → «Mostrar el conector de IA»**: desactivado,
   desaparecen el grupo IA, el panel de chat, sus atajos y sus comandos, y el
   servidor se apaga.
+- **La IA entiende el proyecto entero**: herramientas MCP nuevas
+  `pyx_context` (documento, cursor, el texto seleccionado, la celda y la
+  sección donde estás, los errores), `get_log` (el registro de compilación,
+  solo errores si se quiere), `list_cells` (celdas con su código y su salida),
+  `point_at` (lleva su cursor a una línea con una nota), `pyx_app` (dónde
+  están el manual, los ejemplos y la carpeta de configuración, que puede leer y
+  editar) y `pyx_guide` (la guía de sintaxis y funciones). «Mejora la redacción
+  de lo seleccionado» o «revisa la celda 3» funcionan sin explicar nada más.
+- **Guía de Pyx incluida en la instalación** (`skill/`): el chat con modelos
+  locales la estudia en el primer mensaje y cada mensaje lleva el contexto
+  actual, para que no invente la sintaxis.
+- **Autocompletado de Python que entiende el código**, también sin kernel:
+  dentro de `print(▮` salen tus variables con su tipo; tras `np.`, `df.`, `ax.`
+  o una cadena, sus funciones y métodos; en `plt.plot(x, y, ▮` los argumentos
+  `label=`, `color=`…; también los parámetros de tus propias funciones. La
+  lista se abre al escribir `(` o `,`.
+- **Sugerencias ordenadas por probabilidad** en Python y en LaTeX: lo más usado
+  en general, lo que más usa tu proyecto y lo que tú eliges (Pyx lo recuerda)
+  sube al principio; `pr` → `print`, `\se` → `\section`.
+- **Panel lateral redimensionable**: arrastra su borde derecho (doble clic:
+  ancho normal). Se recuerda.
+- **Visor**: un solo botón de ajuste con dos posiciones (como el visor de
+  Google: página entera ↔ ancho), y al ajustar la página llega al borde, sin el
+  marco gris. Antes de la primera compilación, una portada con el botón
+  Compilar.
+
+### Corregido
+
+- **La pantalla temblaba al seleccionar texto**: al arrastrar sobre
+  símbolos dibujados (`\textbackslash`, `\ldots`, `\euro`…) cada uno volvía a
+  su comando, la línea cambiaba de ancho y la vista subía y bajaba. Ahora solo
+  el cursor sin selección muestra el comando. Con «Desplazamiento suave»
+  activado, el arrastre ya no se pelea con la animación.
+- Las celdas de Python tocaban el borde derecho del editor: ahora tienen
+  margen.
+- El botón Enviar del chat es una flecha dentro de la caja, como en ChatGPT o
+  Claude.
 
 ### Quitado
 

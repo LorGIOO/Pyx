@@ -77,7 +77,11 @@ function build(view) {
       const line = view.state.doc.lineAt(a);
       const before = line.text.slice(0, a - line.from);
       if (/(^|[^\\])%/.test(before)) continue;
-      if (sel.some((r) => r.from <= z && r.to >= a)) continue;
+      // Only a bare caret brings the command back. A selection used to do it
+      // too, so dragging across a paragraph turned glyphs into commands one
+      // after another: the lines changed width, re-wrapped, and the whole
+      // view jumped up and down under the mouse.
+      if (sel.some((r) => r.empty && r.from <= z && r.to >= a)) continue;
       b.add(a, z, Decoration.replace({ widget: new GlyphWidget(glyph, svg, m[0]) }));
     }
   }
@@ -87,7 +91,10 @@ function build(view) {
 export const symbolRender = ViewPlugin.fromClass(class {
   constructor(view) { this.v = version; this.decorations = build(view); }
   update(u) {
-    if (u.docChanged || u.viewportChanged || u.selectionSet || this.v !== version) {
+    // While the mouse is selecting nothing changes (see build), so skip the
+    // rebuild on those updates.
+    const caretMoved = u.selectionSet && (u.state.selection.main.empty || u.startState.selection.main.empty);
+    if (u.docChanged || u.viewportChanged || caretMoved || this.v !== version) {
       this.v = version;
       this.decorations = build(u.view);
     }

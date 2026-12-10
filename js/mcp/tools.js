@@ -99,7 +99,7 @@ const waitIdle = async (max = 600000) => {
 registerTool({
   name: 'pyx_state',
   title: 'Estado de Pyx',
-  description: 'Documentos abiertos (ruta, si tienen cambios sin guardar, cuál está activo), carpeta del proyecto, resultado de la última compilación y PDF. Úsala primero.',
+  description: 'Resumen breve: documentos abiertos, carpeta del proyecto, última compilación y PDF. Para el contexto completo (selección, celda, sección, errores) usa pyx_context.',
   inputSchema: { type: 'object', properties: {} },
   annotations: { readOnlyHint: true },
   async run() {
@@ -310,6 +310,245 @@ registerTool({
     const ds = await import('../solid/stores/docStore.js');
     await ds.openPath(abs);
     return text(`Abierto: ${abs}`);
+  },
+});
+
+/* ---------------- context: what the person is doing, and the app itself ---------------- */
+
+const SECTION_RE = /\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/;
+/** The outline of a text: [{ line, level, title }]. */
+function outlineOf(content) {
+  const out = [];
+  content.split('\n').forEach((l, i) => {
+    if (/^\s*%/.test(l)) return;
+    const m = SECTION_RE.exec(l);
+    if (m) out.push({ line: i + 1, level: m[1], title: m[2] });
+  });
+  return out;
+}
+
+/** A cell's last result as text (stdout, value, error), shortened. */
+function outputText(out, max = 1500) {
+  if (!out) return null;
+  const parts = [];
+  if (out.stdout) parts.push(String(out.stdout));
+  if (out.result != null && out.result !== '') parts.push('→ ' + (typeof out.result === 'string' ? out.result : JSON.stringify(out.result)));
+  if (out.stderr) parts.push('ERROR:\n' + String(out.stderr));
+  if (Array.isArray(out.images) && out.images.length) parts.push(`(${out.images.length} figura(s))`);
+  const t = parts.join('\n').replace(/\x1b\[[0-9;]*m/g, '');
+  return t.length > max ? t.slice(0, max) + '\n…' : t;
+}
+
+async function cellsOf(d) {
+  const { parseCellsText, cellKey } = await import('../editor/cell-parse.js');
+  const { getOutput } = await import('../editor/cell-outputs.js');
+  const content = await docText(d);
+  return parseCellsText(content).map((c) => {
+    const out = getOutput(d.id, cellKey(c));
+    return {
+      index: c.index + 1,
+      lines: `${c.headerLine}-${c.endLine}`,
+      headerLine: c.headerLine, endLine: c.endLine,
+      code: c.code,
+      ran: !!out && !out.running,
+      ok: out ? out.ok !== false && !out.stderr : null,
+      output: outputText(out),
+    };
+  });
+}
+
+registerTool({
+  name: 'pyx_context',
+  title: 'Contexto actual',
+  description: 'TODO lo que la persona tiene delante, de una vez: documento activo, línea del cursor, el TEXTO SELECCIONADO (con sus líneas), la celda de Python y la sección donde está, el índice del documento, el resultado de la última compilación con sus primeros errores y el estado del kernel. Llámala al empezar y cada vez que te pidan algo sobre «esto», «lo seleccionado», «esta celda» o «este error». Luego lee el documento entero (read_document) para entender el contexto antes de editar solo lo pedido.',
+  inputSchema: { type: 'object', properties: {} },
+  annotations: { readOnlyHint: true },
+  async run() {
+    const d = state.documents[state.activeIndex];
+    const out = {
+      app: 'Pyx', project: await projectDir(),
+      openDocuments: state.documents.filter((x) => !x.kind).map((x) => ({ path: x.path || `(sin guardar) ${x.fileName}`, modified: !!x.modified })),
+      kernel: state.kernelStatus,
+      lastCompile: state.lastCompileOk === true ? 'ok' : state.lastCompileOk === 'warn' ? 'pdf con avisos/errores' : state.lastCompileOk === false ? 'falló' : 'sin compilar',
+      pdf: state.lastPdfPath || null,
+    };
+    if (d && !d.kind) {
+      const content = await docText(d);
+      const { getViewOfDoc } = await import('../editor/setup.js');
+      const v = getViewOfDoc(d.id);
+      out.active = { path: d.path || `(sin guardar) ${d.fileName}`, lines: content.split('\n').length, modified: !!d.modified };
+      if (v) {
+        const sel = v.state.selection.main;
+        const lineA = v.state.doc.lineAt(sel.from), lineB = v.state.doc.lineAt(sel.to);
+        out.cursor = { line: v.state.doc.lineAt(sel.head).number, column: sel.head - v.state.doc.lineAt(sel.head).from + 1 };
+        if (!sel.empty) {
+          const t = v.state.sliceDoc(sel.from, sel.to);
+          out.selection = { fromLine: lineA.number, toLine: lineB.number, text: t.length > 6000 ? t.slice(0, 6000) + '\n…(recortado: lee esas líneas con read_document)' : t };
+        }
+        const outline = outlineOf(content);
+        const cur = out.cursor.line;
+        const sec = [...outline].reverse().find((o) => o.line <= cur);
+        if (sec) out.section = sec;
+        out.outline = outline.slice(0, 80);
+        const cells = await cellsOf(d);
+        const cell = cells.find((c) => cur >= c.headerLine && cur <= c.endLine);
+        if (cell) out.cell = cell;
+        out.cells = cells.length;
+        const failed = cells.filter((c) => c.ok === false).map((c) => ({ index: c.index, lines: c.lines, output: c.output }));
+        if (failed.length) out.cellsWithErrors = failed.slice(0, 5);
+      }
+    }
+    try {
+      const { problems } = await import('../solid/stores/problemsStore.js');
+      const list = problems() || [];
+      if (list.length) out.problems = list.slice(0, 12).map((p) => `${p.severity || p.level || ''} ${p.file ? `${String(p.file).split(/[\\/]/).pop()}:` : ''}${p.line || ''} ${p.message || p.text || ''}`.trim());
+    } catch (_) { /* none */ }
+    const avisos = (String(state.lastLog || '').match(/===== Avisos de Pyx =====[\s\S]*?\n\n/) || [''])[0].trim();
+    if (avisos) out.pyxWarnings = avisos.slice(0, 2000);
+    return text(out);
+  },
+});
+
+registerTool({
+  name: 'get_log',
+  title: 'Registro de compilación',
+  description: 'El registro completo de la última compilación (avisos de Pyx, tiempos y el .log de LaTeX). errors_only=true devuelve solo los errores con unas líneas de contexto, para localizar y corregir el fallo; grep filtra por un texto.',
+  inputSchema: { type: 'object', properties: { errors_only: { type: 'boolean' }, grep: { type: 'string' }, tail: { type: 'integer', description: 'Últimas N líneas' } } },
+  annotations: { readOnlyHint: true },
+  async run({ errors_only: errs, grep, tail }) {
+    const log = String(state.lastLog || '');
+    if (!log) return text('No hay registro: todavía no se ha compilado (usa compile).');
+    let lines = log.split('\n');
+    if (errs) {
+      const avisosBlock = (log.match(/===== Avisos de Pyx =====[\s\S]*?\n\n/) || [''])[0];
+      lines = log.replace(avisosBlock, '').split('\n');
+      const keep = new Set();
+      lines.forEach((l, i) => {
+        if (/^!|^l\.\d+|Error|error:|Undefined control sequence|Missing|Emergency stop|Traceback|Fatal/i.test(l)) for (let k = Math.max(0, i - 2); k <= Math.min(lines.length - 1, i + 4); k++) keep.add(k);
+      });
+      const picked = [...keep].sort((a, b) => a - b).map((i) => lines[i]);
+      if (!picked.length && !avisosBlock) return text('Sin errores en el registro.');
+      lines = [avisosBlock.trim(), ...picked].filter(Boolean);
+    }
+    if (grep) { const g = grep.toLowerCase(); lines = lines.filter((l) => l.toLowerCase().includes(g)); }
+    if (tail) lines = lines.slice(-Math.max(1, tail));
+    const t = lines.join('\n');
+    return text(t.length > 60000 ? '…' + t.slice(-60000) : t);
+  },
+});
+
+registerTool({
+  name: 'list_cells',
+  title: 'Celdas de Python',
+  description: 'Las celdas de Python (%#python … %#end) de un documento (sin «path», el activo): número, líneas, código y su última salida o error. Para revisar o cambiar «la celda 3», léela aquí y edítala con edit_document.',
+  inputSchema: { type: 'object', properties: { path: { type: 'string' }, index: { type: 'integer', description: 'Solo esta celda (1 = la primera)' } } },
+  annotations: { readOnlyHint: true },
+  async run({ path, index }) {
+    const d = await targetDoc(path);
+    const cells = await cellsOf(d);
+    const pick = index ? cells.filter((c) => c.index === index) : cells;
+    if (!pick.length) return text(index ? `No hay celda ${index} (el documento tiene ${cells.length}).` : 'El documento no tiene celdas de Python.');
+    return text(pick.map(({ headerLine, endLine, ...c }) => c));
+  },
+});
+
+registerTool({
+  name: 'point_at',
+  title: 'Señalar una línea',
+  description: 'Lleva tu cursor (visible para la persona, con tu nombre) a una línea de un documento y, si quieres, deja una nota breve junto a él («aquí falta la unidad»). Úsala para señalar dónde está un error o lo que vas a cambiar.',
+  inputSchema: { type: 'object', properties: { path: { type: 'string' }, line: { type: 'integer' }, note: { type: 'string' }, reveal: { type: 'boolean', description: 'Llevar también la vista de la persona a esa línea' } }, required: ['line'] },
+  async run({ path, line, note, reveal }) {
+    const d = await targetDoc(path);
+    const content = await docText(d);
+    const lines = content.split('\n');
+    const ln = Math.max(1, Math.min(lines.length, line));
+    let pos = 0;
+    for (let k = 0; k < ln - 1; k++) pos += lines[k].length + 1;
+    const { moveAiCaret } = await import('../editor/setup.js');
+    const who = callerInfo();
+    moveAiCaret(d.id, pos, note ? { ...who, name: `${who.name} · ${String(note).slice(0, 80)}` } : who);
+    if (reveal) {
+      try { (await import('../ai/marks-commands.js')).locateAi(); } catch (_) { /* no view */ }
+    }
+    return text(`Señalada la línea ${ln} de ${d.path || d.fileName}.`);
+  },
+});
+
+/** Pyx's own folders. */
+async function appPaths() {
+  if (!isTauri()) return { version: state.appVersion || null, note: 'Fuera de la app de escritorio no hay carpetas.' };
+  try { return await invoke('app_paths'); } catch (_) { return {}; }
+}
+
+registerTool({
+  name: 'pyx_app',
+  title: 'La app y sus carpetas',
+  description: 'Cómo está organizada Pyx en este equipo: versión, carpeta de instalación, el manual de usuario (PDF), los ejemplos, la guía para IAs (sintaxis y funciones), y la carpeta de configuración (config.json, theme.css, plantillas de tablas/figuras, macros, símbolos) con lo que contiene cada archivo. Puedes leer esos archivos con read_document y, si la persona lo pide, cambiarlos con write_document o edit_document.',
+  inputSchema: { type: 'object', properties: {} },
+  annotations: { readOnlyHint: true },
+  async run() {
+    const p = await appPaths();
+    let configFiles = [];
+    if (p.config) {
+      try {
+        const walk = async (dir, rel = '', depth = 0) => {
+          for (const it of await readDir(dir)) {
+            const r = rel ? `${rel}/${it.name}` : it.name;
+            if (it.is_dir) { if (depth < 2) await walk(joinPath(dir, it.name), r, depth + 1); } else configFiles.push(r);
+          }
+        };
+        await walk(p.config);
+      } catch (_) { configFiles = []; }
+    }
+    return text({
+      ...p,
+      configFiles,
+      whatIsWhat: {
+        'config/config.json': 'todos los ajustes de Configuración (se reescribe al cambiar uno)',
+        'config/theme.css': 'el tema «Personalizado» (CSS)',
+        'config/templates/tables/*.tex': 'plantillas del asistente de tablas',
+        'config/templates/figures/*.tex': 'plantillas de figuras',
+        'config/templates/files/*.tex': 'cómo se inserta un archivo arrastrado',
+        'config/macros.json': 'macros de la persona',
+        'config/symbols.json': 'símbolos propios del panel de símbolos',
+        'skill/SKILL.md y skill/referencia/*.md': 'la guía de Pyx para IAs: léela con pyx_guide',
+        'manual': 'manual de usuario completo en PDF (español e inglés)',
+        'ejemplos / examples': 'proyectos de ejemplo (memoria de cálculo, handcalcs, cuadernos, tablas, Excel)',
+      },
+      web: 'https://lorgioo.github.io/Pyx-web/ (manual en HTML: /manual/)',
+    });
+  },
+});
+
+const GUIDE_TOPICS = {
+  resumen: 'SKILL.md', sintaxis: 'referencia/sintaxis.md', funciones: 'referencia/funciones.md',
+  problemas: 'referencia/problemas.md', app: 'referencia/app.md', kernel: 'referencia/kernel.md',
+  ejemplos: 'referencia/ejemplos.md', desarrollo: 'referencia/desarrollo.md',
+};
+/** One topic of the guide for AIs bundled with Pyx (null if not found). */
+export async function readGuide(topic = 'resumen') {
+  const rel = GUIDE_TOPICS[topic] || GUIDE_TOPICS.resumen;
+  const p = await appPaths();
+  if (p.skill) {
+    try { return await readTextFile(joinPath(p.skill, rel)); } catch (_) { /* fall through */ }
+  }
+  try {
+    const r = await fetch(`https://lorgioo.github.io/Pyx-web/skill/pyx/${rel}`);
+    if (r.ok) return await r.text();
+  } catch (_) { /* offline */ }
+  return null;
+}
+
+registerTool({
+  name: 'pyx_guide',
+  title: 'Guía de Pyx',
+  description: 'La guía de Pyx para IAs, para escribir código que funcione a la primera: «resumen» (reglas de oro y sintaxis esencial: léelo antes de escribir nada), «sintaxis» (celdas, \\py, \\pyif, handcalcs, \\celda), «funciones» (todas las funciones de la app), «problemas» (diagnóstico de errores), «app», «kernel», «ejemplos» y «desarrollo».',
+  inputSchema: { type: 'object', properties: { topic: { type: 'string', enum: Object.keys(GUIDE_TOPICS) } } },
+  annotations: { readOnlyHint: true },
+  async run({ topic }) {
+    const t = await readGuide(topic || 'resumen');
+    if (!t) throw new Error('La guía no está disponible en este equipo.');
+    return text(t);
   },
 });
 

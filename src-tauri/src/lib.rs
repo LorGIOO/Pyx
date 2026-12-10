@@ -422,6 +422,33 @@ fn userfile_dir() -> String {
     config::config_dir().to_string_lossy().to_string()
 }
 
+/// Where Pyx keeps its things, for an AI that has to find its way around the
+/// app (the manual, the examples, the guide for AIs, the settings folder).
+#[tauri::command]
+fn app_paths(app: tauri::AppHandle) -> serde_json::Value {
+    let s = |p: &std::path::Path| p.to_string_lossy().to_string();
+    let exe = std::env::current_exe().ok();
+    let exe_dir = exe.as_ref().and_then(|e| e.parent().map(|d| d.to_path_buf()));
+    let res = app.path().resource_dir().ok();
+    let pick = |rel: &str| -> Option<String> {
+        let r = res.as_ref()?.join(rel);
+        r.exists().then(|| s(&r))
+    };
+    serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "exe_dir": exe_dir.as_deref().map(s),
+        "resources": res.as_deref().map(s),
+        "config": s(&config::config_dir()),
+        "config_user": s(&config::user_dir()),
+        "manual_es": pick("manual/Manual de usuario de Pyx.pdf"),
+        "manual_en": pick("manual/Pyx user manual.pdf"),
+        "examples_es": pick("ejemplos"),
+        "examples_en": pick("examples"),
+        "skill": pick("skill"),
+    })
+}
+
 /// List the font FAMILIES installed on the system, for the editor's font
 /// picker (so it shows every installed typeface, like Word — not a fixed few).
 #[tauri::command]
@@ -1779,6 +1806,7 @@ pub fn run() {
             userfile_delete,
             userfile_list,
             userfile_dir,
+            app_paths,
             copy_file,
             synctex_edit,
             synctex_view,

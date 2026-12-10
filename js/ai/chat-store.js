@@ -39,6 +39,23 @@ export function stopChat() {
   setBusy(false);
 }
 
+/** What the person has in front of them, appended to each message (they do
+ *  not see it): document, cursor, selection, cell, section, errors. */
+async function contextNote(en) {
+  try {
+    const { callTool } = await import('../mcp/tools.js');
+    const res = await callTool('pyx_context', {});
+    const ctx = JSON.parse(res[0].text);
+    delete ctx.outline; delete ctx.openDocuments;
+    if (ctx.cell) { delete ctx.cell.headerLine; delete ctx.cell.endLine; }
+    let s = JSON.stringify(ctx);
+    if (s.length > 8000) s = s.slice(0, 8000) + '…';
+    return `\n\n[${en ? 'Pyx context (automatic)' : 'Contexto de Pyx (automático)'}: ${s}]`;
+  } catch (_) {
+    return '';
+  }
+}
+
 export async function sendChat(text) {
   const c = chatConfig();
   if (!text.trim() || busy()) return;
@@ -46,8 +63,22 @@ export async function sendChat(text) {
     setItems(items.length, { role: 'error', text: getLang() === 'en' ? 'Choose a model first (Settings above).' : 'Elige primero un modelo (Ajustes, arriba).' });
     return;
   }
-  if (!history.length) history.push({ role: 'system', content: SYSTEM(getLang()) });
-  history.push({ role: 'user', content: text });
+  const en = getLang() === 'en';
+  if (!history.length) {
+    // The first message of a conversation: the model studies Pyx before
+    // answering — the guide bundled with the app (resources/skill: the golden
+    // rules and the essential syntax), so it does not invent the syntax.
+    let guide = null;
+    try { guide = await (await import('../mcp/tools.js')).readGuide('resumen'); } catch (_) { guide = null; }
+    history.push({
+      role: 'system',
+      content: SYSTEM(getLang()) + (guide
+        ? `\n\n${en ? '# Pyx guide (study it before answering; pyx_guide gives the rest)' : '# Guía de Pyx (estúdiala antes de responder; pyx_guide da el resto)'}\n\n${guide.replace(/^---[\s\S]*?---\n/, '')}`
+        : ''),
+    });
+    if (guide) setItems(items.length, { role: 'note', text: en ? 'The AI has read the Pyx guide (syntax, rules and functions) before answering.' : 'La IA ha leído la guía de Pyx (sintaxis, reglas y funciones) antes de responder.' });
+  }
+  history.push({ role: 'user', content: text + (await contextNote(en)) });
   setItems(items.length, { role: 'user', text });
   setBusy(true);
   controller = new AbortController();

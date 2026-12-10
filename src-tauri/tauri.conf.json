@@ -51,7 +51,8 @@
       "../LICENSE": "LICENSE.txt",
       "resources/ejemplos/": "ejemplos/",
       "../Manual de usuario/Pyx user manual.pdf": "manual/Pyx user manual.pdf",
-      "resources/examples/": "examples/"
+      "resources/examples/": "examples/",
+      "resources/skill/": "skill/"
     },
     "fileAssociations": [
       {

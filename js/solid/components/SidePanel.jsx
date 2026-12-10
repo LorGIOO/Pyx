@@ -1,4 +1,5 @@
-import { createMemo, onMount, onCleanup, For, Show } from 'solid-js';
+import { createMemo, createSignal, onMount, onCleanup, For, Show } from 'solid-js';
+import { general, setGeneral } from '../stores/settingsStore.js';
 import { state, activeDoc } from '../../core/state.js';
 import { t as tr } from '../../core/i18n.js';
 import { toc, todos, changes, includes, crumbPath } from '../stores/structureStore.js';
@@ -118,6 +119,31 @@ export default function SidePanel() {
     if (base) openPath(joinPath(base, target));
   };
 
+  // The panel is as wide as you drag it (VS Code): the handle on its right
+  // edge; double-click goes back to the usual width. Remembered.
+  const DEFAULT_W = 264;
+  const clampW = (w) => Math.max(180, Math.min(Math.round(window.innerWidth * 0.6), Math.round(w)));
+  const [dragW, setDragW] = createSignal(0);
+  const width = () => dragW() || clampW(+general.sidePanelWidth || DEFAULT_W);
+  const startResize = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = width();
+    document.body.classList.add('side-resizing');
+    const move = (ev) => setDragW(clampW(w0 + ev.clientX - x0));
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      document.body.classList.remove('side-resizing');
+      if (dragW()) setGeneral({ sidePanelWidth: dragW() });
+      setDragW(0);
+      window.dispatchEvent(new Event('resize'));
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+  const resetWidth = () => { setGeneral({ sidePanelWidth: DEFAULT_W }); window.dispatchEvent(new Event('resize')); };
+
   return (
     <div class="side-wrap" ref={wrapEl}>
       <div class="side-strip">
@@ -130,7 +156,9 @@ export default function SidePanel() {
       </div>
 
       <Show when={tab()}>
-        <div class="side-body">
+        <div class="side-body" style={{ width: width() + 'px' }}>
+          <div class="side-resizer" title={tr('Arrastra para cambiar el ancho · doble clic: ancho normal', 'Drag to change the width · double-click: usual width')}
+            onMouseDown={startResize} onDblClick={resetWidth} />
           <div class="side-title">{tabs().find((t) => t.id === tab())?.label()}</div>
           <div class="side-content">
             {/* TOC: sectioning tree, click to jump; the cursor's section is

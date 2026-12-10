@@ -735,7 +735,20 @@ async function layoutDoc(doc) {
   renderVisible();
 }
 
+/** Fitted to the width (or the height), the page goes right to the edge:
+ *  the grey frame around it stays only when zoomed by hand. */
+function syncFitClass() {
+  if (!container) return;
+  const mode = getFitMode();
+  const w = mode === 'width', h = mode === 'height';
+  if (container.classList.contains('fit-width') === w && container.classList.contains('fit-height') === h) return;
+  container.classList.toggle('fit-width', w);
+  container.classList.toggle('fit-height', h);
+  readPadding();
+}
+
 function applyFit() {
+  syncFitClass();
   const mode = getFitMode();
   if (mode === 'none' || !pageCount() || !container) return;
   // Measure the REAL available area: client size minus the actual padding
@@ -1452,6 +1465,7 @@ async function buildTextLayer(page, vp, content) {
 /* ---------- controls ---------- */
 export function setZoom(s) {
   setFitMode('none');
+  syncFitClass();
   setScale(clampScale(s));
   recomputeGeometry();
   renderVisible();
@@ -1592,6 +1606,7 @@ function zoomAtPoint(factor, clientX, clientY) {
   if (next === old) return;
   const anchor = buildAnchor(clientX, clientY);
   setFitMode('none');
+  syncFitClass();
   setScale(next);
   recomputeGeometry();
   syncWindow();

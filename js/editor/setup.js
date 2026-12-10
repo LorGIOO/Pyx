@@ -49,7 +49,7 @@ import {
   toggleLineComment, formatRange, smartEnter, smartTab, moveCellOrLineUp, moveCellOrLineDown,
 } from './commands.js';
 import { bookmarks, toggleBookmarkAtCursor, nextBookmark, prevBookmark } from './bookmarks.js';
-import { calcCompletions, pyBraceTrigger } from './autocomplete.js';
+import { calcCompletions, pyBraceTrigger, learnPicks } from './autocomplete.js';
 import { pyGhost } from './py-ghost.js';
 import { latexPairs } from './latex-pairs.js';
 import { symbolRender } from './symbol-render.js';
@@ -375,6 +375,7 @@ export function createDocState(docId, content) {
       pasteTables,
       // \py{ opens the list of variables there are (cells, notebooks, .py).
       pyBraceTrigger,
+      learnPicks,
       // Alt+← / Alt+→: back and forward through the places you jumped from.
       cursorHistory,
       // Cell shortcuts (run / run+advance / new cell) and save are DYNAMIC:
@@ -392,6 +393,20 @@ export function createDocState(docId, content) {
       remoteCarets,
       // The AI's caret and what it changed (ai-marks.js).
       aiMarks,
+      // "Desplazamiento suave" is CSS scroll-behavior, and CodeMirror moves
+      // the scroll itself while the mouse selects (it follows the pointer and
+      // corrects for line heights it has just measured). Animated, those
+      // corrections overshoot and the view shook up and down: plain scrolling
+      // while a button is held.
+      EditorView.domEventHandlers({
+        mousedown(e, view) {
+          const sc = view.scrollDOM;
+          sc.style.scrollBehavior = 'auto';
+          const up = () => { sc.style.scrollBehavior = ''; window.removeEventListener('mouseup', up, true); };
+          window.addEventListener('mouseup', up, true);
+          return false;
+        },
+      }),
       keymap.of([
         { key: 'Mod-a', run: selectCellOrAll },
         { key: 'Ctrl-t', run: toggleLineComment, preventDefault: true },

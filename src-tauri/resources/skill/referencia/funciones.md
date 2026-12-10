@@ -137,7 +137,7 @@ Prioridad: motor elegido para el documento (Configuración → Compilación) ›
 
 ## Visor de PDF
 
-- **Ajuste en un solo botón (2.7)**: una pulsación ajusta a la página entera (alto), la siguiente al ancho, y así (como el visor de Google). Ajustado, la página llega al borde sin marco gris. Antes de compilar, una portada con el botón Compilar.
+- **Ajuste en un solo botón (2.7)**: una pulsación ajusta a la página entera (alto), la siguiente al ancho, y así (como el visor de Google). Ajustado, la página llega al borde sin marco gris. Antes de compilar, una portada discreta con el logo de Pyx y el botón Compilar, sobre el mismo fondo que la página de inicio.
 - Modos: continuo, **una página a la vez**, **dos páginas** (botón de páginas de la barra o Configuración → Visor). En «una página» solo se ve una: la rueda la recorre si está ampliada y pasa de página al final; AvPág/RePág, ← →, Inicio y Fin pasan de página.
 - Las anotaciones se mantienen al hacer zoom mientras se dibuja; la figura de Python (`figure()`) se escribe de forma atómica y solo si cambia. Una imagen dibujada como **recuadro con su ruta** era la antigua «vista previa rápida» (retirada en 2.5).
 - Ctrl+clic → código (SyncTeX); con el visor ampliado, el editor vuelve para mostrar el sitio.

@@ -605,17 +605,11 @@ export default function PreviewPane() {
                 ? <div class="pe-sub">{tr('Cargando el PDF…', 'Loading the PDF…')}</div>
                 : (
                   <>
-                    <div class="pe-sheet" aria-hidden="true">
-                      <svg viewBox="0 0 64 80" width="64" height="80">
-                        <path class="pe-paper" d="M6 2h36l16 16v56a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z" />
-                        <path class="pe-fold" d="M42 2v12a4 4 0 0 0 4 4h12" />
-                        <rect class="pe-line" x="12" y="30" width="34" height="3" rx="1.5" />
-                        <rect class="pe-line" x="12" y="39" width="40" height="3" rx="1.5" />
-                        <rect class="pe-line" x="12" y="48" width="28" height="3" rx="1.5" />
-                        <rect class="pe-tag" x="12" y="60" width="22" height="10" rx="2" />
-                        <text class="pe-tagtxt" x="23" y="67.6" text-anchor="middle">PDF</text>
-                      </svg>
-                    </div>
+                    <svg class="pe-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 97" fill="none">
+                      <path d="M3.625 11.1508C5.42062 11.1508 6.75 12.3979 6.75 13.7914V82.8851C6.75 84.2786 5.42062 85.5258 3.625 85.5258C1.82938 85.5258 0.5 84.2786 0.5 82.8851V13.7914C0.5 12.3979 1.82938 11.1508 3.625 11.1508Z" fill="currentColor" stroke="currentColor" />
+                      <path d="M67.2 16.9319C67.2 -1.9118 41.1 -1.9118 41.1 23.2132V73.4632C41.1 98.5882 15 98.5882 15 79.7444" stroke="currentColor" stroke-width="7" stroke-linecap="round" />
+                      <path d="M80.0586 84.7689L58.5 95.2758V74.2621L80.0586 84.7689Z" fill="currentColor" stroke="currentColor" />
+                    </svg>
                     <div class="pe-title">{tr('Aún no hay PDF', 'No PDF yet')}</div>
                     <button class="pe-btn" onClick={() => import('../../compile/compiler.js').then((m) => m.compileActive()).catch(() => {})}>
                       {tr('Compilar', 'Compile')}<span class="pe-kbd">Ctrl+{tr('Mayús', 'Shift')}+B</span>

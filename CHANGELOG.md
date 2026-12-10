@@ -54,8 +54,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   ancho normal). Se recuerda.
 - **Visor**: un solo botón de ajuste con dos posiciones (como el visor de
   Google: página entera ↔ ancho), y al ajustar la página llega al borde, sin el
-  marco gris. Antes de la primera compilación, una portada con el botón
-  Compilar.
+  marco gris. Antes de la primera compilación, una portada discreta con el
+  logo de Pyx, el mismo fondo que la página de inicio (#EFEFEF / #1A1A1A) y un
+  botón Compilar sin relleno.
 
 ### Corregido
 

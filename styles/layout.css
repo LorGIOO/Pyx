@@ -407,7 +407,7 @@ body.side-resizing iframe, body.side-resizing .preview-scroll { pointer-events: 
   justify-content: center;
   gap: 12px;
   color: var(--theme-text-secondary);
-  background: var(--theme-content-bg);
+  background: var(--theme-empty-bg, var(--theme-content-bg));
 }
 /* Height, not a square: the Pyx mark is taller than it is wide (82×97), and
    forcing it into 56×56 would squash it. */
@@ -926,6 +926,7 @@ body.side-resizing iframe, body.side-resizing .preview-scroll { pointer-events: 
 
 .preview-empty {
   position: absolute; inset: 0; z-index: 2;
+  background: var(--theme-empty-bg, var(--theme-content-bg));
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 14px;
   color: var(--theme-text-secondary);
@@ -935,29 +936,21 @@ body.side-resizing iframe, body.side-resizing .preview-scroll { pointer-events: 
   pointer-events: none;
 }
 .preview-empty > * { pointer-events: auto; }
-.pe-sheet { filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.25)); opacity: 0.95; }
-.pe-paper { fill: var(--theme-bg, #fff); stroke: var(--theme-border, #c8c8c8); stroke-width: 1.5; }
-.pe-fold { fill: none; stroke: var(--theme-border, #c8c8c8); stroke-width: 1.5; }
-.pe-line { fill: var(--theme-border, #d0d0d0); }
-.pe-tag { fill: var(--theme-accent, #0078d4); }
-.pe-tagtxt { fill: #fff; font: 700 7px var(--font-ui, "Segoe UI", system-ui, sans-serif); letter-spacing: 0.3px; }
-.pe-title { font-size: 14px; font-weight: 600; color: var(--theme-text); }
+/* Same quiet look as the start page: the Pyx mark, one line, a ghost button. */
+.pe-mark { height: 46px; width: auto; color: var(--theme-text-secondary); opacity: 0.35; margin-bottom: 4px; }
+.pe-title { font-size: 13px; font-weight: 500; color: var(--theme-text-secondary); }
 .pe-sub { font-size: 12.5px; }
 .pe-err { color: var(--theme-cell-error, #d16969); max-width: 420px; }
 .pe-btn {
-  display: inline-flex; align-items: center; gap: 10px;
-  height: 30px; padding: 0 6px 0 14px;
-  border: 1px solid var(--theme-accent, #0078d4); border-radius: 4px;
-  background: var(--theme-accent, #0078d4); color: #fff;
-  font: 600 12.5px var(--font-ui, "Segoe UI", system-ui, sans-serif);
-  cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 26px; padding: 0 10px;
+  border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: var(--theme-text-secondary);
+  font: 500 12px var(--font-ui, "Segoe UI", system-ui, sans-serif);
+  cursor: pointer; transition: color .12s, border-color .12s, background .12s;
 }
-.pe-btn:hover { filter: brightness(1.08); }
-.pe-kbd {
-  padding: 2px 6px; border-radius: 3px;
-  background: rgba(255, 255, 255, 0.18);
-  font-weight: 500; font-size: 11px;
-}
+.pe-btn:hover { color: var(--theme-accent, #0078d4); border-color: var(--theme-border); background: color-mix(in srgb, var(--theme-text) 4%, transparent); }
+.pe-kbd { font-size: 11px; opacity: 0.6; font-weight: 400; }
 
 /* "This PDF is another document's." An information strip, not an error banner:
    VSCode's own notification colours, one line, and it never covers the pages. */

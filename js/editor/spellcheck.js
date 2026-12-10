@@ -18,6 +18,8 @@ import { suggestWords } from './spell-suggest.js';
 import { docIdOf } from './doc-id.js';
 import { state as appState } from '../core/state.js';
 import { grammarHits } from './grammar.js';
+import { DICT_FILE, parseDictionary, serializeDictionary, mergeBaseRules, compileRules } from './user-dictionary.js';
+import { createSignal } from 'solid-js';
 import { WORD, isAcronym, maskLine, notAWord, codeCommandsOf } from './spell-mask.js';
 
 // The document's own code commands (\newcommand{\pyxcmd}[1]{\texttt{#1}}),
@@ -35,7 +37,7 @@ function codeCmds(state) {
 /** A finding's kind, without the words it quotes: «Palabra repetida». */
 const ruleKey = (h) => h.rule || String(h.message).split(/[:«(]/)[0].trim();
 /** Kinds of grammar finding switched off from the right-click menu. */
-function grammarOff() { return new Set(Array.isArray(general.grammarOff) ? general.grammarOff : []); }
+function grammarOff() { return new Set(dict.off); }
 
 import { esFormation } from './spell-es.js';
 
@@ -123,46 +125,89 @@ export function setSpellLang(code) {
   return buildSpeller();
 }
 
-/* ---------------- personal dictionary ----------------
-   The words added with «Añadir al diccionario» live in diccionario.txt, one
-   per line, in Pyx's folder next to config.json — they survive updates and a
-   new computer (copy the file), and can be edited by hand. The copy in the
-   browser storage is only the fallback while the file is read. */
-const USER_DICT_FILE = 'diccionario.txt';
-const userWords = (() => {
-  try { return new Set(JSON.parse(localStorage.getItem('pyx-userdict') || '[]')); }
-  catch (_) { return new Set(); }
+/* ---------------- the dictionary file ----------------
+   ONE file, diccionario.txt, in Pyx's settings folder next to config.json
+   (user-dictionary.js has the format): the words added with «Añadir al
+   diccionario», the grammar rules (Pyx's own, written there so the user can
+   change them, plus the user's) and the warnings switched off. It survives
+   updates, can be copied to another computer and edited by hand; Pyx reads it
+   again whenever its window comes back to the front. The copy in the browser
+   storage is only the fallback while the file is read. */
+const dict = (() => {
+  let d;
+  try { d = parseDictionary(localStorage.getItem('pyx-dict') || ''); } catch (_) { d = parseDictionary(''); }
+  // the old storage of words only
+  try { for (const w of JSON.parse(localStorage.getItem('pyx-userdict') || '[]')) if (!d.words.includes(w)) d.words.push(w); } catch (_) {}
+  return d;
 })();
+const userWords = new Set(dict.words);
+const [dictVersion, setDictVersion] = createSignal(0);
+const compiled = {};
+function rulesFor(code) {
+  return (compiled[code] ??= dict.hadRules ? compileRules(dict[code] || []) : null);
+}
+function dictChanged() {
+  userWords.clear();
+  for (const w of dict.words) userWords.add(w);
+  for (const k of Object.keys(compiled)) delete compiled[k];
+  cache.clear();
+  setDictVersion(dictVersion() + 1);
+}
 let dictFileRead = false;
 async function loadUserDictFile() {
   try {
     const { readUserFile } = await import('../core/userfiles.js');
-    const text = await readUserFile(USER_DICT_FILE);
-    const before = userWords.size;
-    if (text != null) {
-      const fromFile = String(text).split(/\r?\n/).map((w) => w.trim()).filter((w) => w && !w.startsWith('#'));
-      // the file is the reference: what was removed there goes
-      if (dictFileRead) userWords.clear();
-      for (const w of fromFile) userWords.add(w);
-    }
+    const text = await readUserFile(DICT_FILE);
     const first = !dictFileRead;
+    let dirty = false;
+    if (text != null) {
+      const fromFile = parseDictionary(text);
+      // the file is the reference: what was removed there goes — except, the
+      // first time, words kept only in the browser, which move to the file
+      if (first) for (const w of dict.words) if (!fromFile.words.includes(w)) { fromFile.words.push(w); dirty = true; }
+      Object.assign(dict, fromFile);
+    } else dirty = true;
+    // «No volver a marcar» used to be kept in config.json: it moves here
+    if (first && Array.isArray(general.grammarOff) && general.grammarOff.length) {
+      for (const k of general.grammarOff) if (!dict.off.includes(k)) dict.off.push(k);
+      setGeneral({ grammarOff: [] });
+      dirty = true;
+    }
+    if (mergeBaseRules(dict)) dirty = true;
     dictFileRead = true;
-    // first time: words kept only in the browser go to the file
-    if (first && (text == null || userWords.size !== before || userWords.size)) saveUserWords();
-    cache.clear();
+    dictChanged();
+    if (dirty) saveDict();
+    // repaint the underlines with what the file says now
+    import('./setup.js').then((m) => m.broadcastSpellRefresh()).catch(() => {});
   } catch (_) { /* outside the app: browser storage only */ }
 }
-function saveUserWords() {
-  try { localStorage.setItem('pyx-userdict', JSON.stringify([...userWords])); } catch (_) {}
-  import('../core/userfiles.js').then(({ writeUserFile }) => writeUserFile(USER_DICT_FILE,
-    '# Diccionario personal de Pyx: una palabra por línea (las líneas con # se ignoran).\n'
-    + [...userWords].sort((a, b) => a.localeCompare(b)).join('\n') + '\n')).catch(() => {});
+function saveDict() {
+  const text = serializeDictionary(dict);
+  try { localStorage.setItem('pyx-dict', text); } catch (_) {}
+  import('../core/userfiles.js').then(({ writeUserFile }) => writeUserFile(DICT_FILE, text)).catch(() => {});
 }
 export function addToUserDict(word) {
   if (!word) return;
+  if (!dict.words.includes(word)) dict.words.push(word);
   userWords.add(word);
   cache.delete(word);
-  saveUserWords();
+  saveDict();
+}
+/** Read the file again now (it was just saved from Pyx's own editor). */
+export function reloadDictionary() { return loadUserDictFile(); }
+/** How many kinds of warning are switched off (reactive). */
+export function silencedCount() { dictVersion(); return dict.off.length; }
+/** «Volver a marcarlo»: every switched-off warning comes back. */
+export function clearSilenced() {
+  dict.off = [];
+  dictChanged();
+  saveDict();
+}
+/** The dictionary file's absolute path ('' outside the desktop app). */
+export async function dictionaryPath() {
+  const { userDir } = await import('../core/userfiles.js');
+  const dir = await userDir();
+  return dir ? `${dir.replace(/[\\/]+$/, '')}${dir.includes('\\') ? '\\' : '/'}${DICT_FILE}` : '';
 }
 if (typeof window !== 'undefined') {
   setTimeout(() => { loadUserDictFile(); }, 1500);
@@ -375,7 +420,7 @@ function buildDecos(view) {
       if (grammar) {
         // grammar.js: repeated words, punctuation spacing, capitals, «a el»…
         // — blue, Word-style, the reason on hover.
-        for (const h of grammarHits(masked, spellLang())) {
+        for (const h of grammarHits(masked, spellLang(), rulesFor(spellLang()))) {
           // A hit that touches what the mask blanked (a command, its
           // arguments, math) is about the blanks, not the text: \cell{E4} or
           // $x$ became spaces, and «too many spaces» underlined them in blue.
@@ -453,7 +498,7 @@ export function grammarInfoAt(view, pos) {
   const line = view.state.doc.lineAt(pos);
   if (inSkip(skipRanges(view.state), pos)) return null;
   const masked = maskLine(line.text, codeCmds(view.state));
-  for (const h of grammarHits(masked, spellLang())) {
+  for (const h of grammarHits(masked, spellLang(), rulesFor(spellLang()))) {
     const a = Math.max(0, h.from - 1), z = Math.min(line.text.length, h.to + 1);
     if (line.text.slice(a, z) !== masked.slice(a, z)) continue;
     if (grammarOff().has(ruleKey(h))) continue;
@@ -466,6 +511,7 @@ export function grammarInfoAt(view, pos) {
 /** «No volver a marcar»: that kind of finding is not underlined any more. */
 export function silenceGrammar(h) {
   const key = ruleKey(h);
-  const list = Array.isArray(general.grammarOff) ? general.grammarOff : [];
-  if (!list.includes(key)) setGeneral({ grammarOff: [...list, key] });
+  if (!dict.off.includes(key)) dict.off.push(key);
+  dictChanged();
+  saveDict();
 }

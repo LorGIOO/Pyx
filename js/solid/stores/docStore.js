@@ -544,6 +544,8 @@ export function saveDocument(doc, { compile = false, trim = true, interactive = 
       }
       markSavedIfUnchanged(doc, content);
       ok = true;
+      // Pyx's dictionary edited in Pyx itself: its words and rules apply now
+      if (/(^|[\\/])diccionario\.txt$/i.test(doc.path)) import('../../editor/spellcheck.js').then((m) => m.reloadDictionary()).catch(() => {});
     }
     if (ok && compile) compileAfterSave();
     return ok;

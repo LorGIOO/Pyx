@@ -13,7 +13,7 @@ import { listFonts } from '../../core/platform.js';
 import {
   broadcastSpellRefresh, setMinimapEnabled, applyEditorSettings,
 } from '../../editor/setup.js';
-import { spellLang, setSpellLang } from '../../editor/spellcheck.js';
+import { spellLang, setSpellLang, silencedCount, clearSilenced, dictionaryPath, reloadDictionary } from '../../editor/spellcheck.js';
 import { setKernelPython } from '../../editor/cell-runner.js';
 import { setFit, setZoom, setLoupeZoom } from '../../pdf/preview.js';
 import { setInvert } from '../stores/previewStore.js';
@@ -577,9 +577,18 @@ const FIELDS = () => [
   {
     cat: 'lang', sec: ['Gramática y estructura', 'Grammar and structure'], type: 'custom', custom: 'action',
     label: 'Lo silenciado con «No volver a marcar esto»', en: 'What «Do not flag this again» silenced',
-    button: () => tr(`Volver a marcarlo (${(general.grammarOff || []).length})`, `Flag it again (${(general.grammarOff || []).length})`),
-    enabled: () => (general.grammarOff || []).length > 0,
-    run: () => { setGeneral({ grammarOff: [] }); broadcastSpellRefresh(); },
+    button: () => tr(`Volver a marcarlo (${silencedCount()})`, `Flag it again (${silencedCount()})`),
+    enabled: () => silencedCount() > 0,
+    run: () => { clearSilenced(); broadcastSpellRefresh(); },
+  },
+  {
+    cat: 'lang', sec: ['Gramática y estructura', 'Grammar and structure'], type: 'custom', custom: 'action',
+    label: 'Diccionario (palabras y reglas de gramática, un solo archivo)', en: 'Dictionary (words and grammar rules, one file)',
+    button: () => tr('Abrir diccionario.txt', 'Open diccionario.txt'),
+    enabled: () => true,
+    run: () => openDictionaryFile(),
+    hint: ['Tus palabras, las reglas de gramática en español e inglés (las de Pyx y las tuyas) y los avisos desactivados están en un único archivo de texto, en la carpeta de configuración de Pyx, junto a config.json. Edítalo como quieras: Pyx lo vuelve a leer al volver a la ventana. Cada regla es una línea: expresión => corrección | explicación.',
+      'Your words, the Spanish and English grammar rules (Pyx\'s and yours) and the switched-off warnings are in a single text file, in Pyx\'s settings folder, next to config.json. Edit it as you like: Pyx reads it again when you come back to the window. Each rule is one line: expression => fix | explanation.'],
   },
   {
     cat: 'lang', sec: ['Gramática y estructura', 'Grammar and structure'], key: 'grammarCheck', type: 'check',
@@ -600,6 +609,17 @@ const FIELDS = () => [
 /** The settings file: open its folder, export it, import one. */
 // theme.css opens in Pyx itself: saving it applies the theme at once.
 const [themeBase, setThemeBase] = createSignal(customBase());
+async function openDictionaryFile() {
+  const P = await import('../../core/platform.js');
+  const path = await dictionaryPath();
+  if (!path) { P.messageDialog(tr('Solo en la aplicación de escritorio.', 'Desktop app only.')); return; }
+  await reloadDictionary(); // makes sure the file exists, with Pyx's rules in it
+  const { closeDialogs } = await import('../stores/dialogStore.js');
+  const { openPath } = await import('../stores/docStore.js');
+  closeDialogs();
+  openPath(path);
+}
+
 async function editThemeFile() {
   const P = await import('../../core/platform.js');
   const { closeDialogs } = await import('../stores/dialogStore.js');

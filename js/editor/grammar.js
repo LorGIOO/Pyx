@@ -1,3 +1,4 @@
+import { BASE_RULES, compileRules } from './user-dictionary.js';
 // Grammar and style checks for the prose of a LaTeX document.
 //
 // Two layers, like the spell checker:
@@ -14,49 +15,23 @@
 // Common abbreviations after which a lower-case word is fine.
 const ABBR = /(?:\b(?:p|ej|etc|pág|págs|cf|vs|aprox|núm|art|fig|ec|cap|sr|sra|dr|dra|e\.g|i\.e|et al|approx|no|eq|figs|resp))\.\s+$/i;
 
-// [pattern, what to say, replacement (optional)]. Whole expressions only,
-// each one unambiguous: a style checker that is wrong half the time is one
-// nobody reads.
-const B = '(?<![\\p{L}])';
-const E = '(?![\\p{L}])';
-const es = (src, why, fix) => [new RegExp(B + src + E, 'giu'), why, fix];
-const ES_STYLE = [
-  es('en base a', 'Mejor «con base en», «a partir de» o «según»', 'con base en'),
-  es('de acuerdo a', 'En español de España se prefiere «de acuerdo con»', 'de acuerdo con'),
-  es('a nivel de', 'Si no hay niveles, mejor «en», «en cuanto a» o «respecto a»'),
-  es('en relación a', 'Se dice «en relación con» o «con relación a»', 'en relación con'),
-  es('con respecto de', 'Se dice «con respecto a» o «respecto de»', 'con respecto a'),
-  es('bajo mi punto de vista', 'Se dice «desde mi punto de vista»', 'desde mi punto de vista'),
-  es('es por eso que', 'Más directo: «por eso»', 'por eso'),
-  es('es por ello que', 'Más directo: «por ello»', 'por ello'),
-  es('subir arriba', 'Redundancia: «subir»', 'subir'),
-  es('bajar abajo', 'Redundancia: «bajar»', 'bajar'),
-  es('volver a repetir', 'Redundancia: «repetir» (o «volver a hacer»)', 'repetir'),
-  es('prever con antelación', 'Redundancia: «prever»', 'prever'),
-  es('a día de hoy', 'Más sencillo: «hoy» o «actualmente»', 'hoy'),
-  es('habían (?:muchos|muchas|varios|varias|algunos|algunas|dos|tres)', '«Haber» impersonal va en singular: «había»'),
-  es('hubieron (?:muchos|muchas|varios|varias|algunos|algunas|dos|tres)', '«Haber» impersonal va en singular: «hubo»'),
-  es('han habido', '«Haber» impersonal va en singular: «ha habido»', 'ha habido'),
-  es('detrás (?:mío|mía|tuyo|tuya|suyo|suya|nuestro|nuestra)', 'Se dice «detrás de mí», «detrás de él»…'),
-  es('delante (?:mío|mía|tuyo|tuya|suyo|suya|nuestro|nuestra)', 'Se dice «delante de mí», «delante de él»…'),
-  es('más mejor|más peor|más mayor que', 'Comparativo doble'),
-  es('preveer', 'Se escribe «prever»', 'prever'),
-  es('a parte de', 'Si significa «además de», se escribe «aparte de»'),
-  es('sobretodo', 'Si significa «especialmente», se escribe «sobre todo»', 'sobre todo'),
-  es('osea', 'Se escribe «o sea»', 'o sea'),
-  es('aveces', 'Se escribe «a veces»', 'a veces'),
-  es('apesar', 'Se escribe «a pesar»', 'a pesar'),
-  es('atravez|a travez|através', 'Se escribe «a través»', 'a través'),
-  es('enserio', 'Se escribe «en serio»', 'en serio'),
-  es('porsupuesto', 'Se escribe «por supuesto»', 'por supuesto'),
-];
+// The wording rules (Spanish and English) live in the user's dictionary file
+// (user-dictionary.js): Pyx ships its own there and the user edits them.
+// Without that file — tests, the browser build — the built-in ones apply.
+const builtIn = {};
+const builtInRules = (lang) => (builtIn[lang] ??= compileRules(BASE_RULES[lang] || []));
+
+// «a apple» / «an car»: the sound decides, not the letter. Words that start
+// with a vowel letter but a consonant sound, and the other way round.
+const A_BEFORE = /^(?:uni|use|usu|uti|ure|uro|eu|one|once|ubiq|u\b)/i;
+const AN_BEFORE = /^(?:hour|honest|honou?r|heir|herb\b)/i;
 
 /**
  * Local findings on one masked line. Each carries a `kind`: 'style' for
  * wording (shown in green), nothing for punctuation and spacing (blue).
  * @returns {{from:number, to:number, message:string, fix?:string}[]}
  */
-export function grammarHits(masked, lang = 'es') {
+export function grammarHits(masked, lang = 'es', rules = null) {
   const out = [];
   let m;
   // Repeated word ("el el"), case-insensitive, whole words.
@@ -115,23 +90,16 @@ export function grammarHits(masked, lang = 'es') {
     out.push({ from: m.index, to: m.index + m[0].length, message: `Entre el número y la unidad va un espacio: «${m[1]} ${m[2]}»`, fix: `${m[1]} ${m[2]}` });
   }
   if (lang === 'es') {
-    // Wording the academies advise against, and plain redundancies — green.
-    for (const [re, why, fix] of ES_STYLE) {
-      re.lastIndex = 0;
-      while ((m = re.exec(masked))) {
-        out.push({ from: m.index, to: m.index + m[0].length, message: why, fix: fix || undefined, kind: 'style' });
-      }
-    }
     // "etc..." — the abbreviation already says it.
     const etc = /(?<![\p{L}])etc\.{2,}/giu;
     while ((m = etc.exec(masked))) {
-      out.push({ from: m.index, to: m.index + m[0].length, message: 'Tras «etc.» no van puntos suspensivos', fix: 'etc.' });
+      out.push({ from: m.index, to: m.index + m[0].length, message: 'Tras «etc.» no van puntos suspensivos', fix: 'etc.', rule: 'Tras «etc.» no van puntos suspensivos' });
     }
     // "a el" → "al", "de el" → "del" ("de él" with an accent is correct).
     const contr = /(?<![\p{L}])(a|de)(\s+)(el)(?![\p{L}])/gu;
     while ((m = contr.exec(masked))) {
       const fix = m[1] === 'a' ? 'al' : 'del';
-      out.push({ from: m.index, to: m.index + m[0].length, message: `Se escribe «${fix}»`, fix });
+      out.push({ from: m.index, to: m.index + m[0].length, message: `Se escribe «${fix}»`, fix, rule: 'Se escribe «al» / «del»' });
     }
     // A question or exclamation that closes without opening (¿…? ¡…!).
     for (const [open, close] of [['¿', '?'], ['¡', '!']]) {
@@ -150,6 +118,29 @@ export function grammarHits(masked, lang = 'es') {
           start = i + 1;
         }
       }
+    }
+  }
+  if (lang === 'en') {
+    const art = /(?<![\p{L}\p{N}])(a|an|A|An)(\s+)([\p{L}][\p{L}'-]*)/gu;
+    while ((m = art.exec(masked))) {
+      const [, det, sp, word] = m;
+      // an abbreviation (an MRI, a USB) is read letter by letter: not judged
+      if (/^\p{Lu}{2,}/u.test(word)) continue;
+      const vowel = /^[aeiouAEIOU]/.test(word);
+      const wantAn = (vowel && !A_BEFORE.test(word)) || AN_BEFORE.test(word);
+      const isAn = det.length === 2;
+      if (wantAn === isAn) continue;
+      const fix = (det[0] === 'A' ? 'A' : 'a') + (wantAn ? 'n' : '');
+      out.push({ from: m.index, to: m.index + det.length, message: `«${fix}» before «${word}»`, fix, rule: 'Artículo «a/an»' });
+      art.lastIndex = m.index + det.length + sp.length;
+    }
+  }
+  // Wording rules — green. From the user's dictionary file, or the built-in ones.
+  for (const r of rules || builtInRules(lang)) {
+    r.re.lastIndex = 0;
+    while ((m = r.re.exec(masked))) {
+      if (!m[0]) { r.re.lastIndex++; continue; }
+      out.push({ from: m.index, to: m.index + m[0].length, message: r.message, fix: r.fix, kind: 'style', rule: r.rule });
     }
   }
   return out.sort((a, b) => a.from - b.from);

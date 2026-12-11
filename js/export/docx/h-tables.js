@@ -68,6 +68,10 @@ Object.assign(Converter.prototype, {
     const rows = [];
     let pendingTop = [];
     let rowShade = null, header = null, captionTex = null, skipping = false;
+    // the rules' colour and weight as the document set them (\arrayrulecolor, \arrayrulewidth)
+    let ruleColor = this.top.ruleColor || null;
+    const ruleW = this.top.ruleWidth || null;
+    const vColor = ruleColor;
     const raws = splitRows(this.macros.expandStructure(body));
     raws.forEach((raw, idx) => {
       let t = raw;
@@ -78,8 +82,9 @@ Object.assign(Converter.prototype, {
         if (!m) break;
         const cmd = m[1];
         const src = new Src(t.slice(m[0].length));
+        if (cmd === 'arrayrulecolor') { const model = src.readOpt(); ruleColor = this.colorOf(src.readArg(), model); t = src.s.slice(src.i); continue; }
         if (cmd in RULES) {
-          let range = null, w = RULES[cmd];
+          let range = null, w = cmd === 'hline' || cmd === 'cline' ? ruleW || RULES[cmd] : RULES[cmd];
           if (cmd === 'cline' || cmd === 'cmidrule') {
             if (cmd === 'cmidrule') { src.readOpt(); src.readOpt('(', ')'); }
             const r = /(\d+)\s*-\s*(\d+)/.exec(src.readArg());
@@ -89,7 +94,7 @@ Object.assign(Converter.prototype, {
           else { const o = src.readOpt(); if (o) w = this.len(o) || w; }
           const dup = pendingTop.find((p) => !p.range && !range);
           if (dup && cmd === 'hline') dup.double = true;
-          else pendingTop.push({ w, range, booktabs: /rule$/.test(cmd) });
+          else pendingTop.push({ w, range, booktabs: /rule$/.test(cmd), color: ruleColor });
           t = src.s.slice(src.i);
           continue;
         }
@@ -179,14 +184,14 @@ Object.assign(Converter.prototype, {
           const hit = (list || []).filter((p) => !p.range || (col <= p.range[1] && col + span - 1 >= p.range[0]));
           if (!hit.length) return undefined;
           const w = Math.max(...hit.map((h) => h.w));
-          return { width: w, val: hit.some((h) => h.double) ? 'double' : 'single' };
+          return { width: w, val: hit.some((h) => h.double) ? 'double' : 'single', color: hit.find((h) => h.color)?.color };
         };
         borders.top = rule(r.top);
         borders.bottom = rule(r.bottom);
         const leftN = cspec.multi ? cspec.left : (col === 0 ? spec[0].left : 0);
         const rightN = cspec.multi ? cspec.right : spec[col + span - 1].right;
-        if (leftN) borders.left = { width: 0.4, val: leftN > 1 ? 'double' : 'single' };
-        if (rightN) borders.right = { width: 0.4, val: rightN > 1 ? 'double' : 'single' };
+        if (leftN) borders.left = { width: ruleW || 0.4, val: leftN > 1 ? 'double' : 'single', color: vColor };
+        if (rightN) borders.right = { width: ruleW || 0.4, val: rightN > 1 ? 'double' : 'single', color: vColor };
         // booktabs leaves a little air around its rules
         if (r.top && r.top.some((p) => p.booktabs)) for (const b of blocks) if (b.t === 'p') { b.pPr.spacing = { ...(b.pPr.spacing || {}), before: 2.5 }; break; }
         if (r.bottom && r.bottom.some((p) => p.booktabs)) { const lb = blocks.filter((b) => b.t === 'p').pop(); if (lb) lb.pPr.spacing = { ...(lb.pPr.spacing || {}), after: 2 }; }

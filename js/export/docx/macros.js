@@ -135,7 +135,7 @@ export class Macros {
       const m = /^\\([A-Za-z@]+|.)/s.exec(src.s.slice(src.i, src.i + 80));
       const name = m ? m[1] : '';
       let def = this.cmds.get(name) || (this.lets.has(name) ? this.cmds.get(this.lets.get(name)) : null);
-      if (def && only && !only(def)) def = null;
+      if (def && only && !only(def, name)) def = null;
       if (!def && only) { out += m ? m[0] : '\\'; src.i += m ? m[0].length : 1; continue; }
       if (!def) {
         const alias = this.lets.get(name);
@@ -160,7 +160,10 @@ export class Macros {
   expandStructure(text) {
     // rows, cells, and what styles them (\cellcolor, \multicolumn, rules) hidden in macros
     const re = /\\\\|&|\\(?:cellcolor|rowcolor|multicolumn|multirow|hline|cline|toprule|midrule|bottomrule|cmidrule)(?![A-Za-z])/;
-    if (![...this.cmds.values()].some((d) => re.test(d.body))) return text;
-    return this.expandAll(text, 4000, (d) => re.test(d.body));
+    // and the rules themselves when the document redefined them (\renewcommand{\toprule}{})
+    const rule = /^(hline|toprule|midrule|bottomrule|cline|cmidrule)$/;
+    const want = (d, name) => re.test(d.body) || rule.test(name);
+    if (![...this.cmds].some(([n, d]) => want(d, n))) return text;
+    return this.expandAll(text, 4000, want);
   }
 }

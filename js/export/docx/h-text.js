@@ -48,7 +48,13 @@ handle({
   cellcolor(src) { src.readOpt(); src.readArg(); },
   rowcolor(src) { src.readOpt(); src.readArg(); },
   rowcolors(src) { src.readStar(); src.readOpt(); src.readArg(); src.readArg(); src.readArg(); },
-  arrayrulecolor(src) { src.readOpt(); src.readArg(); },
+  arrayrulecolor(src) { const model = src.readOpt(); this.top.ruleColor = this.colorOf(src.readArg(), model); },
+  // lengths that change how things look; the rest are layout the PDF already shows
+  setlength(src) {
+    const name = src.readArg().trim().replace(/^\\/, '');
+    const v = src.readArg();
+    if (name === 'arrayrulewidth') { const w = this.len(this.macros.expandAll(v)); if (w > 0 && w < 5) this.top.ruleWidth = w; }
+  },
   // listings settings: kept for the code blocks
   lstset(src) { (this.lstGlobal ||= []).push(src.readArg()); },
   lstdefinestyle(src) { const n = src.readArg().trim(); (this.lstStyles ||= {})[n] = src.readArg(); },

@@ -66,6 +66,7 @@ Object.assign(Converter.prototype, {
 
   mathPrep(tex) {
     let t = this.macros.expandAll(String(tex));
+    if (this.mathDecimal === ',') t = t.replace(/(\d)\.(\d)/g, '$1{,}$2');
     t = t
       .replace(/\\label\s*\{[^}]*\}/g, '').replace(/\\(nonumber|notag|allowbreak|nobreak|displaybreak(\[\d\])?|qedhere)\b/g, '')
       .replace(/\\tag\*?\s*\{[^}]*\}/g, '')

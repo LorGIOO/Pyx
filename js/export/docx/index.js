@@ -500,6 +500,18 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   const colorlinks = /colorlinks\s*(=\s*true)?\s*[,}\]]/.test(stripComments(preamble)) || /colorlinks/.test(doc.pkgs.get('hyperref') || '');
   const hcol = (k, d) => { const m = new RegExp(`${k}\\s*=\\s*\\{?([\\w!.]+)`).exec(stripComments(preamble)); return m ? m[1] : d; };
 
+  // the decimal mark the PDF shows for numbers written with a point in maths
+  // (babel's Spanish, icomma, ncccomma… turn 2.5 into 2,5): read, not assumed
+  let mathDecimal = '.';
+  if (pdf) {
+    const all = texts.map((t) => stripComments(t.text)).join('\n');
+    const nums = [...new Set([...all.matchAll(/\$[^$]{0,80}?(\d+\.\d+)/g)].map((m) => m[1]))].slice(0, 60);
+    const shown = pdf.lines.map((l) => l.text).join(' ');
+    let comma = 0, dot = 0;
+    for (const n of nums) { if (shown.includes(n.replace('.', ','))) comma++; else if (shown.includes(n)) dot++; }
+    if (comma >= 2 && comma > dot * 2) mathDecimal = ',';
+  }
+
   const convert = (finalPass) => {
     if (pdf) pdf.cursor = 0;
     const conv = new Converter({
@@ -512,7 +524,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       spanishQuotes: /^spanish/.test(lang) && !/es-noquoting/.test(doc.pkgs.get('babel') || ''),
       images, crops, pdfPages, eqTags, biblatex, biblatexEntries,
       resolveInput: (name) => inputs.get(norm(name).trim()) || null,
-      file: rootPath, wordLang: wordLang(lang),
+      file: rootPath, wordLang: wordLang(lang), mathDecimal,
     });
     if (colorlinks) {
       conv.linkColors = { link: conv.colors.hex(hcol('linkcolor', 'red')), cite: conv.colors.hex(hcol('citecolor', 'green')), url: conv.colors.hex(hcol('urlcolor', 'magenta')) };

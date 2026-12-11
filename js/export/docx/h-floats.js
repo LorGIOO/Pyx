@@ -1,0 +1,271 @@
+/* Floats and boxes: figure/table, captions, images, minipages and
+ * subfigures, centring, quotes, framed boxes, theorems — and the pictures
+ * Word cannot draw (TikZ…), taken from the compiled PDF. */
+import { Converter, handle } from './convert.js';
+import { env } from './h-text.js';
+
+// Drawn by LaTeX, not representable as Word content: cropped from the PDF.
+export const CROP_ENVS = ['tikzpicture', 'pgfpicture', 'circuitikz', 'tikzcd', 'forest', 'pspicture', 'picture', 'axis', 'algorithmic', 'algorithm2e', 'chemfig', 'xy', 'feynman', 'feynmandiagram', 'mermaid', 'dot2texi', 'asy', 'gnuplot', 'qtree', 'dependency', 'tcbraster'];
+
+const squash = (s) => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
+handle({
+  includegraphics(src) {
+    src.readStar();
+    const opt = src.readOpt() || '';
+    src.readOpt();
+    const file = src.readArg().trim();
+    this.image(file, opt);
+  },
+  includesvg(src) { const opt = src.readOpt() || ''; this.image(src.readArg().trim(), opt); },
+  caption(src) {
+    src.readStar();
+    const short = src.readOpt();
+    const text = src.readArg();
+    void short;
+    this.caption(text);
+  },
+  captionof(src) { src.readStar(); const type = src.readArg().trim(); src.readOpt(); const text = src.readArg(); this.caption(text, type); },
+  subcaption(src) { src.readOpt(); this.caption(src.readArg(), null, true); },
+  subcaptionbox(src) { src.readOpt(); const cap = src.readArg(); src.readOpt(); src.readOpt(); const body = src.readArg(); this.miniBox(null, () => { this.run(body); this.caption(cap, null, true); }); },
+  subfloat(src) { const cap = src.readOpt(); src.readOpt(); const body = src.readArg(); this.miniBox(null, () => { this.run(body); if (cap) this.caption(cap, null, true); }); },
+  subref(src) { this.ref(src.readArg().trim(), 'sub'); },
+  qed() { this.text('∎'); },
+  qedsymbol() { this.text('∎'); },
+});
+
+const FLOATS = { figure: 'figure', 'figure*': 'figure', table: 'table', 'table*': 'table', wrapfigure: 'figure', wraptable: 'table', sidewaysfigure: 'figure', sidewaystable: 'table', SCfigure: 'figure', SCtable: 'table', subfigure: 'sub', subtable: 'sub', listing: 'listing', algorithm: 'algorithm', floatrow: 'figure' };
+
+env({
+  ...Object.fromEntries(Object.keys(FLOATS).map((n) => [n, function (src, name) {
+    const kind = FLOATS[name];
+    if (kind === 'sub') {
+      src.readOpt();
+      const w = src.readArg();
+      const body = src.readEnv(name);
+      this.miniBox(this.len(w), () => this.run(body), true);
+      return;
+    }
+    if (/^wrap/.test(name)) { src.readOpt(); src.readArg(); src.readOpt(); src.readArg(); } else src.readOpt();
+    const body = src.readEnv(name);
+    if (kind === 'algorithm' && this.crops) {
+      // an algorithm is drawn by its package: the whole float, cropped
+      const crop = this.takeCrop('algorithm');
+      if (crop) { this.endPar(); const p = this.openPar('Figure'); p.pPr.jc = 'center'; p.runs.push(crop); this.endPar(); return; }
+    }
+    this.float(kind, body);
+  }])),
+  center(src) { this.aligned(src.readEnv('center'), 'center'); },
+  flushleft(src) { this.aligned(src.readEnv('flushleft'), 'left'); },
+  flushright(src) { this.aligned(src.readEnv('flushright'), 'right'); },
+  minipage(src) {
+    src.readOpt(); src.readOpt(); src.readOpt();
+    const w = src.readArg();
+    const body = src.readEnv('minipage');
+    this.miniBox(this.len(w), () => this.run(body), true);
+  },
+  quote(src) { this.indented(src.readEnv('quote'), 'Quote'); },
+  quotation(src) { this.indented(src.readEnv('quotation'), 'Quote', true); },
+  verse(src) { this.indented(src.readEnv('verse'), 'Quote'); },
+  adjustwidth(src) { const l = this.len(src.readArg()) || 0; const r = this.len(src.readArg()) || 0; this.indented(src.readEnv('adjustwidth'), null, false, { left: l, right: r }); },
+  ...Object.fromEntries(['framed', 'mdframed', 'tcolorbox', 'shaded', 'leftbar', 'snugshade', 'fbox'].map((n) => [n, function (src, name) {
+    const opt = src.readOpt() || '';
+    const body = src.readEnv(name);
+    this.framed(body, opt, name);
+  }])),
+  proof(src) {
+    const opt = src.readOpt();
+    const body = src.readEnv('proof');
+    this.endPar();
+    this.openPar();
+    this.run(opt || this.names.proof, { i: true });
+    this.text('. ');
+    this.run(body);
+    if (!/\\qed/.test(body)) {
+      if (!this.par) this.openPar();
+      this.handlers.hfill.call(this);
+      this.text('∎');
+    }
+    this.endPar();
+  },
+  ...Object.fromEntries(CROP_ENVS.map((n) => [n, function (src, name) {
+    src.readOpt();
+    src.readEnv(name);
+    const crop = this.takeCrop(name);
+    if (crop) this.put(crop);
+    else this.warn(`Un entorno ${name} no se pudo copiar del PDF (falta el índice SyncTeX).`);
+  }])),
+});
+
+Object.assign(Converter.prototype, {
+  /** \begin{figure} … : its content in source order, the caption where it is. */
+  float(kind, body) {
+    this.endPar();
+    const saved = this.floatKind;
+    this.floatKind = kind;
+    this.floatFirst = this.container.blocks.length;
+    try { this.grouped(() => { this.run(body); this.endPar(); }); } finally { this.floatKind = saved; }
+    // keep the float together: every paragraph but the last keeps with the next
+    const blocks = this.container.blocks;
+    for (let k = this.floatFirst; k < blocks.length - 1; k++) if (blocks[k].t === 'p') blocks[k].pPr.keepNext = true;
+    this.pending.noIndent = false;
+  },
+
+  /** A caption: the label ("Figura 3:", "Table 2.1.") as the PDF prints it. */
+  caption(text, type = null, sub = false) {
+    this.endPar();
+    const kind = type || this.floatKind || 'figure';
+    const isTable = /^table|^tab/.test(kind);
+    const pdf = this.pdf;
+    const plainText = this.plain(text);
+    const hit = pdf && plainText ? pdf.find(plainText) : null;
+    let prefix = hit ? pdf.prefixOf(hit) : '';
+    if (hit) (this.measured[sub ? 'subcaption' : isTable ? 'tcaption' : 'caption'] ||= []).push(pdf.styleAt(hit));
+    if (!hit && !sub) {
+      const n = (this.capCount[isTable ? 'table' : 'figure'] || 0) + 1;
+      prefix = `${isTable ? this.names.table : this.names.figure} ${n}: `;
+    }
+    if (!sub) this.capCount[isTable ? 'table' : 'figure'] = (this.capCount[isTable ? 'table' : 'figure'] || 0) + 1;
+    const p = this.openPar(sub ? 'SubCaption' : isTable ? 'TableCaption' : 'Caption');
+    p.pPr.keepNext = isTable;
+    // bookmarks: the list of figures/tables points here, a \label names the number
+    if (!sub) {
+      const id = this.bmId++;
+      const k = this.capCount[isTable ? 'table' : 'figure'];
+      p.runs.push({ t: 'bm', id, name: `_${isTable ? 'Tab' : 'Fig'}${k}` });
+      p.lofEnd = { t: 'bm', id, end: true };
+    }
+    const anchor = this.anchorStart(sub ? 'sub' : isTable ? 'table' : 'figure');
+    if (prefix) {
+      // the number inside the prefix: "Figura 1.3:" → bookmark around "1.3",
+      // "(a)" → around "a"
+      const ms = [...prefix.matchAll(/\(([a-z])\)|([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\b[A-Z](?:\.\d+)*\b)/g)];
+      const m = ms[ms.length - 1];
+      if (m) {
+        const core = m[1] || m[2];
+        const at = m.index + (m[1] ? 1 : 0);
+        if (at > 0) p.runs.push({ t: 'text', text: prefix.slice(0, at), f: {} });
+        p.runs.push(anchor.start, { t: 'text', text: core, f: {} }, anchor.end);
+        const rest = prefix.slice(at + core.length);
+        p.runs.push({ t: 'text', text: rest + (/\s$/.test(rest) ? '' : ' '), f: {} });
+      } else p.runs.push({ t: 'text', text: `${prefix} `, f: {} });
+      // the prefix may be in another font (bold "Figura 1:")
+      if (hit) {
+        const st = this.prefixFace(hit);
+        if (st) for (const r of p.runs) if (r.t === 'text') r.f = { ...r.f, ...st };
+      }
+    }
+    anchor.runs = p.runs;
+    this.run(text);
+    if (this.par !== p) this.par = p;
+    if (p.lofEnd) p.runs.push(p.lofEnd);
+    this.endPar();
+    this.anchor = anchor;
+  },
+
+  /** Bold/italic of the caption's label when it differs from the caption text. */
+  prefixFace(hit) {
+    const l = hit.line;
+    const first = l.items[0];
+    let n = 0, body = first;
+    for (const it of l.items) { const k = squash(it.str).length; if (n + k > hit.at) { body = it; break; } n += k; }
+    if (!first || first === body) return null;
+    const f = {};
+    if (first.font.bold !== body.font.bold) f.b = first.font.bold;
+    if (first.font.italic !== body.font.italic) f.i = first.font.italic;
+    if (first.font.smallCaps !== body.font.smallCaps) f.sc = first.font.smallCaps;
+    if (first.fill !== body.fill) f.color = first.fill;
+    return Object.keys(f).length ? f : null;
+  },
+
+  aligned(body, align) {
+    this.endPar();
+    this.grouped(() => { this.top.align = align; this.run(body); this.endPar(); });
+    this.pending.noIndent = true;
+  },
+
+  indented(body, style, indentFirst = false, ind = null) {
+    this.endPar();
+    const em = this.bodySize;
+    const i = ind || { left: 2.5 * em, right: 2.5 * em };
+    const c = { blocks: this.container.blocks, kind: 'quote', parStyle: style || this.container.parStyle || 'Normal', ind: i, width: (this.container.width || this.geom.textWidth) - i.left - i.right };
+    this.cont.push(c);
+    const saved = this.pending.noIndent;
+    try { this.pending.noIndent = !indentFirst; this.run(body); this.endPar(); } finally { this.cont.pop(); }
+    void saved;
+    this.pending.noIndent = true;
+  },
+
+  /** A framed box: a one-cell table with the box's border and background. */
+  framed(body, opt, name) {
+    this.endPar();
+    const o = (k) => { const m = new RegExp(`(?:^|,)\\s*${k}\\s*=\\s*(\\{(?:[^{}]|\\{[^{}]*\\})*\\}|[^,\\]]+)`).exec(opt); return m ? m[1].trim().replace(/^\\{([\\s\\S]*)\\}$/, '$1') : null; };
+    const col = o('colback') || o('backgroundcolor');
+    const frame = o('colframe') || o('linecolor');
+    const title = o('title') || o('frametitle');
+    const shd = col ? this.colorOf(col) : name === 'shaded' || name === 'snugshade' ? 'E6E6E6' : (name === 'tcolorbox' ? 'F2F2F2' : null);
+    const bc = frame ? this.colorOf(frame) : name === 'tcolorbox' ? '4D4D4D' : '000000';
+    const W = this.container.width || this.geom.textWidth;
+    // rule widths: boxrule for all sides, leftrule… for one (tcolorbox); linewidth (mdframed)
+    const base = this.len(o('boxrule') || o('linewidth') || (name === 'tcolorbox' ? '0.5mm' : '0.4pt'));
+    const side = (k) => { const v = o(`${k}rule`); const w = v != null ? this.len(v) : base; return w > 0.05 ? { color: bc, width: w } : null; };
+    const b = name === 'leftbar' ? { left: { width: 2, color: bc } } : name === 'shaded' || name === 'snugshade' ? {} : { top: side('top'), bottom: side('bottom'), left: side('left'), right: side('right') };
+    const blocks = [];
+    const tfmt = { b: /bfseries|\\bf\b/.test(o('fonttitle') || '\\bfseries') };
+    const tc = o('coltitle');
+    if (tc) tfmt.color = this.colorOf(tc);
+    const pad = this.len(o('left') || '6pt') || 6;
+    if (title && /attach title to upper/.test(opt)) {
+      // the title runs in, at the start of the first paragraph
+      blocks.push(...this.blocksOf(`{\\textbf{${title}}}\\quad ${body}`, 'Normal', { width: W - 2 * pad }));
+      const first = blocks.find((x) => x.t === 'p');
+      if (first && tc) for (const r of first.runs.slice(0, 2)) if (r.t === 'text') r.f = { ...r.f, color: tfmt.color };
+    } else {
+      if (title) blocks.push(...this.blocksOf(title, 'Normal', { width: W - 2 * pad, fmt: tfmt }));
+      blocks.push(...this.blocksOf(body, 'Normal', { width: W - 2 * pad }));
+    }
+    const before = this.len(o('before skip') || '0pt');
+    if (before) this.pending.before = before;
+    this.addBlock({ t: 'table', rows: [{ cells: [{ blocks, borders: b, shd, vAlign: 'top' }] }], cols: [W], padding: pad });
+    this.pending.noIndent = true;
+    const after = this.len(o('after skip') || '0pt');
+    if (after) this.pending.before = after;
+  },
+
+  /** A minipage / subfigure: side by side with its neighbours (a borderless
+   *  table row), unless text separates them. */
+  miniBox(width, fill, sideBySide = true) {
+    const W = this.container.width || this.geom.textWidth;
+    const w = width || W;
+    const blocks = [];
+    const savedPar = this.par, savedPending = this.pending, align = this.top.align;
+    this.par = null;
+    this.pending = { before: null, pageBreak: false, noIndent: true };
+    this.cont.push({ blocks, kind: 'cell', parStyle: 'Normal', width: w });
+    const n = this.fmt.length;
+    this.fmt.push({ ...this.top });
+    try { fill(); this.endPar(); } finally { this.fmt.length = n; this.cont.pop(); this.par = savedPar; this.pending = savedPending; }
+    // an \hfill or \quad between two boxes is the gap of the row, not text
+    if (this.par && this.lastMini && this.par.runs.every((r) => r.t === 'tab' || (r.t === 'text' && !r.text.replace(/[\s\u00a0\u2000-\u200b]/g, '')))) {
+      const bl = this.container.blocks;
+      const i = bl.lastIndexOf(this.par);
+      if (i >= 0 && bl[i - 1] === this.lastMini) { bl.splice(i, 1); this.par = null; this.lastMini.spread = true; }
+    }
+    // reuse the row of the minipage just before, if nothing came in between
+    const prev = this.container.blocks[this.container.blocks.length - 1];
+    const cell = { blocks, vAlign: 'top' };
+    if (sideBySide && prev && prev.t === 'table' && prev.mini && !this.par && this.lastMini === prev) {
+      prev.rows[0].cells.push(cell);
+      prev.cols.push(w);
+      // \hfill between the boxes: they share the whole line, as on paper
+      if (prev.spread) { const sum = prev.cols.reduce((a, b) => a + b, 0); if (sum < W) prev.cols = prev.cols.map((c) => (c * W) / sum); }
+    } else {
+      this.endPar();
+      const t = { t: 'table', mini: true, rows: [{ cells: [cell] }], cols: [w], jc: align === 'center' ? 'center' : undefined, padding: 2 };
+      this.container.blocks.push(t);
+      this.lastMini = t;
+      return;
+    }
+    this.lastMini = prev;
+  },
+});

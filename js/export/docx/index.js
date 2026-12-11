@@ -1,0 +1,476 @@
+/* LaTeX project → .docx. The entry point.
+ *
+ *   exportDocx({ io, work, root, stem, project, searchDirs }) → { bytes, warnings }
+ *
+ * `work` is the folder LaTeX compiled in (Pyx's working directory), `root` the
+ * compiled root file relative to it (`<name>.build.tex`, every \py{} already
+ * replaced by its value), `stem` the job name (`<stem>.pdf`, `.aux`, `.toc`…),
+ * `project` the user's folder. `io` reaches the disk and the PDF renderer:
+ *   readText(path) → string|null          readBinary(path) → Uint8Array|null
+ *   pdf: { doc, OPS } | null               (a pdf.js document and its OPS)
+ *   gunzip(bytes) → string                 (for the .synctex.gz)
+ *   renderRegion(page, {x0,y0,x1,y1}) → { bytes, w, h } | null   (PNG, points; trimmed)
+ *   renderPdfFile(path) → { bytes, w, h } | null                   (a PDF image, page 1)
+ * Everything is read first; the conversion itself is synchronous. */
+import { Converter } from './convert.js';
+import './h-text.js';
+import './h-structure.js';
+import './h-math.js';
+import './h-lists.js';
+import './h-floats.js';
+import './h-images.js';
+import './h-tables.js';
+import './h-refs.js';
+import './h-verbatim.js';
+import { CROP_ENVS } from './h-floats.js';
+import { parseBiblatexBbl } from './h-refs.js';
+import { COVER } from './h-structure.js';
+import { parseAux, parseContents } from './aux.js';
+import { PdfIndex } from './measure.js';
+import { probePdf } from './pdf-probe.js';
+import { Macros } from './macros.js';
+import { Colors } from './colors.js';
+import { defaultNames, wordLang } from './symbols.js';
+import { buildStyles } from './styles.js';
+import { buildDocx } from './ooxml.js';
+import { parseSynctex, regionFor } from './synctex.js';
+import { stripComments, Src } from './reader.js';
+import { readGroups } from './tex-util.js';
+
+/* ---------- paths ---------- */
+const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/\.(?=\/)/g, '').replace(/^\.\//, '');
+const dirOf = (p) => { const s = norm(p); const i = s.lastIndexOf('/'); return i < 0 ? '' : s.slice(0, i); };
+const isAbs = (p) => /^([A-Za-z]:)?\//.test(norm(p));
+function join(a, b) {
+  b = norm(b);
+  if (!a || isAbs(b)) return b;
+  const parts = `${norm(a).replace(/\/+$/, '')}/${b}`.split('/');
+  const out = [];
+  for (const s of parts) {
+    if (s === '..' && out.length && out[out.length - 1] !== '..' && !/^[A-Za-z]:$/.test(out[out.length - 1])) out.pop();
+    else if (s !== '.') out.push(s);
+  }
+  return out.join('/');
+}
+const unique = (a) => [...new Set(a.filter((x) => x != null).map(norm))];
+
+/* ---------- the preamble ---------- */
+/** \cmd[opt]{arg} occurrences in the (comment-free) text. */
+function commands(text, name) {
+  const out = [];
+  const re = new RegExp(`\\\\${name}\\*?\\s*(\\[[^\\]]*\\])?\\s*\\{`, 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    const r = readGroups(text, m.index + m[0].length - 1, 1);
+    if (!r) continue;
+    out.push({ opt: m[1] ? m[1].slice(1, -1) : '', arg: r.args[0], at: m.index, end: r.end });
+  }
+  return out;
+}
+
+function readPreamble(pre) {
+  const t = stripComments(pre);
+  const dc = commands(t, 'documentclass')[0] || { opt: '', arg: 'article' };
+  const pkgs = new Map();
+  for (const c of [...commands(t, 'usepackage'), ...commands(t, 'RequirePackage')]) {
+    for (const n of c.arg.split(',').map((s) => s.trim()).filter(Boolean)) pkgs.set(n, [pkgs.get(n), c.opt].filter(Boolean).join(','));
+  }
+  return { cls: dc.arg.trim(), opts: dc.opt, pkgs };
+}
+
+function languageOf(doc, pre, auxLang) {
+  if (auxLang) return auxLang;
+  const t = stripComments(pre);
+  const poly = /\\setmainlanguage\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(t);
+  if (poly) return poly[1].trim();
+  const opts = [doc.pkgs.get('babel') || '', doc.opts].join(',').split(',').map((s) => s.trim()).filter((s) => /^[a-zA-Z]+$/.test(s));
+  const langs = opts.filter((s) => s in LANGS);
+  return langs.length ? langs[langs.length - 1] : 'english';
+}
+const LANGS = Object.fromEntries('spanish mexican english american USenglish british UKenglish french german ngerman italian portuguese brazilian catalan galician basque dutch polish russian swedish'.split(' ').map((k) => [k, 1]));
+
+/* ---------- reading the tree ---------- */
+const INPUT_RE = /\\(input|include|subfile|InputIfFileExists|includeonly_)\s*\{([^}]*)\}|\\(import|subimport|inputfrom|subinputfrom|includefrom|subincludefrom)\*?\s*\{([^}]*)\}\s*\{([^}]*)\}/g;
+
+/** Image natural size in points from the file header (PNG / JPEG / GIF / BMP). */
+export function imageSize(b) {
+  if (!b || b.length < 24) return null;
+  const u32 = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const u16 = (i) => (b[i] << 8) | b[i + 1];
+  if (b[0] === 0x89 && b[1] === 0x50) {
+    const w = u32(16), h = u32(20);
+    let dpiX = 72, dpiY = 72;
+    // pHYs: pixels per metre
+    for (let i = 8; i + 12 < b.length;) {
+      const len = u32(i), type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (type === 'pHYs' && b[i + 16] === 1) { dpiX = u32(i + 8) * 0.0254 || 72; dpiY = u32(i + 12) * 0.0254 || 72; break; }
+      if (type === 'IDAT' || type === 'IEND') break;
+      i += 12 + len;
+    }
+    return { w: (w * 72) / dpiX, h: (h * 72) / dpiY, ext: 'png' };
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let dpiX = 72, dpiY = 72;
+    for (let i = 2; i + 9 < b.length;) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      const len = u16(i + 2);
+      if (m === 0xe0 && b[i + 4] === 0x4a && b[i + 5] === 0x46) {
+        const unit = b[i + 11], dx = u16(i + 12), dy = u16(i + 14);
+        if (unit === 1 && dx > 1) { dpiX = dx; dpiY = dy || dx; } else if (unit === 2 && dx > 1) { dpiX = dx * 2.54; dpiY = (dy || dx) * 2.54; }
+      }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+        const h = u16(i + 5), w = u16(i + 7);
+        return { w: (w * 72) / dpiX, h: (h * 72) / dpiY, ext: 'jpeg' };
+      }
+      i += 2 + len;
+    }
+    return null;
+  }
+  if (b[0] === 0x47 && b[1] === 0x49) return { w: b[6] | (b[7] << 8), h: b[8] | (b[9] << 8), ext: 'gif' };
+  if (b[0] === 0x42 && b[1] === 0x4d) return { w: (b[18] | (b[19] << 8)) * 0.75, h: Math.abs((b[22] | (b[23] << 8)) << 16 >> 16) * 0.75, ext: 'bmp' };
+  return null;
+}
+
+/** 1-based line of offset `i` in `s`. */
+const lineAt = (s, i) => { let n = 1; for (let k = 0; k < i; k++) if (s.charCodeAt(k) === 10) n++; return n; };
+
+/** The crop envs (outermost only) and every \includegraphics, in order, with line ranges. */
+/** Commands whose definition draws a picture LaTeX builds (\newcommand{\logo}{\begin{tikzpicture}…}):
+ *  each use in the text is a piece to copy from the PDF. */
+function cropMacros(texts) {
+  const names = new Set();
+  const envRe = new RegExp(`\\\\begin\\s*\\{(?:${CROP_ENVS.map((e) => e.replace('*', '\\*')).join('|')})\\}|\\\\tikz\\b(?!picture)`);
+  for (const t of texts) {
+    const s = stripComments(t.text);
+    const re = /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|(?:New|Renew|Declare)DocumentCommand)\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?|\\[gex]?def\s*\\([A-Za-z@]+)/g;
+    let m;
+    while ((m = re.exec(s))) {
+      const src = new Src(s.slice(m.index + m[0].length, m.index + m[0].length + 20000));
+      if (m[2]) { while (!src.done && src.s[src.i] !== '{') src.i++; }
+      else if (/DocumentCommand/.test(m[0])) src.readArg();
+      else { src.readOpt(); src.readOpt(); }
+      const body = src.readArg();
+      // a picture of its own, not an inline \tikz key or button
+      if (envRe.test(body) && /\\begin\s*\{/.test(body)) names.add(m[1] || m[2]);
+    }
+  }
+  return names;
+}
+
+function cropSpots(text, bodyLine = 1, macros = new Set()) {
+  const t = stripComments(text);
+  const spots = [];
+  if (macros.size) {
+    // uses of drawing commands, in the body (the definitions themselves are never typeset)
+    const callRe = new RegExp(`\\\\(${[...macros].join('|')})(?![A-Za-z@])`, 'g');
+    for (const m of t.matchAll(callRe)) {
+      const l = lineAt(t, m.index);
+      if (l >= bodyLine) spots.push({ kind: 'tikzpicture', from: l, to: l, at: m.index });
+    }
+  }
+  const re = /\\begin\s*\{([A-Za-z*]+)\}|\\includegraphics\*?\s*(\[[^\]]*\])?\s*\{([^}]*)\}/g;
+  const want = new Set([...CROP_ENVS, 'algorithm', 'titlepage']);
+  let m, skipTo = -1;
+  while ((m = re.exec(t))) {
+    if (m.index < skipTo) continue;
+    if (m[1]) {
+      const name = m[1];
+      if (!want.has(name)) continue;
+      if (name === 'titlepage') {
+        // only a drawn cover is copied from the PDF (a plain title page converts as text)
+        const end = t.indexOf('\\end{titlepage}', m.index);
+        if (end < 0 || !COVER.test(t.slice(m.index, end))) continue;
+      }
+      const endRe = new RegExp(`\\\\end\\s*\\{${name.replace('*', '\\*')}\\}`, 'g');
+      // nested envs of the same name: count begins
+      let depth = 1, k = m.index + m[0].length;
+      const both = new RegExp(`\\\\(begin|end)\\s*\\{${name.replace('*', '\\*')}\\}`, 'g');
+      both.lastIndex = k;
+      let e;
+      while (depth && (e = both.exec(t))) { depth += e[1] === 'begin' ? 1 : -1; k = e.index + e[0].length; }
+      void endRe;
+      if (lineAt(t, m.index) >= bodyLine) spots.push({ kind: name, from: lineAt(t, m.index), to: lineAt(t, k), at: m.index });
+      // algorithm floats keep their caption: only the inside is cropped, and the inside is skipped
+      skipTo = k;
+    } else {
+      const l = lineAt(t, m.index);
+      spots.push({ kind: 'includegraphics', file: m[3].trim(), from: l, to: l, at: m.index });
+    }
+  }
+  // a drawing command inside a copied environment is part of that copy
+  const envs = spots.filter((p) => p.kind !== 'includegraphics' && p.to > p.from);
+  return spots.filter((p) => !(p.kind === 'tikzpicture' && p.from === p.to && envs.some((e) => e !== p && e.from <= p.from && e.to >= p.to)))
+    .sort((a, b) => a.at - b.at);
+}
+
+/* ---------- export ---------- */
+export async function exportDocx({ io, work, root, stem, project, searchDirs = [], onProgress = () => {} }) {
+  const read = async (p) => { try { return await io.readText(p); } catch (_) { return null; } };
+  const readBin = async (p) => { try { return await io.readBinary(p); } catch (_) { return null; } };
+  const rootPath = join(work, root);
+  const rootText = await read(rootPath);
+  if (rootText == null) throw new Error('No se encontró el documento compilado. Compila antes de exportar.');
+  stem ||= norm(root).split('/').pop().replace(/(\.build)?\.(tex|pltx)$/i, '');
+  const out = (ext) => join(work, `${stem}.${ext}`);
+  onProgress('Leyendo el proyecto…');
+
+  // preamble / body
+  // \begin{document} outside a comment, found in the text itself (offsets must match)
+  const notCommented = (txt, re) => {
+    for (const m of txt.matchAll(re)) {
+      const ls = txt.lastIndexOf('\n', m.index) + 1;
+      if (!/(^|[^\\])(\\\\)*%/.test(txt.slice(ls, m.index))) return m;
+    }
+    return null;
+  };
+  const bd = notCommented(rootText, /\\begin\s*\{document\}/g);
+  const preamble = bd ? rootText.slice(0, bd.index) : '';
+  let body = bd ? rootText.slice(bd.index + bd[0].length) : rootText;
+  const ed = notCommented(body, /\\end\s*\{document\}/g);
+  if (ed) body = body.slice(0, ed.index);
+  const preLines = bd ? lineAt(rootText, bd.index + bd[0].length) - 1 : 0;
+
+  // what LaTeX wrote
+  let auxText = (await read(out('aux'))) || '';
+  for (const m of auxText.matchAll(/\\@input\{([^}]*)\}/g)) auxText += `\n${(await read(join(work, m[1]))) || ''}`;
+  const aux = parseAux(auxText);
+  const contents = {
+    toc: parseContents((await read(out('toc'))) || ''),
+    lof: parseContents((await read(out('lof'))) || ''),
+    lot: parseContents((await read(out('lot'))) || ''),
+  };
+  const bblText = (await read(out('bbl'))) || '';
+  const biblatexEntries = /\\entry\{/.test(bblText) ? parseBiblatexBbl(bblText) : [];
+  const biblatex = new Map(biblatexEntries.map((e) => [e.key, { num: e.num, year: e.year, short: e.short, long: e.short, alpha: e.alpha }]));
+
+  const doc = readPreamble(preamble);
+  const lang = languageOf(doc, preamble, aux.language);
+
+  // the PDF: the looks
+  let pdf = null;
+  if (io.pdf) {
+    onProgress('Midiendo el PDF…');
+    try { pdf = new PdfIndex(await probePdf(io.pdf.doc, io.pdf.OPS)); } catch (e) { pdf = null; }
+  }
+
+  // every file of the tree, read now
+  const dirs = unique([work, project, ...searchDirs]);
+  const inputs = new Map(); // key (as written, normalised) → { text, path }
+  const texts = [{ text: rootText, path: rootPath }];
+  const findFile = async (name, from, exts) => {
+    const bases = unique([dirOf(from), ...dirs]);
+    for (const b of bases) for (const e of exts) {
+      const p = join(b, name + e);
+      const t = await read(p);
+      if (t != null) return { text: t, path: p };
+    }
+    return null;
+  };
+  const scan = async (text, from, depth = 0) => {
+    if (depth > 20) return;
+    for (const m of stripComments(text).matchAll(INPUT_RE)) {
+      const name = norm(m[2] ?? `${m[4].replace(/\/?$/, '/')}${m[5]}`).trim();
+      if (!name || inputs.has(name)) continue;
+      const hit = await findFile(name, from, /\.(tex|pltx|sty|cls|tikz|pgf|txt)$/i.test(name) ? [''] : ['.tex', '', '.build.tex', '.tikz']);
+      inputs.set(name, hit);
+      if (hit) { texts.push(hit); await scan(hit.text, hit.path, depth + 1); }
+    }
+  };
+  await scan(rootText, rootPath);
+
+  // the document's own packages and class (macros defined there)
+  const localDefs = [];
+  for (const [name] of doc.pkgs) {
+    const hit = await findFile(name, rootPath, ['.sty']);
+    if (hit) localDefs.push(hit);
+  }
+  const cls = await findFile(doc.cls, rootPath, ['.cls']);
+  if (cls) localDefs.unshift(cls);
+
+  // images
+  onProgress('Leyendo las imágenes…');
+  const gp = commands(stripComments(preamble), 'graphicspath')[0];
+  const gdirs = gp ? [...gp.arg.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]) : [];
+  const images = new Map();
+  const needCrop = new Set();
+  const loadImage = async (file, from) => {
+    const key = norm(file).toLowerCase();
+    if (images.has(key) && (images.get(key).bytes || images.get(key).crop)) return;
+    const bases = unique([dirOf(from), ...dirs, ...gdirs.flatMap((g) => dirs.map((d) => join(d, g)))]);
+    const exts = /\.[a-z0-9]{2,4}$/i.test(file) ? [''] : ['.png', '.jpg', '.jpeg', '.pdf', '.eps', '.gif', '.bmp', ''];
+    let info = null;
+    outer: for (const b of bases) for (const e of exts) {
+      const p = join(b, file + e);
+      if (/\.(pdf|eps|ps|svg)$/i.test(p)) {
+        const bytes = await readBin(p);
+        if (!bytes) continue;
+        let r = null;
+        if (/\.pdf$/i.test(p) && io.renderPdfFile) { try { r = await io.renderPdfFile(p); } catch (_) { r = null; } }
+        info = r ? { bytes: r.bytes, w: r.w, h: r.h, ext: 'png' } : { bytes: null, path: p };
+        break outer;
+      }
+      const bytes = await readBin(p);
+      if (!bytes) continue;
+      const sz = imageSize(bytes);
+      if (!sz) continue;
+      info = { bytes, w: sz.w, h: sz.h, ext: sz.ext };
+      break outer;
+    }
+    images.set(key, info || { bytes: null });
+    if (!info || !info.bytes) needCrop.add(key);
+  };
+  for (const t of texts) {
+    for (const m of stripComments(t.text).matchAll(/\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}#]*)\}/g)) await loadImage(m[1].trim(), t.path);
+  }
+
+  // pieces cropped from the PDF (TikZ, algorithms, images Word cannot show)
+  const crops = new Map();
+  if (pdf && io.renderRegion) {
+    let syn = null;
+    const gz = await readBin(out('synctex.gz'));
+    if (gz && io.gunzip) { try { syn = parseSynctex(await io.gunzip(gz)); } catch (_) { syn = null; } }
+    if (!syn) { const plain = await read(out('synctex')); if (plain) syn = parseSynctex(plain); }
+    if (syn) {
+      onProgress('Recortando figuras del PDF…');
+      const drawCmds = cropMacros([...localDefs, ...texts.map((t) => (t.path === rootPath ? { ...t, text: preamble } : t))]);
+      for (const t of texts) {
+        const bodyLine = t.path === rootPath ? preLines + 1 : /\.(sty|cls)$/i.test(t.path) ? Infinity : 1;
+        for (const s of cropSpots(t.text, bodyLine, drawCmds)) {
+          const key = `${t.path}\u0000${s.kind}`;
+          if (!crops.has(key) && s.kind !== 'includegraphics') crops.set(key, []);
+          const q = crops.get(key);
+          const ikey = s.kind === 'includegraphics' ? norm(s.file).toLowerCase() : null;
+          // an image Word cannot show (EPS, a PDF with no renderer): the area it took in the PDF
+          if (ikey && (!needCrop.has(ikey) || images.get(ikey)?.crop)) continue;
+          let r = regionFor(syn, t.path, s.from, s.to);
+          if (s.kind === 'titlepage') {
+            // the whole page the cover is on
+            const page = r ? r.page : 1;
+            const pg = pdf.pages[page - 1];
+            r = pg ? { page, x0: 0, y0: 0, x1: pg.w, y1: pg.h, whole: true } : null;
+          }
+          let png = null;
+          if (r) { try { png = await io.renderRegion(r.page, r, { trim: !r.whole }); } catch (_) { png = null; } }
+          const crop = png ? { bytes: png.bytes, w: png.w, h: png.h, name: s.file || s.kind } : null;
+          if (ikey) { if (crop) images.set(ikey, { ...(images.get(ikey) || {}), crop }); continue; }
+          q.push(crop || { bytes: null });
+        }
+      }
+    }
+  }
+
+  // equation numbers as the PDF prints them, at the right margin
+  const eqTags = [];
+  if (pdf) {
+    for (const l of pdf.lines) {
+      if (/^\(\S{1,12}\)$/.test(l.text.replace(/\s+/g, '')) && Math.abs(l.x1 - pdf.geometry.right) < 3) eqTags.push(l.text.replace(/\s+/g, ''));
+      else {
+        // a tag at the end of a line that also holds the formula
+        const last = l.items[l.items.length - 1];
+        const m = last && /^\((\S{1,12})\)$/.exec(last.str.trim());
+        if (m && Math.abs(last.x + last.w - pdf.geometry.right) < 3 && l.items.length > 1) eqTags.push(`(${m[1]})`);
+      }
+    }
+  }
+
+  // fonts
+  const opts = doc.opts.split(',').map((s) => s.trim());
+  const sizeOpt = opts.map((o) => /^(\d+(?:\.\d+)?)pt$/.exec(o)).find(Boolean);
+  const bodySize = pdf ? pdf.body.size : sizeOpt ? +sizeOpt[1] : 10;
+  const bodyFamily = pdf ? pdf.body.family : 'Latin Modern Roman';
+  const faceOf = (test, dflt) => {
+    if (!pdf) return dflt;
+    const by = new Map();
+    for (const l of pdf.lines) for (const it of l.items) if (test(it.font)) by.set(it.font.family, (by.get(it.font.family) || 0) + it.str.length);
+    const top = [...by].sort((a, b) => b[1] - a[1])[0];
+    return top ? top[0] : dflt;
+  };
+  const isLM = /Latin Modern|CMU|Computer Modern/.test(bodyFamily);
+  const faces = {
+    mono: faceOf((f) => f.mono, isLM ? 'Latin Modern Mono' : 'Courier New'),
+    sans: faceOf((f) => /Sans|Arial|Helvet|Heros|Biolinum|Adventor|Calibri|Source Sans|Fira Sans|Open Sans|Roboto/i.test(f.family) && !f.mono, isLM ? 'Latin Modern Sans' : 'Arial'),
+  };
+
+  const geom = pdf ? { ...pdf.geometry } : (() => {
+    const w = /landscape/.test(doc.opts) ? 841.89 : 595.28, h = /landscape/.test(doc.opts) ? 595.28 : 841.89;
+    const tw = bodySize >= 12 ? 390 : bodySize >= 11 ? 360 : 345;
+    const left = (w - tw) / 2;
+    return { w, h, left, right: left + tw, textWidth: tw, top: 100, bottom: 120 };
+  })();
+  geom.textHeight = geom.h - geom.top - geom.bottom;
+  const para = pdf ? { ...pdf.para } : { pitch: bodySize * 1.2, indent: bodySize * 1.5, parskip: 0 };
+
+  const hasChapters = /book|report|scrbook|scrreprt|memoir|thesis|tesis|scrbook/i.test(doc.cls) || /\\chapter\b/.test(stripComments(body));
+  const hasParts = /\\part\b/.test(stripComments(texts.map((t) => t.text).join('\n')));
+  const colorlinks = /colorlinks\s*(=\s*true)?\s*[,}\]]/.test(stripComments(preamble)) || /colorlinks/.test(doc.pkgs.get('hyperref') || '');
+  const hcol = (k, d) => { const m = new RegExp(`${k}\\s*=\\s*\\{?([\\w!.]+)`).exec(stripComments(preamble)); return m ? m[1] : d; };
+
+  const convert = (finalPass) => {
+    if (pdf) pdf.cursor = 0;
+    const conv = new Converter({
+      io, aux, contents, bbl: bblText, bblText, pdf, doc, lang,
+      names: defaultNames(lang), macros: new Macros(), colors: new Colors(),
+      geom, faces, bodySize, bodyFamily, para,
+      theorems: new Map(), thCount: {}, capCount: {}, si: { decimal: /^(spanish|french|german|ngerman|italian|portuguese|brazilian|catalan|galician|dutch|polish|russian)/.test(lang) ? ',' : '.', perMode: 'power' },
+      linkColors: null, measured: {}, usedHeadings: new Set(), headings: [], numbering: { abstracts: [], nums: [] },
+      hasChapters, hasParts, indentAfterHeading: /^(spanish|french)/.test(lang) || doc.pkgs.has('indentfirst'),
+      spanishQuotes: /^spanish/.test(lang) && !/es-noquoting/.test(doc.pkgs.get('babel') || ''),
+      images, crops, eqTags, biblatex, biblatexEntries,
+      resolveInput: (name) => inputs.get(norm(name).trim()) || null,
+      file: rootPath, wordLang: wordLang(lang),
+    });
+    if (colorlinks) {
+      conv.linkColors = { link: conv.colors.hex(hcol('linkcolor', 'red')), cite: conv.colors.hex(hcol('citecolor', 'green')), url: conv.colors.hex(hcol('urlcolor', 'magenta')) };
+    }
+
+    // the preamble and the local packages define macros, colours, theorems, the title
+    onProgress('Convirtiendo…');
+    const sink = { blocks: [], kind: 'preamble', width: geom.textWidth };
+    conv.cont.push(sink);
+    for (const d of localDefs) { try { conv.exec(new conv.Src(d.text, d.path)); } catch (e) { conv.warn(`No se pudo leer ${d.path}: ${e.message}`); } }
+    try { conv.exec(new conv.Src(preamble, rootPath)); } catch (e) { conv.warn(`Preámbulo: ${e.message}`); }
+    conv.endPar();
+    conv.cont.pop();
+    conv.par = null;
+    conv.fmt = [{}];
+    conv.pending = { before: null, pageBreak: false, noIndent: true };
+    // \renewcommand{\figurename}{…} and friends
+    const NAME = { figure: 'figurename', table: 'tablename', contents: 'contentsname', ref: 'refname', bib: 'bibname', lof: 'listfigurename', lot: 'listtablename', abstract: 'abstractname', chapter: 'chaptername', appendix: 'appendixname', part: 'partname', proof: 'proofname' };
+    for (const [k, cs] of Object.entries(NAME)) {
+      const d = conv.macros.cmds.get(cs);
+      if (d && !d.nargs) conv.names[k] = conv.plain(d.body) || conv.names[k];
+    }
+
+    // the document: the body keeps its line numbers (for the crops)
+    conv.exec(new conv.Src('\n'.repeat(preLines) + body, rootPath));
+    conv.endPar();
+    conv.finalPass = finalPass;
+    return conv;
+  };
+  let conv = convert(false);
+  if (conv.missingImages && conv.missingImages.size) {
+    // images named by macros: read now, then convert again with them
+    onProgress('Leyendo las imágenes…');
+    for (const { file, from } of conv.missingImages.values()) await loadImage(file, from);
+  }
+  conv = convert(true);
+
+  // the style sheet from what was measured, and the package
+  onProgress('Generando el .docx…');
+  const pn = pdf && pdf.pageNumber;
+  if (pn) conv.pageNumberFont = { font: pn.family !== bodyFamily ? pn.family : undefined, size: Math.abs(pn.size - bodySize) > 0.2 ? pn.size : undefined };
+  const styles = buildStyles(conv, pdf);
+  const footer = pn && pn.bottom ? {
+    align: pn.align, roman: pn.roman, dist: Math.max(12, geom.h - pn.y - pn.size * 0.3), firstEmpty: !pn.firstPage,
+  } : null;
+  const fonts = unique([bodyFamily, faces.mono, faces.sans, ...styles.list.map((s) => s.f?.font).filter(Boolean)]);
+  const mathFont = (pdf && /Latin Modern|CMU|Computer/.test(bodyFamily)) ? 'Latin Modern Math' : 'Cambria Math';
+  const bytes = buildDocx({
+    body: conv.body, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
+    numbering: conv.numbering, geometry: geom, footer, columns: pdf && pdf.twoColumn,
+    settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, autoHyphenation: true },
+    meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts,
+  });
+  return { bytes, warnings: conv.warnings };
+}

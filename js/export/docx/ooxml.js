@@ -1,0 +1,328 @@
+/* The document model → the parts of a .docx (WordprocessingML).
+ *
+ * Model (built by convert.js):
+ *   block  { t:'p', style, pPr, runs } | { t:'table', … } | { t:'raw', xml }
+ *   run    { t:'text', text, f } | { t:'math', xml } | { t:'tab' } | { t:'br' }
+ *          | { t:'page' } | { t:'note', id } | { t:'bm', name, id, end }
+ *          | { t:'field', instr, runs, f } | { t:'link', anchor|rid, runs }
+ *          | { t:'img', rid, cx, cy, id, name } | { t:'raw', xml }
+ * Lengths in the model are POINTS; this file converts them (twips = pt·20,
+ * half-points = pt·2, EMU = pt·12700). */
+import { esc } from './xml.js';
+import { zipStore } from './zip.js';
+
+const tw = (pt) => Math.round(pt * 20);
+const hp = (pt) => Math.max(2, Math.round(pt * 2));
+const hex = (c) => String(c || '000000').replace('#', '').toUpperCase();
+
+const NS = 'xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" mc:Ignorable="w14"';
+const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+
+/* ---------- run properties ---------- */
+export function rPr(f = {}) {
+  if (!f) return '';
+  const p = [];
+  if (f.style) p.push(`<w:rStyle w:val="${esc(f.style)}"/>`);
+  if (f.font) p.push(`<w:rFonts w:ascii="${esc(f.font)}" w:hAnsi="${esc(f.font)}" w:cs="${esc(f.font)}" w:eastAsia="${esc(f.font)}"/>`);
+  if (f.b !== undefined) p.push(f.b ? '<w:b/><w:bCs/>' : '<w:b w:val="0"/><w:bCs w:val="0"/>');
+  if (f.i !== undefined) p.push(f.i ? '<w:i/><w:iCs/>' : '<w:i w:val="0"/><w:iCs w:val="0"/>');
+  if (f.caps) p.push('<w:caps/>');
+  if (f.sc !== undefined) p.push(f.sc ? '<w:smallCaps/>' : '<w:smallCaps w:val="0"/>');
+  if (f.s) p.push('<w:strike/>');
+  if (f.vanish) p.push('<w:vanish/>');
+  if (f.color) p.push(`<w:color w:val="${hex(f.color)}"/>`);
+  if (f.spacing) p.push(`<w:spacing w:val="${tw(f.spacing)}"/>`);
+  if (f.size) p.push(`<w:sz w:val="${hp(f.size)}"/><w:szCs w:val="${hp(f.size)}"/>`);
+  if (f.highlight) p.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex(f.highlight)}"/>`);
+  if (f.u) p.push(`<w:u w:val="${f.u === true ? 'single' : f.u}"/>`);
+  if (f.va) p.push(`<w:vertAlign w:val="${f.va}"/>`);
+  if (f.border) {
+    // a frame, or (with the fill's colour) the room a painted box leaves around its text
+    const b = f.border === true ? {} : f.border;
+    p.push(`<w:bdr w:val="single" w:sz="${b.sz || 4}" w:space="${b.space ?? 1}" w:color="${b.color ? hex(b.color) : '000000'}"/>`);
+  }
+  return p.length ? `<w:rPr>${p.join('')}</w:rPr>` : '';
+}
+
+/* ---------- paragraph properties ---------- */
+function border(side, b) {
+  if (!b) return '';
+  return `<w:${side} w:val="${b.val || 'single'}" w:sz="${Math.max(2, Math.round((b.width || 0.4) * 8))}" w:space="${Math.round(b.space || 1)}" w:color="${hex(b.color)}"/>`;
+}
+
+export function pPr(style, p = {}, runsXml = '') {
+  const x = [];
+  if (style) x.push(`<w:pStyle w:val="${esc(style)}"/>`);
+  if (p.keepNext) x.push('<w:keepNext/>');
+  if (p.keepLines) x.push('<w:keepLines/>');
+  if (p.pageBreakBefore) x.push('<w:pageBreakBefore/>');
+  if (p.numPr) x.push(`<w:numPr><w:ilvl w:val="${p.numPr.ilvl}"/><w:numId w:val="${p.numPr.numId}"/></w:numPr>`);
+  if (p.border) x.push(`<w:pBdr>${['top', 'left', 'bottom', 'right'].map((s) => border(s, p.border[s])).join('')}</w:pBdr>`);
+  if (p.shd) x.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex(p.shd)}"/>`);
+  if (p.tabs && p.tabs.length) x.push(`<w:tabs>${p.tabs.map((t) => `<w:tab w:val="${t.val}"${t.leader ? ` w:leader="${t.leader}"` : ''} w:pos="${tw(t.pos)}"/>`).join('')}</w:tabs>`);
+  if (p.spacing) {
+    const s = p.spacing;
+    const a = [];
+    if (s.before != null) a.push(`w:before="${tw(Math.max(0, s.before))}"`);
+    if (s.after != null) a.push(`w:after="${tw(Math.max(0, s.after))}"`);
+    if (s.line != null) a.push(`w:line="${tw(s.line)}" w:lineRule="${s.rule || 'atLeast'}"`);
+    if (s.auto != null) a.push(`w:line="${Math.round(s.auto * 240)}" w:lineRule="auto"`);
+    if (a.length) x.push(`<w:spacing ${a.join(' ')}/>`);
+  }
+  if (p.ind) {
+    const i = p.ind;
+    const a = [];
+    if (i.left != null) a.push(`w:left="${tw(i.left)}"`);
+    if (i.right != null) a.push(`w:right="${tw(i.right)}"`);
+    if (i.firstLine != null) a.push(`w:firstLine="${tw(i.firstLine)}"`);
+    if (i.hanging != null) a.push(`w:hanging="${tw(i.hanging)}"`);
+    if (a.length) x.push(`<w:ind ${a.join(' ')}/>`);
+  }
+  if (p.jc) x.push(`<w:jc w:val="${p.jc}"/>`);
+  if (p.outline != null) x.push(`<w:outlineLvl w:val="${p.outline}"/>`);
+  if (p.rPr) x.push(p.rPr);
+  if (p.sectPr) x.push(p.sectPr);
+  return x.length ? `<w:pPr>${x.join('')}</w:pPr>` : '';
+}
+
+/* ---------- runs ---------- */
+const textRun = (text, f) => {
+  // tabs and line breaks inside text become their own elements
+  const parts = String(text).split(/(\t|\n)/);
+  return `<w:r>${rPr(f)}${parts.map((s) => (s === '\t' ? '<w:tab/>' : s === '\n' ? '<w:br/>' : s ? `<w:t xml:space="preserve">${esc(s)}</w:t>` : '')).join('')}</w:r>`;
+};
+
+export function runsXml(runs, ctx) {
+  let out = '';
+  for (const r of runs) {
+    switch (r.t) {
+      case 'text': out += textRun(r.text, r.f); break;
+      case 'math': out += r.xml; break;
+      case 'tab': out += `<w:r>${rPr(r.f)}<w:tab/></w:r>`; break;
+      case 'br': out += '<w:r><w:br/></w:r>'; break;
+      case 'page': out += '<w:r><w:br w:type="page"/></w:r>'; break;
+      case 'col': out += '<w:r><w:br w:type="column"/></w:r>'; break;
+      case 'note': out += `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${r.id}"/></w:r>`; break;
+      case 'bm': out += r.end ? `<w:bookmarkEnd w:id="${r.id}"/>` : `<w:bookmarkStart w:id="${r.id}" w:name="${esc(r.name)}"/>`; break;
+      case 'field':
+        out += `<w:r>${rPr(r.f)}<w:fldChar w:fldCharType="begin"${r.dirty ? ' w:dirty="true"' : ''}/></w:r><w:r>${rPr(r.f)}<w:instrText xml:space="preserve"> ${esc(r.instr)} </w:instrText></w:r><w:r>${rPr(r.f)}<w:fldChar w:fldCharType="separate"/></w:r>${runsXml(r.runs || [], ctx)}<w:r>${rPr(r.f)}<w:fldChar w:fldCharType="end"/></w:r>`;
+        break;
+      case 'link':
+        out += r.anchor
+          ? `<w:hyperlink w:anchor="${esc(r.anchor)}" w:history="1">${runsXml(r.runs, ctx)}</w:hyperlink>`
+          : `<w:hyperlink r:id="${r.rid}" w:history="1">${runsXml(r.runs, ctx)}</w:hyperlink>`;
+        break;
+      case 'img': out += `<w:r>${drawing(r)}</w:r>`; break;
+      case 'raw': out += r.xml; break;
+      default: break;
+    }
+  }
+  return out;
+}
+
+function drawing(r) {
+  const cx = Math.round(r.cx * 12700), cy = Math.round(r.cy * 12700);
+  // a picture fixed on the page, behind the text (a cover drawn over the whole page)
+  const open = r.page
+    ? `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${Math.round((r.x || 0) * 12700)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${Math.round((r.y || 0) * 12700)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>`
+    : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
+  return `<w:drawing>${open}<wp:docPr id="${r.id}" name="${esc(r.name)}" descr="${esc(r.descr || r.name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${r.id}" name="${esc(r.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${r.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>${r.page ? '</wp:anchor>' : '</wp:inline>'}</w:drawing>`;
+}
+
+/* ---------- blocks ---------- */
+export function blocksXml(blocks, ctx) {
+  let out = '';
+  for (const b of blocks) {
+    if (b.t === 'p') {
+      const runs = runsXml(b.runs || [], ctx);
+      out += `<w:p>${pPr(b.style, b.pPr || {})}${runs}</w:p>`;
+    } else if (b.t === 'table') out += tableXml(b, ctx);
+    else if (b.t === 'raw') out += b.xml;
+  }
+  return out;
+}
+
+function cellBorders(bd) {
+  if (!bd) return '';
+  const s = ['top', 'left', 'bottom', 'right'].map((k) => (bd[k] ? border(k, bd[k]) : bd[k] === null ? `<w:${k} w:val="nil"/>` : '')).join('');
+  return s ? `<w:tcBorders>${s}</w:tcBorders>` : '';
+}
+
+/** Characters a cell shows (for its natural width). */
+function cellChars(b) {
+  if (!b || b.t !== 'p') return 0;
+  let n = 0;
+  for (const r of b.runs || []) {
+    if (r.t === 'text') n += r.text.length * (r.f && r.f.size ? r.f.size / 10 : 1);
+    else if (r.t === 'math' || r.t === 'raw') n += String(r.xml).replace(/<[^>]+>/g, '').length * 1.1;
+    else if (r.t === 'field' || r.t === 'link') n += (r.runs || []).reduce((s, x) => s + (x.text ? x.text.length : 2), 0);
+    else if (r.t === 'img') n += r.cx / 5;
+  }
+  return n;
+}
+
+function tableXml(t, ctx) {
+  const ncols = Math.max(1, ...t.rows.map((r) => r.cells.reduce((n, c) => n + (c.span || 1), 0)));
+  let widths = t.cols && t.cols.length === ncols ? t.cols : null;
+  // columns with no stated width (l, c, r): as wide as their widest cell, as in LaTeX
+  if (!t.widthPct && (!widths || widths.some((w) => !w))) {
+    const pad = t.padding ?? 6;
+    const em = (ctx.bodySize || 10) * 0.6;
+    const nat = Array(ncols).fill(0);
+    for (const r of t.rows) {
+      let col = 0;
+      for (const c of r.cells) {
+        const span = c.span || 1;
+        if (span === 1 && !c.merge) nat[col] = Math.max(nat[col], ...((c.blocks || []).map((b) => cellChars(b))).map((n) => n * em));
+        col += span;
+      }
+    }
+    const est = nat.map((n, i) => (widths && widths[i]) || Math.max(n + 2 * pad + 2, 18));
+    const sum = est.reduce((a, b) => a + b, 0);
+    const max = ctx.textWidth || 450;
+    widths = sum > max ? est.map((w) => (w * max) / sum) : est;
+  }
+  const tblW = t.widthPct ? `<w:tblW w:w="${Math.round(t.widthPct * 50)}" w:type="pct"/>` : widths && widths.every((w) => w) ? `<w:tblW w:w="${widths.reduce((s, w) => s + tw(w), 0)}" w:type="dxa"/>` : '<w:tblW w:w="0" w:type="auto"/>';
+  const grid = `<w:tblGrid>${Array.from({ length: ncols }, (_, i) => `<w:gridCol w:w="${widths && widths[i] ? tw(widths[i]) : Math.round(tw(ctx.textWidth || 450) / ncols)}"/>`).join('')}</w:tblGrid>`;
+  const borders = t.borders === 'grid'
+    ? '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders>'
+    : '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
+  const pad = t.padding ?? 3;
+  let out = `<w:tbl><w:tblPr><w:tblStyle w:val="LaTeXTable"/>${tblW}${t.jc ? `<w:jc w:val="${t.jc}"/>` : ''}${borders}<w:tblLayout w:type="${widths && widths.every((w) => w) ? 'fixed' : 'autofit'}"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(pad)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(pad)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${grid}`;
+  for (const row of t.rows) {
+    out += `<w:tr><w:trPr>${row.header ? '<w:tblHeader/>' : ''}<w:cantSplit/>${row.height ? `<w:trHeight w:val="${tw(row.height)}"/>` : ''}</w:trPr>`;
+    let col = 0;
+    for (const c of row.cells) {
+      const span = c.span || 1;
+      const w = widths ? widths.slice(col, col + span).reduce((s, x) => s + (x || 0), 0) : 0;
+      col += span;
+      const tcPr = `<w:tcPr>${w ? `<w:tcW w:w="${tw(w)}" w:type="dxa"/>` : '<w:tcW w:w="0" w:type="auto"/>'}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${c.vmerge ? `<w:vMerge${c.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${cellBorders(c.borders)}${c.shd ? `<w:shd w:val="clear" w:color="auto" w:fill="${hex(c.shd)}"/>` : ''}${c.noWrap ? '<w:noWrap/>' : ''}<w:vAlign w:val="${c.vAlign || 'center'}"/></w:tcPr>`;
+      const inner = blocksXml(c.blocks && c.blocks.length ? c.blocks : [{ t: 'p', style: 'TableText', runs: [] }], ctx);
+      out += `<w:tc>${tcPr}${inner}</w:tc>`;
+    }
+    out += '</w:tr>';
+  }
+  return out + '</w:tbl>';
+}
+
+/* ---------- styles ---------- */
+function styleXml(id, name, { type = 'paragraph', basedOn, next, pPr: pp = '', rPr: rp = '', qFormat = true, link, ui = 99, def = false, custom = false } = {}) {
+  return `<w:style w:type="${type}" w:styleId="${id}"${def ? ' w:default="1"' : ''}${custom ? ' w:customStyle="1"' : ''}><w:name w:val="${esc(name)}"/>${basedOn ? `<w:basedOn w:val="${basedOn}"/>` : ''}${next ? `<w:next w:val="${next}"/>` : ''}${link ? `<w:link w:val="${link}"/>` : ''}<w:uiPriority w:val="${ui}"/>${qFormat ? '<w:qFormat/>' : ''}${pp}${rp}</w:style>`;
+}
+
+/** styles.xml from measured looks. `S` is the style sheet built by index.js. */
+export function stylesXml(S) {
+  const body = S.body;
+  const lang = S.lang || 'es-ES';
+  let out = `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${esc(body.family)}" w:hAnsi="${esc(body.family)}" w:cs="${esc(body.family)}" w:eastAsia="${esc(body.family)}"/><w:sz w:val="${hp(body.size)}"/><w:szCs w:val="${hp(body.size)}"/><w:lang w:val="${lang}" w:eastAsia="${lang}" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`;
+  for (const st of S.list) {
+    const f = st.f || {};
+    const pp = pPr(null, st.p || {});
+    out += styleXml(st.id, st.name, { type: st.type || 'paragraph', basedOn: st.basedOn, next: st.next, pPr: pp, rPr: rPr(f), qFormat: st.q !== false, ui: st.ui ?? 99, def: st.def, custom: st.custom });
+  }
+  // table style used by every table (no borders of its own: cells carry them)
+  out += '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>';
+  out += '<w:style w:type="table" w:customStyle="1" w:styleId="LaTeXTable"><w:name w:val="LaTeX Table"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="99"/><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:tblPr/></w:style>';
+  return out + '</w:styles>';
+}
+
+/* ---------- numbering (lists) ---------- */
+export function numberingXml(abstracts, nums) {
+  let out = `${HEAD}<w:numbering ${NS}>`;
+  for (const a of abstracts) {
+    out += `<w:abstractNum w:abstractNumId="${a.id}"><w:multiLevelType w:val="multilevel"/>`;
+    a.levels.forEach((l, i) => {
+      out += `<w:lvl w:ilvl="${i}"><w:start w:val="${l.start || 1}"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="${esc(l.text)}"/><w:lvlJc w:val="${l.jc || 'right'}"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="${tw(l.left)}"/></w:tabs><w:ind w:left="${tw(l.left)}" w:hanging="${tw(l.hanging)}"/></w:pPr>${l.font || l.f ? rPr({ font: l.font, ...(l.f || {}) }) : ''}</w:lvl>`;
+    });
+    out += '</w:abstractNum>';
+  }
+  for (const n of nums) {
+    out += `<w:num w:numId="${n.id}"><w:abstractNumId w:val="${n.abstract}"/>${n.restart ? `<w:lvlOverride w:ilvl="${n.level || 0}"><w:startOverride w:val="${n.start || 1}"/></w:lvlOverride>` : ''}</w:num>`;
+  }
+  return out + '</w:numbering>';
+}
+
+/* ---------- the package ---------- */
+function footnotesXml(notes, ctx) {
+  let out = `${HEAD}<w:footnotes ${NS}><w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>`;
+  for (const n of notes) {
+    const blocks = n.blocks.length ? n.blocks : [{ t: 'p', style: 'FootnoteText', runs: [] }];
+    // the mark goes at the start of the first paragraph
+    const first = blocks[0];
+    const mark = { t: 'raw', xml: '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>' };
+    const withMark = [{ ...first, style: first.style || 'FootnoteText', runs: [mark, ...(first.runs || [])] }, ...blocks.slice(1)];
+    out += `<w:footnote w:id="${n.id}">${blocksXml(withMark, ctx)}</w:footnote>`;
+  }
+  return out + '</w:footnotes>';
+}
+
+function footerXml(pn) {
+  const jc = pn.align === 'outside' ? 'right' : pn.align;
+  const fmt = pn.roman ? ' \\* roman' : '';
+  return `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/><w:jc w:val="${jc}"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE${fmt} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
+}
+const emptyFooter = () => `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr></w:p></w:ftr>`;
+
+function sectPr(g, ctx) {
+  const ref = ctx.footer ? `<w:footerReference w:type="default" r:id="rIdFtr1"/>${ctx.footer.firstEmpty ? '<w:footerReference w:type="first" r:id="rIdFtr2"/>' : ''}` : '';
+  const footerDist = ctx.footer ? Math.max(0, ctx.footer.dist) : 36;
+  const cols = g.cols ? `<w:cols w:num="${g.cols.count}" w:space="${tw(g.cols.gap)}"/>` : '<w:cols w:space="720"/>';
+  return `<w:sectPr>${ref}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(Math.min(g.top * 0.5, 36))}" w:footer="${tw(footerDist)}" w:gutter="0"/>${cols}${ctx.footer && ctx.footer.firstEmpty ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+}
+
+const CT = {
+  png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', bmp: 'image/bmp', tiff: 'image/tiff', emf: 'image/x-emf',
+};
+
+/**
+ * Build the .docx bytes.
+ * doc: { body, footnotes, media:[{name, bytes, ext, rid}], links:[{rid, url}], styles,
+ *        numbering:{abstracts, nums}, geometry, footer, settings:{lang, mathFont}, meta:{title, author} }
+ */
+export function buildDocx(doc) {
+  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, bodySize: doc.styles?.body?.size };
+  const body = blocksXml(doc.body, ctx);
+  const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr({ ...doc.geometry, cols: doc.columns }, ctx)}</w:body></w:document>`;
+  const rels = [
+    '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
+    '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>',
+    '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>',
+    '<Relationship Id="rIdFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
+    '<Relationship Id="rIdFonts" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>',
+    ...(doc.footer ? ['<Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>', '<Relationship Id="rIdFtr2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>'] : []),
+    ...doc.media.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`),
+    ...doc.links.map((l) => `<Relationship Id="${l.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`),
+  ];
+  const exts = [...new Set(doc.media.map((m) => m.ext))];
+  const files = [
+    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${doc.footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
+    { name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
+    { name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(doc.meta.title || '')}</dc:title><dc:creator>${esc(doc.meta.author || '')}</dc:creator></cp:coreProperties>` },
+    { name: 'docProps/app.xml', data: `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Pyx</Application></Properties>` },
+    { name: 'word/document.xml', data: document },
+    { name: 'word/_rels/document.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>` },
+    { name: 'word/styles.xml', data: stylesXml(doc.styles) },
+    { name: 'word/settings.xml', data: settingsXml(doc.settings) },
+    { name: 'word/numbering.xml', data: numberingXml(doc.numbering.abstracts, doc.numbering.nums) },
+    { name: 'word/footnotes.xml', data: footnotesXml(doc.footnotes, ctx) },
+    { name: 'word/fontTable.xml', data: fontTableXml(doc.fonts || []) },
+  ];
+  if (doc.footer) {
+    files.push({ name: 'word/footer1.xml', data: footerXml(doc.footer) });
+    files.push({ name: 'word/footer2.xml', data: emptyFooter() });
+  }
+  for (const m of doc.media) files.push({ name: `word/media/${m.name}`, data: m.bytes });
+  return zipStore(files);
+}
+
+function settingsXml(s = {}) {
+  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:doNotExpandShiftReturn/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
+}
+
+const GENERIC = (f) => (/mono|courier|typewriter|consol/i.test(f) ? ['modern', 'fixed'] : /sans|arial|helvet|heros|biolinum|adventor/i.test(f) ? ['swiss', 'variable'] : ['roman', 'variable']);
+function fontTableXml(fonts) {
+  return `${HEAD}<w:fonts ${NS}>${fonts.map((f) => {
+    const [fam, pitch] = GENERIC(f);
+    return `<w:font w:name="${esc(f)}"><w:charset w:val="00"/><w:family w:val="${fam}"/><w:pitch w:val="${pitch}"/></w:font>`;
+  }).join('')}</w:fonts>`;
+}

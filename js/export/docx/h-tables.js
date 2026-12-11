@@ -1,0 +1,204 @@
+/* Tables: tabular and its relatives, as native Word tables. Rules, column
+ * alignment and widths, spans, colours: everything the source says. */
+import { Converter } from './convert.js';
+import { env } from './h-text.js';
+import { Src, splitRows, splitCells } from './reader.js';
+
+const RULES = { hline: 0.4, toprule: 0.8, midrule: 0.5, bottomrule: 0.8, cline: 0.4, cmidrule: 0.5, specialrule: 0.8, hhline: 0.4, Xhline: 0.8, firsthline: 0.4, lasthline: 0.4 };
+
+/** "l|c|p{3cm}" → [{ align, width, X, left, right, pre }] (vertical rules as counts). */
+export function parseSpec(spec, conv) {
+  const cols = [];
+  const src = new Src(String(spec || ''));
+  let pendingLeft = 0, pre = '';
+  while (!src.done) {
+    const c = src.s[src.i];
+    if (/\s/.test(c)) { src.i++; continue; }
+    src.i++;
+    if (c === '|') { if (cols.length) cols[cols.length - 1].right++; else pendingLeft++; continue; }
+    if (c === '@' || c === '!') { src.readArg(); continue; }
+    if (c === '>') { pre += src.readArg(); continue; }
+    if (c === '<') { src.readArg(); continue; }
+    if (c === '*') {
+      const n = parseInt(src.readArg(), 10) || 1;
+      const inner = src.readArg();
+      src.s = inner.repeat(n) + src.s.slice(src.i);
+      src.i = 0;
+      continue;
+    }
+    const col = { align: 'left', width: null, X: false, left: pendingLeft, right: 0, pre };
+    pendingLeft = 0; pre = '';
+    if (c === 'c' || c === 'C') col.align = 'center';
+    else if (c === 'r' || c === 'R') col.align = 'right';
+    else if (c === 'l' || c === 'L' || c === 'J') col.align = 'left';
+    else if (c === 'p' || c === 'm' || c === 'b') { col.width = conv ? conv.len(src.readArg()) : null; col.align = 'both'; col.v = c === 'm' ? 'center' : c === 'b' ? 'bottom' : 'top'; }
+    else if (c === 'X') { col.X = true; col.align = /\\centering/.test(col.pre) ? 'center' : /\\raggedleft/.test(col.pre) ? 'right' : 'both'; }
+    else if (c === 'S') { if (src.s[src.i] === '[') src.readOpt(); col.align = 'center'; }
+    else if (c === 'D') { src.readArg(); src.readArg(); src.readArg(); col.align = 'center'; }
+    else if (c === 'Q' || c === 'X') { src.readOpt(); }
+    else continue;
+    if (/\\centering/.test(col.pre)) col.align = 'center';
+    else if (/\\raggedleft/.test(col.pre)) col.align = 'right';
+    else if (/\\raggedright/.test(col.pre)) col.align = 'left';
+    cols.push(col);
+  }
+  if (pendingLeft && cols.length) cols[cols.length - 1].right += pendingLeft;
+  return cols;
+}
+
+const TABULARS = ['tabular', 'tabular*', 'tabularx', 'tabulary', 'longtable', 'longtable*', 'xltabular', 'supertabular', 'array', 'tabu', 'longtabu', 'tblr', 'longtblr', 'NiceTabular'];
+
+env(Object.fromEntries(TABULARS.map((n) => [n, function (src, name) {
+  let width = null;
+  if (name === 'tabular*' || name === 'tabularx' || name === 'tabulary' || name === 'xltabular') width = this.len(src.readArg());
+  if (/^(tabu|longtabu)$/.test(name)) { const m = /^\s*to\s*([^\s{]+)/.exec(src.s.slice(src.i)); if (m) { src.i += m[0].length; width = this.len(m[1]); } }
+  if (/longtable|tblr/.test(name)) src.readOpt();
+  src.readOpt();
+  let spec = src.readArg();
+  if (/tblr/.test(name)) { const m = /colspec\s*=\s*\{([^}]*)\}/.exec(spec); spec = m ? m[1].replace(/Q\[[^\]]*\]/g, 'l') : spec; }
+  const body = src.readEnv(name);
+  this.table(spec, body, width, name);
+}])));
+
+Object.assign(Converter.prototype, {
+  table(specText, body, width, name) {
+    this.endPar();
+    const spec = parseSpec(specText, this);
+    const align = this.top.align;
+    const rows = [];
+    let pendingTop = [];
+    let rowShade = null, header = null, captionTex = null, skipping = false;
+    const raws = splitRows(this.macros.expandStructure(body));
+    raws.forEach((raw, idx) => {
+      let t = raw;
+      // the rules and commands in front of a row
+      for (;;) {
+        t = t.replace(/^(\s|%[^\n]*\n)+/, '');
+        const m = /^\\([A-Za-z]+)\*?/.exec(t);
+        if (!m) break;
+        const cmd = m[1];
+        const src = new Src(t.slice(m[0].length));
+        if (cmd in RULES) {
+          let range = null, w = RULES[cmd];
+          if (cmd === 'cline' || cmd === 'cmidrule') {
+            if (cmd === 'cmidrule') { src.readOpt(); src.readOpt('(', ')'); }
+            const r = /(\d+)\s*-\s*(\d+)/.exec(src.readArg());
+            if (r) range = [+r[1] - 1, +r[2] - 1];
+          } else if (cmd === 'specialrule') { w = this.len(src.readArg()) || 0.8; src.readArg(); src.readArg(); }
+          else if (cmd === 'hhline') src.readArg();
+          else { const o = src.readOpt(); if (o) w = this.len(o) || w; }
+          const dup = pendingTop.find((p) => !p.range && !range);
+          if (dup && cmd === 'hline') dup.double = true;
+          else pendingTop.push({ w, range, booktabs: /rule$/.test(cmd) });
+          t = src.s.slice(src.i);
+          continue;
+        }
+        if (cmd === 'rowcolor') { const model = src.readOpt(); rowShade = this.colorOf(src.readArg(), model); t = src.s.slice(src.i); continue; }
+        if (cmd === 'addlinespace' || cmd === 'noalign' || cmd === 'rule') { src.readOpt(); if (cmd !== 'addlinespace') src.readArg(); t = src.s.slice(src.i); continue; }
+        if (/^end(first)?head$|^end(last)?foot$/.test(cmd)) {
+          if (cmd === 'endfirsthead') { header = rows.length; skipping = 'head'; }
+          else if (cmd === 'endhead') { if (header === null) header = rows.length; else rows.splice(header); skipping = false; }
+          else if (cmd === 'endfoot') { skipping = 'foot'; }
+          else if (cmd === 'endlastfoot') { skipping = false; }
+          t = src.s.slice(src.i);
+          continue;
+        }
+        if (cmd === 'caption') { src.readOpt(); captionTex = src.readArg(); t = src.s.slice(src.i); continue; }
+        if (cmd === 'label') { const l = src.readArg(); this.pendingTableLabel = l; t = src.s.slice(src.i); continue; }
+        break;
+      }
+      void skipping;
+      const last = idx === raws.length - 1;
+      if (!t.trim()) {
+        // rules after the last \\ close the table
+        if (last && rows.length) rows[rows.length - 1].bottom = pendingTop;
+        else if (!last && pendingTop.length && rows.length) rows[rows.length - 1].bottom = pendingTop;
+        if (!last) pendingTop = [];
+        return;
+      }
+      rows.push({ raw: t, top: pendingTop, shade: rowShade });
+      pendingTop = [];
+      rowShade = null;
+    });
+    if (pendingTop.length && rows.length) rows[rows.length - 1].bottom = [...(rows[rows.length - 1].bottom || []), ...pendingTop];
+    if (captionTex) this.caption(captionTex, 'table');
+    if (this.pendingTableLabel) { this.label(this.pendingTableLabel); this.pendingTableLabel = null; }
+
+    // widths
+    const ncol = Math.max(spec.length, ...rows.map((r) => splitCells(r.raw).length));
+    while (spec.length < ncol) spec.push({ align: 'left', width: null, X: false, left: 0, right: 0, pre: '' });
+    const pad = 6; // \tabcolsep
+    const W = width || null;
+    let cols = spec.map((c) => (c.width ? c.width + 2 * pad : null));
+    if (spec.some((c) => c.X)) {
+      const fixed = cols.reduce((s, w) => s + (w || 0), 0);
+      const nX = spec.filter((c) => c.X).length;
+      const each = Math.max(30, ((W || this.container.width || this.geom.textWidth) - fixed) / nX);
+      cols = spec.map((c, i) => (c.X ? each : cols[i]));
+    }
+    const allKnown = cols.every((w) => w);
+
+    // cells
+    const out = [];
+    const down = new Array(ncol).fill(0); // rows still covered by a \multirow
+    for (const r of rows) {
+      const cells = [];
+      let col = 0;
+      const raw = splitCells(r.raw);
+      for (let k = 0; k < raw.length && col < ncol; k++) {
+        let text = raw[k].trim();
+        let span = 1, cspec = spec[col], vm = null, shd = r.shade;
+        const mc = /^\\multicolumn\s*\{(\d+)\}/.exec(text);
+        if (mc) {
+          const s = new Src(text.slice(mc[0].length));
+          const sp = parseSpec(s.readArg(), this)[0];
+          span = Math.max(1, Math.min(+mc[1], ncol - col));
+          text = s.readArg().trim();
+          if (sp) cspec = { ...sp, left: sp.left, right: sp.right, multi: true };
+        }
+        const mr = /^\\multirow\s*(\[[^\]]*\])?\s*\{(-?\d+)\}/.exec(text);
+        if (mr) {
+          const s = new Src(text.slice(mr[0].length));
+          s.readOpt();
+          s.readArg(); // width
+          s.readOpt();
+          text = s.readArg();
+          const n = Math.abs(+mr[2]);
+          if (n > 1) { vm = 'restart'; for (let j = col; j < col + span; j++) down[j] = n - 1; }
+        } else if (down[col] > 0) {
+          vm = 'continue';
+          for (let j = col; j < col + span; j++) down[j]--;
+        }
+        const cc = /\\cellcolor\s*(\[[^\]]*\])?\s*\{([^}]*)\}/.exec(text);
+        if (cc) { shd = this.colorOf(cc[2], cc[1] ? cc[1].slice(1, -1) : null); text = text.replace(cc[0], ''); }
+        const cellW = allKnown ? cols.slice(col, col + span).reduce((s, w) => s + w, 0) : null;
+        const blocks = vm === 'continue' ? [] : this.blocksOf((cspec.pre || '') + ' ' + text, 'TableText', { width: cellW ? cellW - 2 * pad : 200, fmt: { align: cspec.align === 'both' ? 'left' : cspec.align } });
+        for (const b of blocks) if (b.t === 'p') { b.pPr.jc = b.pPr.jc || (cspec.align === 'both' ? 'left' : cspec.align); if (b.pPr.ind) delete b.pPr.ind.firstLine; }
+        const borders = {};
+        const rule = (list) => {
+          const hit = (list || []).filter((p) => !p.range || (col <= p.range[1] && col + span - 1 >= p.range[0]));
+          if (!hit.length) return undefined;
+          const w = Math.max(...hit.map((h) => h.w));
+          return { width: w, val: hit.some((h) => h.double) ? 'double' : 'single' };
+        };
+        borders.top = rule(r.top);
+        borders.bottom = rule(r.bottom);
+        const leftN = cspec.multi ? cspec.left : (col === 0 ? spec[0].left : 0);
+        const rightN = cspec.multi ? cspec.right : spec[col + span - 1].right;
+        if (leftN) borders.left = { width: 0.4, val: leftN > 1 ? 'double' : 'single' };
+        if (rightN) borders.right = { width: 0.4, val: rightN > 1 ? 'double' : 'single' };
+        // booktabs leaves a little air around its rules
+        if (r.top && r.top.some((p) => p.booktabs)) for (const b of blocks) if (b.t === 'p') { b.pPr.spacing = { ...(b.pPr.spacing || {}), before: 2.5 }; break; }
+        if (r.bottom && r.bottom.some((p) => p.booktabs)) { const lb = blocks.filter((b) => b.t === 'p').pop(); if (lb) lb.pPr.spacing = { ...(lb.pPr.spacing || {}), after: 2 }; }
+        cells.push({ blocks, span, vmerge: vm, borders, shd, vAlign: cspec.v || 'center' });
+        col += span;
+      }
+      while (col < ncol) { cells.push({ blocks: [], span: 1, vmerge: down[col] > 0 ? 'continue' : null }); if (down[col] > 0) down[col]--; col++; }
+      out.push({ cells, header: header !== null && out.length < header });
+    }
+    const jc = align === 'center' ? 'center' : align === 'right' ? 'right' : undefined;
+    this.addBlock({ t: 'table', rows: out, cols: allKnown ? cols : null, widthPct: !allKnown && W ? (W / this.geom.textWidth) * 100 : null, jc: jc || (this.floatKind ? 'center' : undefined), padding: pad });
+    if (this.floatKind) { const bl = this.container.blocks; void bl; }
+    this.pending.noIndent = true;
+  },
+});

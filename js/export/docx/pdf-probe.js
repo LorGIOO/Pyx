@@ -1,0 +1,204 @@
+/* What the compiled PDF looks like, line by line: text, font, size, colour
+ * and position. The exporter measures the document's real design from this
+ * (margins, line pitch, indents, the look of every heading and caption…), so
+ * no fixed template is involved: whatever class, package or hand-made style
+ * produced the PDF, Word gets the same measurements.
+ *
+ * Works on a pdf.js document opened with `fontExtraProperties: true` (the
+ * fonts' real names). Pure apart from pdf.js: runs in the app and in Node. */
+
+const norm = (s) => s.normalize('NFKC').replace(/\s+/g, '');
+
+/** Colour of each character of the page, in content-stream order. */
+function colourStream(ops, OPS) {
+  const chars = [];
+  let fill = '#000000';
+  let lastPaint = null; // the colour of the last filled shape (a box behind light text)
+  const stack = [];
+  const FILLS = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke].filter((x) => x != null));
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i], a = ops.argsArray[i];
+    if (FILLS.has(fn) && !isLight(fill)) lastPaint = fill;
+    else if (fn === OPS.constructPath && Array.isArray(a) && FILLS.has(a[0]) && !isLight(fill)) lastPaint = fill;
+    if (fn === OPS.save) stack.push(fill);
+    else if (fn === OPS.restore) fill = stack.pop() ?? fill;
+    else if (fn === OPS.setFillRGBColor) fill = typeof a[0] === 'string' ? a[0] : rgbHex(a);
+    else if (fn === OPS.setFillGray) fill = rgbHex([a[0] * 255, a[0] * 255, a[0] * 255]);
+    else if (fn === OPS.setFillCMYKColor) {
+      const [c, m, y, k] = a;
+      fill = rgbHex([255 * (1 - c) * (1 - k), 255 * (1 - m) * (1 - k), 255 * (1 - y) * (1 - k)]);
+    } else if (fn === OPS.showText || fn === OPS.showSpacedText || fn === OPS.nextLineShowText || fn === OPS.nextLineSetSpacingShowText) {
+      const glyphs = a[a.length - 1];
+      if (!Array.isArray(glyphs)) continue;
+      for (const g of glyphs) {
+        if (!g || typeof g !== 'object' || !g.unicode) continue;
+        for (const ch of norm(g.unicode)) chars.push({ ch, fill, bg: isLight(fill) ? lastPaint : null });
+      }
+    }
+  }
+  return chars;
+}
+
+const isLight = (hex) => {
+  const v = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || '');
+  return !!v && (0.299 * parseInt(v[1], 16) + 0.587 * parseInt(v[2], 16) + 0.114 * parseInt(v[3], 16)) / 255 > 0.85;
+};
+const rgbHex = (a) => '#' + a.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+
+/** A font's PostScript name → { family, bold, italic, smallCaps, mono }. */
+export function fontFace(psName) {
+  const raw = String(psName || '').replace(/^[A-Z]{6}\+/, '');
+  const n = raw.toLowerCase();
+  const bold = /bold|black|heavy|semibold|demi|\bbd\b|-bd|cmbx|cmb\d|cmssbx|bx\d|^sf(bx|bi|sx|xc|rb|xi)\d|^ec(bx|bi|sx|xc)\d/.test(n);
+  const italic = /italic|oblique|slanted|-it\b|-it$|\bit\d|cmti|cmsl|cmmi|cmbxti|cmssi|ital|^sf(ti|sl|bi|it|si|st|so|xi)\d|^ec(ti|sl|bi|it|si|st)\d/.test(n) || /(?:-|^)(?:bold)?it(?:alic)?$/i.test(raw);
+  const smallCaps = /caps|cmcsc|-sc\b|smallcap|^sf(cc|xc)\d|^ec(cc|xc)\d/.test(n);
+  const mono = /mono|cmtt|courier|cursor|typewriter|consol|menlo|inconsolata|dejavusansmono|sourcecodepro|^sf(tt|it|st|tc)\d|^ec(tt|it|st|tc)\d/.test(n);
+  return { family: familyOf(raw), bold, italic, smallCaps, mono, raw };
+}
+
+// Known TeX font families → the family name Word knows them by.
+const FAMILIES = [
+  [/^LMRoman.*Caps|^LMRomanCaps/i, 'Latin Modern Roman Caps'],
+  [/^LMRomanDunh/i, 'Latin Modern Roman Dunhill'],
+  [/^LMRomanSlant/i, 'Latin Modern Roman Slanted'],
+  [/^LMRoman|^LMRomanDemi|^lmr/i, 'Latin Modern Roman'],
+  [/^LMSansQuot/i, 'Latin Modern Sans Quotation'],
+  [/^LMSans|^lmss/i, 'Latin Modern Sans'],
+  [/^LMMonoProp|^LMMonoLtCond|^LMMono|^lmtt/i, 'Latin Modern Mono'],
+  [/^LMMath|^LatinModernMath/i, 'Latin Modern Math'],
+  // Computer Modern and CM-Super/EC (T1): the same design as Latin Modern
+  [/^CMU ?Serif/i, 'CMU Serif'],
+  [/^CMU ?Sans/i, 'CMU Sans Serif'],
+  [/^CMU ?Typewriter/i, 'CMU Typewriter Text'],
+  [/^(CMSS|SFSS|SFSX|SFSI|SFSO|ECSS|ECSX|ECSI)\d/i, 'Latin Modern Sans'],
+  [/^(CMTT|CMITT|CMSLTT|CMTCSC|SFTT|SFIT|SFST|SFTC|ECTT|ECIT|ECST|ECTC)\d/i, 'Latin Modern Mono'],
+  [/^(CMR|CMBX|CMTI|CMSL|CMCSC|CMB|CMBXTI|CMBXSL|CMDUNH|CMFIB|CMU|SFRM|SFBX|SFTI|SFSL|SFCC|SFBI|SFXC|SFRB|SFXI|SFSO|SFUI|SFUS|ECRM|ECBX|ECTI|ECSL|ECCC|ECBI|ECXC)\d/i, 'Latin Modern Roman'],
+  [/^CM(MI|SY|EX)/i, 'Cambria Math'],
+  [/^TeXGyreTermes|^texgyretermes/i, 'TeX Gyre Termes'],
+  [/^TeXGyrePagella/i, 'TeX Gyre Pagella'],
+  [/^TeXGyreHeros/i, 'TeX Gyre Heros'],
+  [/^TeXGyreBonum/i, 'TeX Gyre Bonum'],
+  [/^TeXGyreSchola/i, 'TeX Gyre Schola'],
+  [/^TeXGyreCursor/i, 'TeX Gyre Cursor'],
+  [/^TeXGyreAdventor/i, 'TeX Gyre Adventor'],
+  [/^TeXGyreChorus/i, 'TeX Gyre Chorus'],
+  [/^NimbusRomNo9L|^NimbusRoman|^Times|^ptmr|^utm/i, 'Times New Roman'],
+  [/^NimbusSan|^Helvetica|^Arial|^phvr|^uhv/i, 'Arial'],
+  [/^NimbusMon|^Courier|^pcrr|^ucr/i, 'Courier New'],
+  [/^URWPalladio|^Palatino|^pplr|^Palladio/i, 'Palatino Linotype'],
+  [/^URWBookman|^Bookman|^pbkl/i, 'Bookman Old Style'],
+  [/^CenturySchL|^NewCenturySchlbk|^pncr/i, 'Century Schoolbook'],
+  [/^Libertine|^LinLibertine/i, 'Linux Libertine O'],
+  [/^Biolinum|^LinBiolinum/i, 'Linux Biolinum O'],
+  [/^STIXTwoText|^STIX2Text/i, 'STIX Two Text'],
+  [/^XITS(?!Math)/i, 'XITS'],
+  [/^Charter|^XCharter|^bchr/i, 'XCharter'],
+  [/^SourceSerif/i, 'Source Serif Pro'],
+  [/^SourceSans/i, 'Source Sans Pro'],
+  [/^EBGaramond/i, 'EB Garamond'],
+  [/^DejaVuSerif/i, 'DejaVu Serif'],
+  [/^DejaVuSansMono/i, 'DejaVu Sans Mono'],
+  [/^DejaVuSans/i, 'DejaVu Sans'],
+];
+
+/** Family name of a PostScript font name: a known TeX family, else the name
+ *  without its weight/style suffix, split into words («CalibriLight» stays,
+ *  «Calibri-Bold» → «Calibri», «SourceSans3» → «Source Sans 3»). */
+export function familyOf(raw) {
+  for (const [re, fam] of FAMILIES) if (re.test(raw)) return fam;
+  const base = raw.split(/[-,]/)[0]
+    .replace(/(MT|PS|Std|Pro|LT)$/i, '')
+    .replace(/(Bold|Italic|Regular|Oblique|Semibold|Light|Medium|Black)+$/i, '');
+  // «TimesNewRomanPSMT» → «Times New Roman»
+  return base.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2').trim() || 'Times New Roman';
+}
+
+/**
+ * Read every page: lines with their pieces.
+ * @returns {{ pages: {w:number,h:number,lines:Line[]}[] }}
+ * Line: { page, y (baseline from the top), top, x0, x1, text, size, items }
+ * Item: { str, x, w, size, font (face), fill }
+ */
+export async function probePdf(doc, OPS, { maxPages = 400 } = {}) {
+  const pages = [];
+  const n = Math.min(doc.numPages, maxPages);
+  for (let p = 1; p <= n; p++) {
+    const page = await doc.getPage(p);
+    const [x0, y0, x1, y1] = page.view;
+    const w = x1 - x0, h = y1 - y0;
+    const ops = await page.getOperatorList();
+    const tc = await page.getTextContent();
+    const fonts = new Map();
+    const faceOf = (id) => {
+      if (!fonts.has(id)) {
+        let name = '';
+        try { const f = page.commonObjs.get(id); name = f && (f.name || ''); } catch (_) { /* not loaded */ }
+        fonts.set(id, fontFace(name || (tc.styles[id] && tc.styles[id].fontFamily) || ''));
+      }
+      return fonts.get(id);
+    };
+    const colours = colourStream(ops, OPS);
+    let ci = 0;
+    const items = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const t = it.transform;
+      const size = Math.hypot(t[2], t[3]);
+      const key = norm(it.str);
+      // align with the colour stream: find this text where it is expected
+      let fill = '#000000', bg = null;
+      if (key) {
+        let at = ci;
+        const limit = Math.min(colours.length, ci + 400);
+        while (at < limit && colours[at].ch !== key[0]) at++;
+        if (at < limit) { fill = colours[at].fill; bg = colours[at].bg; ci = at + key.length; }
+      }
+      items.push({
+        str: it.str, x: t[4] - x0, y: y1 - t[5], w: it.width, size: Math.round(size * 100) / 100,
+        font: faceOf(it.fontName), fill, bg, rot: Math.abs(t[1]) > 0.01,
+      });
+    }
+    pages.push({ w, h, lines: toLines(items.filter((i) => !i.rot), p) });
+    if (page.cleanup) page.cleanup();
+  }
+  return { pages };
+}
+
+/** Group items into lines: same baseline (± a third of the size), left to right. */
+function toLines(items, page) {
+  const sorted = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines = [];
+  for (const it of sorted) {
+    const tol = Math.max(1.5, it.size * 0.35);
+    // superscripts/subscripts sit within the line's own height
+    let line = null;
+    for (let k = lines.length - 1; k >= 0 && k >= lines.length - 4; k--) {
+      const l = lines[k];
+      if (Math.abs(l.y - it.y) <= tol && !(it.x > l.x1 + 60) && !(it.x + it.w < l.x0 - 60)) { line = l; break; }
+    }
+    if (!line) { line = { page, y: it.y, x0: it.x, x1: it.x + it.w, items: [] }; lines.push(line); }
+    line.items.push(it);
+    line.x0 = Math.min(line.x0, it.x);
+    line.x1 = Math.max(line.x1, it.x + it.w);
+  }
+  for (const l of lines) {
+    l.items.sort((a, b) => a.x - b.x);
+    // the main size: the one with the most characters
+    const by = new Map();
+    for (const it of l.items) by.set(it.size, (by.get(it.size) || 0) + it.str.length);
+    l.size = [...by].sort((a, b) => b[1] - a[1])[0][0];
+    // the baseline of the main-size text (not of a superscript)
+    const main = l.items.find((i) => i.size === l.size);
+    l.y = main.y;
+    let text = '';
+    let prev = null;
+    for (const it of l.items) {
+      if (prev && it.x - (prev.x + prev.w) > Math.min(it.size, prev.size) * 0.15 && !/\s$/.test(text)) text += ' ';
+      text += it.str;
+      prev = it;
+    }
+    l.text = text.replace(/\s+/g, ' ').trim();
+    l.top = l.y - l.size * 0.75;
+  }
+  return lines.sort((a, b) => a.y - b.y || a.x0 - b.x0);
+}

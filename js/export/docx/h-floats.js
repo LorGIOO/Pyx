@@ -64,6 +64,12 @@ env({
     const body = src.readEnv('minipage');
     this.miniBox(this.len(w), () => this.run(body), true);
   },
+  // boxes that only scale or turn what they hold: the content
+  ...Object.fromEntries(['adjustbox', 'landscape', 'turn', 'rotate'].map((n) => [n, function (src, name) {
+    if (n === 'adjustbox' || n === 'turn' || n === 'rotate') src.readArg();
+    const body = src.readEnv(name);
+    this.run(body);
+  }])),
   quote(src) { this.indented(src.readEnv('quote'), 'Quote'); },
   quotation(src) { this.indented(src.readEnv('quotation'), 'Quote', true); },
   verse(src) { this.indented(src.readEnv('verse'), 'Quote'); },
@@ -152,7 +158,13 @@ Object.assign(Converter.prototype, {
     const isTable = /^table|^tab/.test(kind);
     const pdf = this.pdf;
     const plainText = this.plain(text);
-    const hit = pdf && plainText ? pdf.find(plainText) : null;
+    // the caption's own line: a label ("Figura 2.1:", "(a)") or nothing before
+    // the text, not a paragraph that happens to use the same words
+    const capLike = (h) => {
+      const pre = pdf.prefixOf(h);
+      return !pre || (pre.length <= 40 && /(?:[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\([a-z]\)|\b[A-Z]\b)\s*[:.—–-]?\s*$/.test(pre));
+    };
+    const hit = pdf && plainText ? pdf.find(plainText, { accept: capLike }) : null;
     let prefix = hit ? pdf.prefixOf(hit) : '';
     // a narrow caption (threeparttable, minipage) may put its label on the line above
     if (hit && !prefix && !sub && hit.at === 0) {

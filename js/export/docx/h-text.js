@@ -422,8 +422,14 @@ Object.assign(Converter.prototype, {
     if (this.samples) (this.samples.footnote ||= []).push(this.plain(body));
   },
   includeFile(name) {
-    const text = this.resolveInput(name);
+    let text = this.resolveInput(name);
     if (text == null) { this.warn(`No se pudo leer \\input{${name}}`); return; }
+    // a file that compiles on its own (subfiles, standalone): only its body
+    const b = /\\begin\s*\{document\}/.exec(text.text);
+    if (b && /\\documentclass/.test(text.text.slice(0, b.index))) {
+      const e = text.text.search(/\\end\s*\{document\}/);
+      text = { ...text, text: text.text.slice(b.index + b[0].length, e > b.index ? e : undefined) };
+    }
     // a file the body puts in at its top level is a part of its own (the
     // window can save each part as its own .docx)
     const top = this.inBody && this.cont.length === 1 && !this.inPart;

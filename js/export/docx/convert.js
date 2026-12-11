@@ -295,12 +295,34 @@ export class Converter {
       while (k < 6 && src.nextIsGroup()) { src.readArg(); k++; while (src.readOpt() !== null); }
       return;
     }
+    // remembered: the optional AI help is asked about these
+    if (this.finalPass && this.inBody && /^[A-Za-z]+$/.test(name) && !TEX_PRIMITIVE.test(name)) {
+      const u = (this.unknownCmds ||= new Map());
+      if (!u.has(name)) u.set(name, { count: 0, sample: src.s.slice(Math.max(0, src.i - name.length - 1), src.i + 100) });
+      u.get(name).count++;
+    }
     src.readStar();
     while (src.readOpt() !== null);
     if (!src.nextIsGroup()) return;
     const args = [];
     while (args.length < 4 && src.nextIsGroup()) args.push(src.readArg());
     this.run(args[args.length - 1]);
+  }
+
+  /** What the conversion did not understand, with where it is defined (if in
+   *  the project) and one use: for the optional AI help. */
+  unknownReport(texts = []) {
+    const out = [];
+    for (const [name, u] of this.unknownCmds || []) {
+      let def = null;
+      for (const t of texts) {
+        const m = new RegExp(`\\\\(?:newcommand|renewcommand|providecommand|def|NewDocumentCommand|DeclareRobustCommand)\\*?\\s*\\{?\\\\${name}(?![A-Za-z])`).exec(t.text);
+        if (m) { def = t.text.slice(m.index, m.index + 400); break; }
+      }
+      out.push({ name, count: u.count, sample: u.sample.replace(/\s+/g, ' ').trim(), def });
+    }
+    for (const [name, n] of this.unknownEnvs || []) out.push({ name, env: true, count: n, sample: `\\begin{${name}}`, def: null });
+    return out.sort((a, b) => b.count - a.count).slice(0, 40);
   }
 
   /** The plain text of a piece of TeX (for bookmarks, search, metadata). */
@@ -381,6 +403,9 @@ const sameFmt = (a, b) => {
 };
 
 Converter.prototype.handlers = {};
+
+// TeX's own programming: not something to ask about
+const TEX_PRIMITIVE = /^(if[a-z]*|fi|else|or|global|long|outer|expandafter|noexpand|csname|endcsname|relax|begingroup|endgroup|bgroup|egroup|edef|xdef|let|futurelet|afterassignment|aftergroup|advance|multiply|divide|count|dimen|skip|toks|the|number|romannumeral|string|meaning|uppercase|lowercase|loop|repeat|unless|detokenize|unexpanded|protected|usepackage|RequirePackage|documentclass|PassOptionsToPackage|ProvidesPackage|NeedsTeXFormat|DeclareOption|ProcessOptions|ExecuteOptions|IfFileExists|InputIfFileExists|AtEndOfPackage|newunicodechar|setmainfont|setsansfont|setmonofont|newfontfamily|setmathfont)$/;
 
 const STRUCTURAL = new Set(`part chapter section subsection subsubsection paragraph subparagraph addchap addsec addpart minisec
   appendix frontmatter mainmatter backmatter title subtitle author date maketitle tableofcontents listoffigures listoftables

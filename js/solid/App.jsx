@@ -14,6 +14,7 @@ import Wizards from './components/Wizards.jsx';
 import InsertFileDialog from './components/InsertFileDialog.jsx';
 import AppDialog from './components/AppDialog.jsx';
 import CompareDialog from './components/CompareDialog.jsx';
+import WordExportDialog from './components/WordExportDialog.jsx';
 import AiDialog from './components/AiDialog.jsx';
 import NewDocDialog, { openNewDoc } from './components/NewDocDialog.jsx';
 import SetupDialog from './components/SetupDialog.jsx';
@@ -127,6 +128,7 @@ export default function App() {
       <Wizards />
       <InsertFileDialog />
       <CompareDialog />
+      <WordExportDialog />
       <AiDialog />
       <AppDialog />
       <NewDocDialog />

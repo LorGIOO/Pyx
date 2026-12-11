@@ -261,7 +261,13 @@ function cropSpots(text, bodyLine = 1, macros = new Set()) {
 }
 
 /* ---------- export ---------- */
-export async function exportDocx({ io, work, root, stem, project, searchDirs = [], onProgress = () => {} }) {
+export async function exportDocx({ io, work, root, stem, project, searchDirs = [], onProgress = () => {}, signal = null, overrides = '' }) {
+  // each step: say where it is (and how far, 0–1), let the window breathe, stop when cancelled
+  const step = async (msg, frac) => {
+    if (signal && signal.aborted) { const e = new Error('cancelled'); e.cancelled = true; throw e; }
+    if (msg) onProgress(msg, frac);
+    await new Promise((r) => setTimeout(r, 0));
+  };
   const read = async (p) => { try { return await io.readText(p); } catch (_) { return null; } };
   const readBin = async (p) => { try { return await io.readBinary(p); } catch (_) { return null; } };
   const rootPath = join(work, root);
@@ -269,7 +275,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   if (rootText == null) throw new Error('No se encontró el documento compilado. Compila antes de exportar.');
   stem ||= norm(root).split('/').pop().replace(/(\.build)?\.(tex|pltx)$/i, '');
   const out = (ext) => join(work, `${stem}.${ext}`);
-  onProgress('Leyendo el proyecto…');
+  await step('Leyendo el proyecto…', 0.03);
 
   // preamble / body
   // \begin{document} outside a comment, found in the text itself (offsets must match)
@@ -320,8 +326,10 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   // the PDF: the looks
   let pdf = null;
   if (io.pdf) {
-    onProgress('Midiendo el PDF…');
-    try { pdf = new PdfIndex(await probePdf(io.pdf.doc, io.pdf.OPS)); } catch (e) { pdf = null; }
+    await step('Midiendo el PDF…', 0.08);
+    try {
+      pdf = new PdfIndex(await probePdf(io.pdf.doc, io.pdf.OPS, { onPage: (p, n) => step(p % 4 ? null : 'Midiendo el PDF…', 0.08 + 0.3 * (p / n)) }));
+    } catch (e) { if (e && e.cancelled) throw e; pdf = null; }
   }
 
   // every file of the tree, read now
@@ -359,7 +367,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   if (cls) localDefs.unshift(cls);
 
   // images
-  onProgress('Leyendo las imágenes…');
+  await step('Leyendo las imágenes…', 0.4);
   const gp = commands(stripComments(preamble), 'graphicspath')[0];
   const gdirs = gp ? [...gp.arg.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]) : [];
   const images = new Map();
@@ -426,7 +434,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     if (gz && io.gunzip) { try { syn = parseSynctex(await io.gunzip(gz)); } catch (_) { syn = null; } }
     if (!syn) { const plain = await read(out('synctex')); if (plain) syn = parseSynctex(plain); }
     if (syn) {
-      onProgress('Recortando figuras del PDF…');
+      await step('Recortando figuras del PDF…', 0.5);
       const drawCmds = cropMacros([...localDefs, ...texts.map((t) => (t.path === rootPath ? { ...t, text: preamble } : t))]);
       for (const t of texts) {
         const bodyLine = t.path === rootPath ? preLines + 1 : /\.(sty|cls)$/i.test(t.path) ? Infinity : 1;
@@ -445,6 +453,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
             r = pg ? { page, x0: 0, y0: 0, x1: pg.w, y1: pg.h, whole: true } : null;
           }
           let png = null;
+          await step(null);
           if (r) { try { png = await io.renderRegion(r.page, r, { trim: !r.whole }); } catch (_) { png = null; } }
           const crop = png ? { bytes: png.bytes, w: png.w, h: png.h, name: s.file || s.kind } : null;
           if (ikey) { if (crop) images.set(ikey, { ...(images.get(ikey) || {}), crop }); continue; }
@@ -524,18 +533,19 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       spanishQuotes: /^spanish/.test(lang) && !/es-noquoting/.test(doc.pkgs.get('babel') || ''),
       images, crops, pdfPages, eqTags, biblatex, biblatexEntries,
       resolveInput: (name) => inputs.get(norm(name).trim()) || null,
-      file: rootPath, wordLang: wordLang(lang), mathDecimal,
+      file: rootPath, wordLang: wordLang(lang), mathDecimal, finalPass,
     });
     if (colorlinks) {
       conv.linkColors = { link: conv.colors.hex(hcol('linkcolor', 'red')), cite: conv.colors.hex(hcol('citecolor', 'green')), url: conv.colors.hex(hcol('urlcolor', 'magenta')) };
     }
 
     // the preamble and the local packages define macros, colours, theorems, the title
-    onProgress('Convirtiendo…');
     const sink = { blocks: [], kind: 'preamble', width: geom.textWidth };
     conv.cont.push(sink);
     for (const d of localDefs) { try { conv.exec(new conv.Src(d.text, d.path)); } catch (e) { conv.warn(`No se pudo leer ${d.path}: ${e.message}`); } }
     try { conv.exec(new conv.Src(preamble, rootPath)); } catch (e) { conv.warn(`Preámbulo: ${e.message}`); }
+    // definitions given from outside (the optional AI help): simpler equivalents that win
+    if (overrides) { try { conv.exec(new conv.Src(overrides, rootPath)); } catch (_) { /* ignored */ } }
     conv.endPar();
     conv.cont.pop();
     conv.par = null;
@@ -549,21 +559,25 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     }
 
     // the document: the body keeps its line numbers (for the crops)
+    conv.inBody = true;
     conv.exec(new conv.Src('\n'.repeat(preLines) + body, rootPath));
     conv.endPar();
     conv.finalPass = finalPass;
     return conv;
   };
+  await step('Convirtiendo…', 0.65);
   let conv = convert(false);
+  await step('Convirtiendo…', 0.75);
   if (conv.missingImages && conv.missingImages.size) {
     // images named by macros: read now, then convert again with them
-    onProgress('Leyendo las imágenes…');
+    await step('Leyendo las imágenes…', 0.78);
     for (const { file, from } of conv.missingImages.values()) await loadImage(file, from);
   }
+  await step('Convirtiendo…', 0.8);
   conv = convert(true);
 
   // the style sheet from what was measured, and the package
-  onProgress('Generando el .docx…');
+  await step('Generando el .docx…', 0.92);
   const pn = pdf && pdf.pageNumber;
   if (pn) conv.pageNumberFont = { font: pn.family !== bodyFamily ? pn.family : undefined, size: Math.abs(pn.size - bodySize) > 0.2 ? pn.size : undefined };
   const styles = buildStyles(conv, pdf);
@@ -579,5 +593,5 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, autoHyphenation: true },
     meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts,
   });
-  return { bytes, warnings: conv.warnings };
+  return { bytes, warnings: conv.warnings, unknown: conv.unknownReport([...texts, ...localDefs]) };
 }

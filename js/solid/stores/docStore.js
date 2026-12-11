@@ -10,7 +10,6 @@ import {
 import {
   openFileDialog,
   saveFileDialog,
-  saveWordDialog,
   readBinaryFile,
   writeTextFile,
   writeBinaryFile,
@@ -569,8 +568,9 @@ async function writeAs(doc) {
   if (!path) return false;
   // Word: an export of the compiled document; the source keeps its own file
   if (/\.docx$/i.test(path)) {
-    const { exportActiveToWord } = await import('../../export/word.js');
-    return exportActiveToWord(path);
+    const { openWordExport } = await import('../components/WordExportDialog.jsx');
+    openWordExport(path);
+    return false;
   }
   const content = getDocContent(doc.id);
   try {
@@ -589,15 +589,13 @@ export function saveActive() {
   return saveDocument(activeDoc(), { compile: true });
 }
 
-/** The active document as Word (.docx): asks where, compiles if needed, exports. */
+/** The active document as Word (.docx): its own window (options, progress, notes). */
 export async function saveActiveAsWord() {
   const doc = activeDoc();
   if (!doc || doc.kind) return false;
-  const name = (doc.fileName || 'documento').replace(/\.[^.]*$/, '') + '.docx';
-  const path = await saveWordDialog(name);
-  if (!path) return false;
-  const { exportActiveToWord } = await import('../../export/word.js');
-  return exportActiveToWord(/\.docx$/i.test(path) ? path : `${path}.docx`);
+  const { openWordExport } = await import('../components/WordExportDialog.jsx');
+  openWordExport();
+  return true;
 }
 
 export function saveActiveAs() {

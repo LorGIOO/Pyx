@@ -36,6 +36,25 @@ handle({
     if (pt > 2 && pt < 200) this.top.size = pt;
   },
   selectfont() {},
+  // xparse's tests on an argument (bodies of \NewDocumentCommand)
+  IfNoValueTF(src) { const v = src.readArg().trim(); const a = src.readArg(); const b = src.readArg(); src.splice(src.i, v === '-NoValue-' ? a : b); },
+  IfValueTF(src) { const v = src.readArg().trim(); const a = src.readArg(); const b = src.readArg(); src.splice(src.i, v !== '-NoValue-' ? a : b); },
+  IfNoValueT(src) { const v = src.readArg().trim(); const a = src.readArg(); if (v === '-NoValue-') src.splice(src.i, a); },
+  IfValueT(src) { const v = src.readArg().trim(); const a = src.readArg(); if (v !== '-NoValue-') src.splice(src.i, a); },
+  IfBooleanTF(src) { const v = src.readArg().trim(); const a = src.readArg(); const b = src.readArg(); src.splice(src.i, v === '\\BooleanTrue' ? a : b); },
+  IfBooleanT(src) { const v = src.readArg().trim(); const a = src.readArg(); if (v === '\\BooleanTrue') src.splice(src.i, a); },
+  // pgfplotstable: a table of data read into a macro (shown only by a plot)
+  pgfplotstableread(src) {
+    src.readOpt();
+    src.readArg();
+    src.readOpt();
+    const cs = src.readArg().trim().replace(/^\\/, '');
+    if (cs) this.macros.cmds.set(cs, { n: 0, def: null, body: '' });
+  },
+  // tcolorbox's inline box: its content
+  tcbox(src) { src.readOpt(); this.run(src.readArg()); },
+  // the text for the page, not the one for the PDF bookmarks
+  texorpdfstring(src) { const a = src.readArg(); src.readArg(); this.run(a); },
   usefont(src) { for (let k = 0; k < 4; k++) src.readArg(); },
   fontfamily(src) { src.readArg(); }, fontseries(src) { src.readArg(); }, fontshape(src) { src.readArg(); }, fontencoding(src) { src.readArg(); },
   fpeval(src) {
@@ -138,7 +157,9 @@ handle({
     if (user && !this.envs[name]) {
       const args = Macros.readArgs(user, src);
       const body = src.readEnv(name);
-      src.splice(src.i, `{${Macros.subst(user.begin, args)}${body}${Macros.subst(user.end, args)}}`);
+      const text = `{${Macros.subst(user.begin, args)}${body}${Macros.subst(user.end, args)}}`;
+      if (!src.grow(text)) { this.warn(`El entorno ${name} se expande sin fin: se corta.`); return; }
+      src.splice(src.i, text);
       return;
     }
     const h = this.envs[name];
@@ -147,7 +168,8 @@ handle({
     const body = src.readEnv(name);
     if (this.handlers[name] || this.sizes[name] !== undefined) { this.run(`\\${name} ${body}`); return; }
     if (/^(otherlanguage\*?|hyphenrules|selectlanguage)$/.test(name)) { src.readOpt(); }
-    // unknown: its content, in a group
+    // unknown: its content, in a group (and remembered, for the optional AI help)
+    if (this.finalPass) { const u = (this.unknownEnvs ||= new Map()); u.set(name, (u.get(name) || 0) + 1); }
     this.run(body.replace(/^\s*\[[^\]]*\]/, ''));
   },
   end(src) { src.readArg(); },

@@ -442,3 +442,15 @@
 /* «Comparar versiones» */
 .compare-modal { width: min(640px, calc(100vw - 32px)); }
 .compare-file { font-weight: 600; color: var(--theme-text); }
+
+/* «Guardar como Word»: options, then progress */
+.word-modal { width: min(560px, calc(100vw - 32px)); }
+.word-progress { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.word-step { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--theme-text); min-height: 20px; }
+.word-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--theme-border, #8884); border-top-color: var(--theme-accent); animation: collab-spin 0.8s linear infinite; flex: none; }
+.word-ok { color: #2e9e5b; font-weight: 700; }
+.word-err { color: #e5484d; font-weight: 700; }
+.word-bar { height: 6px; border-radius: 3px; background: var(--theme-hover); overflow: hidden; }
+.word-bar-fill { height: 100%; background: var(--theme-accent); border-radius: 3px; transition: width 0.25s ease; }
+.word-bar-fill.error { background: #e5484d; }
+.word-notes ul { margin: 4px 0 0 18px; padding: 0; font-size: 12px; color: var(--theme-text-secondary); max-height: 160px; overflow: auto; }

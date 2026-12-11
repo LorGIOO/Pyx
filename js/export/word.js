@@ -107,48 +107,117 @@ export function appIo(pdfDoc) {
   return io;
 }
 
-/** Export the active document to `target` (.docx). Answers true when written. */
-export async function exportActiveToWord(target) {
+/** The optional AI help: what the conversion did not understand, sent to the
+ *  model the person chose (local or a provider) to get simpler LaTeX
+ *  equivalents. Only definitions come back, and the converter reads them like
+ *  any others: an answer it cannot use changes nothing. */
+export async function aiOverrides(unknown, { signal, onText } = {}) {
+  if (!unknown || !unknown.length) return '';
+  const { chatConfig } = await import('../ai/chat-store.js');
+  const c = chatConfig();
+  if (!c.base || !c.model) return '';
+  const { runTurn } = await import('../ai/chat.js');
+  const list = unknown.slice(0, 25).map((u) => `- ${u.env ? `entorno ${u.name}` : `\\${u.name}`} (${u.count}×)\n  uso: ${u.sample}${u.def ? `\n  definición: ${u.def.slice(0, 300)}` : ''}`).join('\n');
+  const messages = [
+    { role: 'system', content: 'Eres un experto en LaTeX. Un conversor de LaTeX a Word no conoce algunas órdenes. Para cada una escribe una definición equivalente que use solo LaTeX estándar (\\textbf, \\textit, \\textcolor, \\colorbox, \\fbox, \\section, \\par, tabular, itemize…), que produzca el mismo texto visible y un aspecto parecido. Para órdenes que no muestran nada, defínelas vacías con sus argumentos. Responde SOLO con un bloque ```latex con \\providecommand / \\renewcommand / \\newenvironment, sin explicaciones.' },
+    { role: 'user', content: `Órdenes y entornos desconocidos:\n${list}` },
+  ];
+  let text = '';
+  await runTurn({ base: c.base, model: c.model, apiKey: c.key || '', messages, name: 'Word', signal, tools: false, cb: { onText: (t) => { text = t; if (onText) onText(t); } } });
+  const m = /```(?:latex|tex)?\s*([\s\S]*?)```/.exec(text);
+  const body = (m ? m[1] : text).trim();
+  // only definitions: anything else in the answer is dropped
+  const defs = [];
+  const src = body.split('\n');
+  let cur = '', depth = 0;
+  for (const line of src) {
+    if (!cur && !/^\s*\\(newcommand|renewcommand|providecommand|newenvironment|renewenvironment|def|NewDocumentCommand|RenewDocumentCommand)\b/.test(line)) continue;
+    cur += `${line}\n`;
+    for (const ch of line.replace(/\\[{}]/g, '')) { if (ch === '{') depth++; else if (ch === '}') depth--; }
+    if (depth <= 0) { defs.push(cur.replace(/\\newcommand\b/g, '\\providecommand').replace(/\\(re)?newenvironment\b/g, '\\newenvironment')); cur = ''; depth = 0; }
+  }
+  // \providecommand would not replace a package's: these are unknown, so define them outright
+  return defs.join('').replace(/\\providecommand/g, '\\renewcommand');
+}
+
+/** Export the active document to `target` (.docx). Answers true when written.
+ *  opts: { onStep(label, fraction), signal (AbortSignal), ai (use the AI help) }.
+ *  Without onStep the status bar shows the steps and the warnings come as a
+ *  message (the menu's quick path). */
+export async function exportActiveToWord(target, opts = {}) {
   const doc = activeDoc();
   if (!doc || doc.kind || !target) return false;
+  const { signal = null, ai = false } = opts;
+  const quiet = !!opts.onStep;
+  const say = (label, frac) => {
+    state.exportStatus = `Word: ${label}`;
+    if (opts.onStep) opts.onStep(label, frac);
+  };
+  const stop = () => { if (signal && signal.aborted) { const e = new Error('cancelled'); e.cancelled = true; throw e; } };
   let pdfDoc = null;
   try {
-    state.exportStatus = t('Word: compilando…', 'Word: compiling…');
+    say(t('compilando…', 'compiling…'), 0.01);
     await compiled();
+    stop();
     const pdfPath = state.lastPdfPath;
     const work = workingDir() || dirName(pdfPath);
     const root = rootBuildFile();
     if (!pdfPath || !root || !(await pathExists(pdfPath))) {
-      await messageDialog(t('No hay PDF de este documento: corrige los errores de compilación y vuelve a intentarlo.',
-        'This document has no PDF: fix the compile errors and try again.'), { kind: 'error', title: 'Word' });
+      const msg = t('No hay PDF de este documento: corrige los errores de compilación y vuelve a intentarlo.', 'This document has no PDF: fix the compile errors and try again.');
+      if (quiet) throw new Error(msg);
+      await messageDialog(msg, { kind: 'error', title: 'Word' });
       return false;
     }
-    state.exportStatus = t('Word: leyendo el PDF…', 'Word: reading the PDF…');
+    say(t('leyendo el PDF…', 'reading the PDF…'), 0.05);
     pdfDoc = await openPdf(await readBinaryFile(pdfPath));
     const { exportDocx } = await import('./docx/index.js');
     const steps = {
-      'Leyendo el proyecto…': t('Word: leyendo el proyecto…', 'Word: reading the project…'),
-      'Leyendo las imágenes…': t('Word: imágenes…', 'Word: images…'),
-      'Recortando figuras del PDF…': t('Word: figuras…', 'Word: figures…'),
-      'Convirtiendo…': t('Word: convirtiendo…', 'Word: converting…'),
-      'Generando el .docx…': t('Word: guardando…', 'Word: saving…'),
+      'Leyendo el proyecto…': t('leyendo el proyecto…', 'reading the project…'),
+      'Midiendo el PDF…': t('midiendo el PDF (letras, tamaños, colores)…', 'measuring the PDF (fonts, sizes, colours)…'),
+      'Leyendo las imágenes…': t('leyendo las imágenes…', 'reading the images…'),
+      'Recortando figuras del PDF…': t('recortando figuras del PDF…', 'cutting figures from the PDF…'),
+      'Convirtiendo…': t('convirtiendo el texto, las tablas y las fórmulas…', 'converting text, tables and formulas…'),
+      'Generando el .docx…': t('generando el .docx…', 'writing the .docx…'),
     };
-    const res = await exportDocx({
+    const run = (overrides, from, span) => exportDocx({
       io: appIo(pdfDoc), work, root,
       stem: baseName(pdfPath).replace(/\.pdf$/i, ''),
       project: projectRoot() || dirName(doc.path || pdfPath),
       searchDirs: doc.path ? [dirName(doc.path)] : [],
-      onProgress: (m) => { state.exportStatus = steps[m] || `Word: ${m}`; },
+      signal, overrides,
+      onProgress: (m, f) => say(steps[m] || m, from + span * (f ?? 0)),
     });
+    let res = await run('', 0.06, ai ? 0.6 : 0.9);
+    if (ai && res.unknown && res.unknown.length) {
+      stop();
+      say(t(`consultando a la IA (${res.unknown.length} órdenes desconocidas)…`, `asking the AI (${res.unknown.length} unknown commands)…`), 0.68);
+      let defs = '';
+      try { defs = await aiOverrides(res.unknown, { signal }); } catch (e) {
+        if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { cancelled: true });
+        res.warnings = [...(res.warnings || []), `${t('La IA no respondió', 'The AI did not answer')}: ${e && e.message ? e.message : e}`];
+      }
+      if (defs) {
+        const again = await run(defs, 0.75, 0.2).catch((e) => { if (e && e.cancelled) throw e; return null; });
+        if (again) {
+          const helped = res.unknown.length - (again.unknown || []).length;
+          res = { ...again, warnings: [...(again.warnings || []), t(`La IA ayudó con ${Math.max(0, helped)} de ${res.unknown.length} órdenes.`, `The AI helped with ${Math.max(0, helped)} of ${res.unknown.length} commands.`)] };
+        }
+      }
+    }
+    stop();
+    say(t('guardando…', 'saving…'), 0.97);
     await writeBinaryFile(target, res.bytes);
     state.exportStatus = '';
     const warn = [...new Set(res.warnings || [])];
+    if (quiet) return { ok: true, warnings: warn, unknown: res.unknown || [] };
     if (warn.length) {
       await messageDialog(`${t('Guardado en Word con avisos:', 'Saved as Word, with notes:')}\n\n• ${warn.slice(0, 8).join('\n• ')}${warn.length > 8 ? '\n…' : ''}`,
         { kind: 'warning', title: 'Word' });
     }
     return true;
   } catch (e) {
+    if (quiet) throw e;
+    if (e && e.cancelled) return false;
     console.error(e);
     await messageDialog(`${t('No se pudo exportar a Word', 'Could not export to Word')}: ${e && e.message ? e.message : e}`, { kind: 'error', title: 'Word' });
     return false;

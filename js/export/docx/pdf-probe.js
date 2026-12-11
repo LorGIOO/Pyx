@@ -119,10 +119,11 @@ export function familyOf(raw) {
  * Line: { page, y (baseline from the top), top, x0, x1, text, size, items }
  * Item: { str, x, w, size, font (face), fill }
  */
-export async function probePdf(doc, OPS, { maxPages = 400 } = {}) {
+export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {}) {
   const pages = [];
   const n = Math.min(doc.numPages, maxPages);
   for (let p = 1; p <= n; p++) {
+    if (onPage) await onPage(p, n);
     const page = await doc.getPage(p);
     const [x0, y0, x1, y1] = page.view;
     const w = x1 - x0, h = y1 - y0;

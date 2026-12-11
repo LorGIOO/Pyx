@@ -2,6 +2,38 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.8.0] — 2026-12-11
+
+### Añadido
+
+- **Guardar como Word (.docx)**: botón **Word** en Inicio (grupo Compilación)
+  y en Archivo, y el tipo «Documento de Word» en **Guardar como**. Pyx compila
+  el documento y lo convierte solo, sin plantillas: toma el aspecto de tu PDF
+  (márgenes, tamaño de página, fuentes, tamaños, colores, sangrías y espacios)
+  y crea los estilos de Word a partir de él, así que vale para cualquier clase,
+  paquete o estilo que uses. Se conservan la estructura (partes, capítulos,
+  secciones, apéndices), los índices general, de figuras y de tablas (como
+  campos de Word que se actualizan), las referencias cruzadas a secciones,
+  figuras, tablas y ecuaciones (como enlaces vivos), las citas y la
+  bibliografía, las notas al pie, las listas, las tablas (también las largas y
+  las de celdas combinadas), las ecuaciones como **ecuaciones editables de
+  Word**, las imágenes y el código. Lo que Word no sabe dibujar (TikZ,
+  portadas a medida) entra como imagen recortada del propio PDF. Tus macros y
+  los `.sty`/`.cls` de tu proyecto se expanden antes de convertir.
+- **Corrector sin conexión con un solo archivo, `diccionario.txt`**: tus
+  palabras, las reglas de gramática en español e inglés (las de Pyx y las
+  tuyas) y los avisos desactivados. Configuración → Comprobación del lenguaje →
+  **Abrir diccionario.txt** lo abre en Pyx; cada regla es una línea
+  `expresión => corrección | explicación`. Reglas nuevas: dequeísmo, «haber
+  si», «echo»/«hecho», «haiga», «dijistes», than/then, could of, a/an…
+
+### Cambiado
+
+- **Código partido en módulos más pequeños**, en Rust (LaTeX, comandos, hojas
+  de cálculo, IA, actualizaciones) y en JavaScript (compilador, visor PDF,
+  celdas, kernel de Python, puente LaTeX, sesiones compartidas,
+  Configuración). La app hace lo mismo; el código es más fácil de mantener.
+
 ## [2.7.1] — 2026-12-10
 
 Versión de mantenimiento: la app hace lo mismo y se ve igual; por dentro está

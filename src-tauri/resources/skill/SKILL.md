@@ -146,4 +146,4 @@ de suponer: no inventes macros que la plantilla no define.
 - `referencia/funciones.md` — cuadernos y `.py` (`\pynotebook`, `\pyfile`), Excel/CSV (`\hoja`, `\celda`
   con el formato de Excel, celdas vacías o con error, referencias que siguen a su celda), conector de IA
   (MCP, chat local, cursor y marcas de la IA), carteles al pasar el ratón, notas `\todo`, panel «Por hacer», comparar versiones, motor, velocidad,
-  visor (modos, reglas), editor, archivos de configuración, actualizaciones y estructura interna.
+  visor (modos, reglas), editor, guardar como Word (.docx), corrector y diccionario.txt, archivos de configuración, actualizaciones y estructura interna.

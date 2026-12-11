@@ -22,11 +22,15 @@ vez al publicar).
 
 ```
 js/main.jsx                 arranque del frontend, eventos entre ventanas (synctex:open…)
-js/compile/compiler.js      orquesta la compilación: árbol de \input, raíz, celdas (ledger
-                            incremental), \py/\pyif, copias .build.tex, motor, cola, cancelación
+js/compile/compiler.js      orquesta la compilación (compileActive): celdas (ledger incremental),
+                            \py/\pyif, copias .build.tex, motor. Partido en (2.8): roots.js (raíz
+                            del documento), gather.js (árbol de \input), live-compile.js (compilar
+                            al escribir), show-pdf.js (mostrar el PDF), compile-control.js (cola,
+                            cancelación, vigilante), compile-state.js (estado compartido: objeto C)
 js/compile/latex-bridge.js  transformaciones puras: findPyExprs, resolvePyIf, resolvePyText,
                             neutralizeCells (quita celdas / pone handcalcs + mapa de líneas),
-                            safetyPreamble (guardas), injectPreamble, findPyxLeaks
+                            safetyPreamble (guardas), injectPreamble, findPyxLeaks; partes en
+                            bridge-subst.js (sustitución con mapa de líneas) y build-hardening.js
 js/compile/build-maps.js    mapas .build.tex ↔ fuente (pyx-mapas.json), ensureBuildMaps,
                             sourceOfBuild
 js/compile/log-parser.js    errores del log de LaTeX → panel Problemas (archivo/línea reales)
@@ -34,16 +38,31 @@ js/compile/py-imports.js    imports de las celdas para el precalentamiento
 js/core/platform.js         ÚNICA puerta a Tauri (invoke): compileLatex, kernelExec, fs…
 js/core/paths.js            normalizePath, samePath, dirOf, joinPath (comparar rutas SIEMPRE así)
 js/editor/cell-parse.js     parseo de celdas (%#python/%#end, ids, verbatim)
-js/editor/cells.js          decoraciones, barra de la celda, salidas, ejecutar celda
-js/editor/cell-runner.js    envío al kernel, caché de renders de handcalcs, nsRecord
+js/editor/cells.js          decoraciones de las celdas; cell-actions.js (ejecutar, editar, acciones
+                            tipo VSCode), cell-head.js (barra e iconos), cell-output.js (salidas)
+js/editor/cell-runner.js    envío al kernel, caché de renders de handcalcs, nsRecord; notebook-links.js
+                            (\pynotebook: valores, instantáneas), kernel-complete.js (precalentar,
+                            jedi), kernel-state.js (estado compartido: objeto K)
+js/editor/user-dictionary.js  diccionario.txt: [palabras], [gramática es|en] (expresión => corrección
+                            | explicación), [desactivadas]; las reglas de Pyx se escriben en él (BASE_RULES)
 js/editor/ns-ledger.js      registro de lo que el kernel ya ejecutó (+ archivos leídos)
 js/editor/py-ghost.js       vista previa en gris de \py{}
 js/editor/commands.js       comandos del editor (forwardSearch = SyncTeX código → PDF)
-js/pdf/preview.js           visor PDF.js, Ctrl+clic → synctexJump (PDF → código)
+js/pdf/preview.js           visor PDF.js (geometría, ventana de páginas, carga); viewer-synctex.js
+                            (enlaces, Ctrl+clic → synctexJump), viewer-nav.js (marcadores, páginas),
+                            viewer-events.js, viewer-search.js, viewer-loupe.js, viewer-state.js (V)
+js/export/word.js           «Guardar como Word»: compila, lee el build y el PDF y escribe el .docx
+js/export/docx/             el conversor LaTeX → .docx, sin plantillas: reader/macros (expande macros
+                            y .sty/.cls locales), measure/pdf-probe/styles (estilos medidos del PDF),
+                            h-*.js (estructura, texto, listas, tablas, mates→OMML, refs, flotantes),
+                            synctex.js (recortes del PDF para TikZ/portadas), ooxml.js/zip.js (el .docx)
 js/solid/                   interfaz SolidJS: components/ (cinta, pestañas, paneles), stores/
-src-tauri/src/lib.rs        comandos Tauri registrados (generate_handler!)
-src-tauri/src/latex.rs      ejecución del motor: vigilante, Job Object, cancelación,
-                            -recorder, -no-pdf/-draftmode, limpieza, SyncTeX
+src-tauri/src/lib.rs        comandos Tauri registrados (generate_handler!); los comandos viven en
+                            cmd_files, cmd_python, cmd_paths, cmd_system y cmd_ai (2.8)
+src-tauri/src/latex/        ejecución del motor (mod.rs): process, toolchain, engine, aux_tools,
+                            chktex, tectonic, copies, pdf, diagnose; vigilante, Job Object,
+                            cancelación, -recorder, -no-pdf/-draftmode, limpieza, SyncTeX
+src-tauri/src/sheets/, ai/, update/   también partidos en submódulos (xlsx, formulas, csv…)
 src-tauri/src/kernel.rs     proceso Python (kernel.py va INCRUSTADO con include_str!)
 src-tauri/src/pltx.rs       leer/escribir el contenedor .pltx (zip)
 src-tauri/src/workspace.rs  árbol de archivos
@@ -75,6 +94,11 @@ js/collab/hooks.js          puntos de enganche del editor con una sesión compar
 test/*.test.js              vitest (los de kernel-* lanzan kernel.py real; se saltan sin Python)
 examples/*.tex              documentos de ejemplo (test_simbiosis.tex: patrones correctos)
 ```
+
+Archivos grandes partidos (2.8): el estado de módulo que comparten las partes está en un
+objeto (`C`, `K`, `V`) de su propio módulo; las partes se importan entre sí (ciclos ES
+permitidos: nada se lee al cargar). El archivo original re-exporta lo que era público, así
+que los `import` de fuera no cambian.
 
 ## Comandos
 

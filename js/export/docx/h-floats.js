@@ -154,6 +154,11 @@ Object.assign(Converter.prototype, {
     const plainText = this.plain(text);
     const hit = pdf && plainText ? pdf.find(plainText) : null;
     let prefix = hit ? pdf.prefixOf(hit) : '';
+    // a narrow caption (threeparttable, minipage) may put its label on the line above
+    if (hit && !prefix && !sub && hit.at === 0) {
+      const prev = pdf.lines[hit.line.i - 1];
+      if (prev && prev.page === hit.line.page && prev.text.length < 30 && /^\D{0,20}[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?\s*[:.—–-]?\s*$/.test(prev.text.trim())) prefix = prev.text.trim();
+    }
     if (hit) (this.measured[sub ? 'subcaption' : isTable ? 'tcaption' : 'caption'] ||= []).push(pdf.styleAt(hit));
     // the label's form as the PDF writes it ("Tabla 2: ", "Fig. 2.1 — "), learnt
     // from the captions found there; the class's default only as a last resort

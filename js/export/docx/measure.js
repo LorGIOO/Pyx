@@ -165,27 +165,30 @@ export class PdfIndex {
 
   /** The line where `text` starts (its first 30 characters), searched from the
    *  reading cursor first so repeated texts match in order. */
-  find(text, { move = true, from = null, toc = false } = {}) {
+  find(text, { move = true, from = null, toc = false, accept = null } = {}) {
     const key = squash(text).slice(0, 30);
     if (key.length < 2) return null;
     const start = from ?? this.cursor;
-    const scan = (a, b) => {
+    const scan = (a, b, test) => {
       for (let i = a; i < b; i++) {
         const l = this.lines[i];
         // the text itself, not its entry in a contents list
         if (!toc && l.leader) continue;
         const at = l.key.indexOf(key);
         // or the start runs over into the next line
-        if (at >= 0) return { line: l, at };
+        if (at >= 0) { const h = { line: l, at, key }; if (!test || test(h)) return h; continue; }
         if (key.length > 8 && i + 1 < this.lines.length) {
           const two = l.key + this.lines[i + 1].key;
           const at2 = two.indexOf(key);
-          if (at2 >= 0 && at2 < l.key.length) return { line: l, at: at2 };
+          if (at2 >= 0 && at2 < l.key.length) { const h = { line: l, at: at2, key }; if (!test || test(h)) return h; }
         }
       }
       return null;
     };
-    const hit = scan(start, this.lines.length) || scan(0, start);
+    // `accept` tells the right line from a look-alike (a heading's title that is
+    // also a word of a caption printed before it); without one, the first match
+    const hit = (accept && (scan(start, this.lines.length, accept) || scan(0, start, accept)))
+      || scan(start, this.lines.length) || scan(0, start);
     if (hit && move) this.cursor = hit.line.i + 1;
     return hit;
   }

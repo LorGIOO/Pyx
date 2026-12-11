@@ -33,7 +33,7 @@ export function parseSpec(spec, conv) {
     else if (c === 'l' || c === 'L' || c === 'J') col.align = 'left';
     else if (c === 'p' || c === 'm' || c === 'b') { col.width = conv ? conv.len(src.readArg()) : null; col.align = 'both'; col.v = c === 'm' ? 'center' : c === 'b' ? 'bottom' : 'top'; }
     else if (c === 'X') { col.X = true; col.align = /\\centering/.test(col.pre) ? 'center' : /\\raggedleft/.test(col.pre) ? 'right' : 'both'; }
-    else if (c === 'S') { if (src.s[src.i] === '[') src.readOpt(); col.align = 'center'; }
+    else if (c === 'S') { if (src.s[src.i] === '[') src.readOpt(); col.align = 'center'; col.S = true; }
     else if (c === 'D') { src.readArg(); src.readArg(); src.readArg(); col.align = 'center'; }
     else if (c === 'Q' || c === 'X') { src.readOpt(); }
     else continue;
@@ -188,6 +188,8 @@ Object.assign(Converter.prototype, {
         }
         const cc = /\\cellcolor\s*(\[[^\]]*\])?\s*\{([^}]*)\}/.exec(text);
         if (cc) { shd = this.colorOf(cc[2], cc[1] ? cc[1].slice(1, -1) : null); text = text.replace(cc[0], ''); }
+        // siunitx S column: a bare number is typeset as \num (decimal marker, grouping)
+        if (cspec.S && /^\s*[-+]?\d*[.,]?\d+(?:[eE][-+]?\d+)?\s*$/.test(text)) text = `\\num{${text.trim()}}`;
         const cellW = allKnown ? cols.slice(col, col + span).reduce((s, w) => s + w, 0) : null;
         const blocks = vm === 'continue' ? [] : this.blocksOf((cspec.pre || '') + ' ' + text, 'TableText', { width: cellW ? cellW - 2 * pad : 200, fmt: { align: cspec.align === 'both' ? 'left' : cspec.align } });
         for (const b of blocks) if (b.t === 'p') { b.pPr.jc = b.pPr.jc || (cspec.align === 'both' ? 'left' : cspec.align); if (b.pPr.ind) delete b.pPr.ind.firstLine; }

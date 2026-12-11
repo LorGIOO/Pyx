@@ -61,3 +61,9 @@ export const unbrace = (s) => {
   const t = s.trim();
   return t.startsWith('{') && skipGroup(t, 0) === t.length ? t.slice(1, -1) : t;
 };
+
+/** The pages= option of \includepdf, braces and all: "{1,3-5}" → "1,3-5" (default 1). */
+export function pdfPagesSpec(opts) {
+  const m = /(?:^|,)\s*pages\s*=\s*(?:\{([^}]*)\}|([^,\]]*))/.exec(opts || '');
+  return ((m && (m[1] ?? m[2])) || '1').replace(/\s+/g, '');
+}

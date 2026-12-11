@@ -86,7 +86,14 @@ Object.assign(Converter.prototype, {
     const style = `Heading${lvl}`;
     // how the PDF shows it
     const pdf = this.pdf;
-    const hit = pdf ? pdf.find(plainTitle) : null;
+    // the heading's own line: only its number (or nothing) before the title,
+    // and the title runs to the end of the line when it is short
+    const headingLike = (h) => {
+      const pre = squash(pdf.prefixOf(h));
+      if (pre && !(num && pre.replace(/[.:]$/, '') === squash(num).replace(/[.:]$/, ''))) return false;
+      return h.key.length >= 30 || h.line.key.length - h.at - h.key.length <= 1;
+    };
+    const hit = pdf ? pdf.find(plainTitle, { accept: headingLike }) : null;
     let prefix = hit ? pdf.prefixOf(hit) : '';
     let prefixLine = '';
     if (hit && !prefix && !star) {

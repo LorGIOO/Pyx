@@ -1,6 +1,7 @@
 /* Images (\includegraphics) and the pieces cropped from the PDF. The bytes
  * are read before the conversion (index.js), so this part is synchronous. */
 import { Converter, handle } from './convert.js';
+import { pdfPagesSpec } from './tex-util.js';
 
 const kv = (opt) => {
   const o = {};
@@ -65,9 +66,9 @@ Object.assign(Converter.prototype, {
 /** \includepdf (pdfpages): each page as a picture filling its own page. */
 handle({
   includepdf(src) {
-    src.readOpt();
+    const opts = src.readOpt();
     const file = src.readArg().trim();
-    const pages = this.pdfPages && this.pdfPages.get(this.imageKey(file));
+    const pages = this.pdfPages && this.pdfPages.get(`${this.imageKey(file)}#${pdfPagesSpec(opts)}`);
     if (this.omitPdfs) return;
     if (!pages || !pages.length) { if (this.finalPass) this.warn(`No se pudo incluir «${file}».`); return; }
     const g = this.geom;

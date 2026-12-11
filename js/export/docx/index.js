@@ -35,7 +35,7 @@ import { buildStyles } from './styles.js';
 import { buildDocx } from './ooxml.js';
 import { parseSynctex, regionFor } from './synctex.js';
 import { stripComments, Src } from './reader.js';
-import { readGroups } from './tex-util.js';
+import { readGroups, pdfPagesSpec } from './tex-util.js';
 
 /* ---------- paths ---------- */
 const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/\.(?=\/)/g, '').replace(/^\.\//, '');
@@ -265,6 +265,7 @@ async function figurePages(io, rootText, bd, stem, dpi, shown = null) {
   const used = new Set();
   let next = 1;
   return {
+    close() { if (doc.close) doc.close(); },
     async take(r) {
       const w = r.x1 - r.x0, h = r.y1 - r.y0;
       // the next unused page, if it has this drawing's shape; else the closest one
@@ -480,23 +481,24 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
 
   // whole PDF pages put in by \includepdf (pdfpages): rendered, page by page
   const pdfPages = new Map();
+  const warnings = [];
   // (or left out, when the person chose so)
   const pdfDpi = options.pdfDpi || 300;
   if (io.renderPdfFile && options.includedPdfs !== 'omit') {
     for (const t of texts) {
       for (const m of stripComments(t.text).matchAll(/\\includepdf\s*(?:\[([^\]]*)\])?\s*\{([^}#]*)\}/g)) {
         const file = m[2].trim();
-        const key = norm(file).replace(/^\.\//, '').toLowerCase();
+        const spec = pdfPagesSpec(m[1]);
+        const key = `${norm(file).replace(/^\.\//, '').toLowerCase()}#${spec}`;
         if (pdfPages.has(key)) continue;
-        const bases = unique([dirOf(t.path), ...dirs]);
+        const bases = unique([dirOf(t.path), ...dirs, ...gdirs.flatMap((g) => [g, ...dirs.map((d) => join(d, g))])]);
         let path = null;
         for (const b of bases) for (const e of /\.pdf$/i.test(file) ? [''] : ['.pdf', '']) { if (!path && await readBin(join(b, file + e))) path = join(b, file + e); }
-        if (!path) continue;
-        const opt = /pages\s*=\s*\{?([^,}\]]*)/.exec(m[1] || '');
-        const first = await io.renderPdfFile(path, 1, pdfDpi).catch(() => null);
+        if (!path) { warnings.push(`No se encontró el PDF incluido «${file}».`); continue; }
+        const first = await io.renderPdfFile(path, 1, pdfDpi).catch((e) => { warnings.push(`No se pudo leer «${file}»: ${e && e.message ? e.message : e}`); return null; });
         if (!first) continue;
         const n = first.pages || 1;
-        const want = pageList(opt ? opt[1] : '1', n);
+        const want = pageList(spec, n);
         const list = [];
         for (const pg of want) list.push(pg === 1 ? first : await io.renderPdfFile(path, pg, pdfDpi).catch(() => null));
         pdfPages.set(key, list.filter(Boolean));
@@ -549,6 +551,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
           q.push(crop || { bytes: null });
         }
       }
+      if (figs && figs.close) figs.close();
     }
   }
 
@@ -644,6 +647,8 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       conv.linkColors = { link: conv.colors.hex(hcol('linkcolor', 'red')), cite: conv.colors.hex(hcol('citecolor', 'green')), url: conv.colors.hex(hcol('urlcolor', 'magenta')) };
     }
 
+    // package options that act like a setup command: \usepackage[output-decimal-marker={,}]{siunitx}
+    if (doc.pkgs.get('siunitx')) conv.handlers.sisetup.call(conv, new conv.Src(`{${doc.pkgs.get('siunitx')}}`, rootPath));
     // the preamble and the local packages define macros, colours, theorems, the title
     const sink = { blocks: [], kind: 'preamble', width: geom.textWidth };
     conv.cont.push(sink);
@@ -729,5 +734,5 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     if (shows(rest)) files.unshift({ name: stem, bytes: pack(rest), main: true });
     if (files.length < 2) files = null;
   }
-  return { bytes, files, review: conv.review, warnings: conv.warnings, unknown: conv.unknownReport([...texts, ...localDefs]) };
+  return { bytes, files, review: conv.review, warnings: [...warnings, ...conv.warnings], unknown: conv.unknownReport([...texts, ...localDefs]) };
 }

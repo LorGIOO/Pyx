@@ -27,6 +27,9 @@ handle({
   nameref(src) { src.readStar(); const k = src.readArg().trim(); const l = this.aux.labels.get(k); this.internalLink(this.nameFor(k), () => this.run(l ? l.title : '??')); },
   cpageref(src) { this.ref(src.readArg().trim(), 'page'); },
   labelcref(src) { this.ref(src.readArg().trim()); },
+  // \crefname{table}{tabla}{tablas}: the name \cref prints
+  crefname(src) { const t = src.readArg().trim(); const a = src.readArg(); src.readArg(); (this.crefNames ||= new Map()).set('c:' + t, this.plain(a)); if (!this.crefNames.has('C:' + t)) this.crefNames.set('C:' + t, this.plain(a).replace(/^./, (c) => c.toUpperCase())); },
+  Crefname(src) { const t = src.readArg().trim(); const a = src.readArg(); src.readArg(); (this.crefNames ||= new Map()).set('C:' + t, this.plain(a)); },
 
   // citations
   cite(src, name) { this.cite(src, name); },
@@ -88,8 +91,11 @@ Object.assign(Converter.prototype, {
   namedRef(key, table, lower = false, cap = false) {
     const l = this.aux.labels.get(key);
     const type = l ? l.type : '';
-    const lang = /^(spanish|es)/.test(this.lang) ? 'es' : 'en';
-    let name = (table[lang] && table[lang][type]) || (type === 'equation' ? '' : '');
+    let lang = /^(spanish|es)/.test(this.lang) ? 'es' : 'en';
+    // cleveref only speaks the language given to it or to the class, not babel's
+    if (table === CREF && this.doc) lang = /spanish/.test(`${this.doc.pkgs.get('cleveref') || ''},${this.doc.opts || ''}`) ? 'es' : 'en';
+    const own = table === CREF && this.crefNames && this.crefNames.get((cap ? 'C:' : 'c:') + type.replace(/^sub+section$/, 'section'));
+    let name = own ?? ((table[lang] && table[lang][type]) || '');
     if (type.startsWith('chapter') && this.inAppendixLabel?.(key)) name = table[lang].appendix;
     if (name && cap) name = name[0].toUpperCase() + name.slice(1);
     void lower;

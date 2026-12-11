@@ -184,6 +184,16 @@ handle({
     if (len && this.par) this.pending.afterBreak = this.len(len);
   },
   newline() { if (this.par) this.put({ t: 'br' }); },
+  // stacked lines in one cell or box: makecell, thead, shortstack, Centerstack
+  ...Object.fromEntries(['makecell', 'thead', 'makehead', 'shortstack', 'Centerstack', 'Longstack', 'Shortstack'].map((n) => [n, function (src) {
+    src.readStar(); src.readOpt();
+    const body = src.readArg();
+    const hook = this.lineBreakHook;
+    this.lineBreakHook = null;
+    if (!this.par) this.openPar();
+    for (const [i, part] of body.split(/\\\\(?:\[[^\]]*\])?/).entries()) { if (i) this.put({ t: 'br' }); this.run(part); }
+    this.lineBreakHook = hook;
+  }])),
   linebreak(src) { src.readOpt(); if (this.par) this.put({ t: 'br' }); },
   noindent() { if (this.par && !this.par.runs.length) { this.par.pPr.ind = { ...(this.par.pPr.ind || {}), firstLine: 0 }; } else this.pending.noIndent = true; },
   indent() { if (!this.par) { this.openPar(); this.par.pPr.ind = { ...(this.par.pPr.ind || {}), firstLine: this.para.indent || this.bodySize * 1.5 }; } },
@@ -289,8 +299,8 @@ handle({
   numlist(src) { src.readOpt(); this.text(src.readArg().split(';').map((x) => siNum(x, this.si)).join(', ')); },
   sisetup(src) {
     const o = src.readArg();
-    const dm = /output-decimal-marker\s*=\s*\{?([^},]+)\}?/.exec(o);
-    if (dm) this.si.decimal = dm[1].trim();
+    const dm = /output-decimal-marker\s*=\s*(?:\{([^}]*)\}|([^,\s}]+))/.exec(o);
+    if (dm) this.si.decimal = (dm[1] ?? dm[2]).trim() || '.';
     if (/locale\s*=\s*(DE|FR|ES)/i.test(o)) this.si.decimal = ',';
     if (/per-mode\s*=\s*(symbol|fraction)/.test(o)) this.si.perMode = 'symbol';
   },

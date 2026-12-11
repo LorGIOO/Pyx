@@ -175,6 +175,29 @@ Ver \ref{s:u}.
     expect(pageList('1,3-', 4)).toEqual([1, 3, 4]);
     expect(pageList('2-3,last', 5)).toEqual([2, 3, 5]);
     expect(pageList(undefined, 2)).toEqual([1]);
+    const { pdfPagesSpec } = await import('../js/export/docx/tex-util.js');
+    expect(pdfPagesSpec('pages={1,3-5}, scale=1')).toBe('1,3-5');
+    expect(pdfPagesSpec('pages=-')).toBe('-');
+    expect(pdfPagesSpec('')).toBe('1');
+  });
+
+  it('siunitx con coma decimal entre llaves, columnas S, \\makecell y \\cref en inglés', async () => {
+    const { xml } = await run(String.raw`\documentclass{article}
+\usepackage[spanish]{babel}
+\usepackage[output-decimal-marker={,}]{siunitx}
+\usepackage{makecell,cleveref}
+\begin{document}
+\section{Uno}\label{s:uno}
+Vale \SI{12.5}{\metre} y \num{1234.56}. Ver \cref{s:uno}.
+\begin{tabular}{S c}
+123.45 & \makecell{Dos\\líneas}\\
+\end{tabular}
+\end{document}`);
+    const text = xml.replace(/<w:br\/>/g, '|').replace(/<[^>]+>/g, '');
+    expect(text).toMatch(/12,5\s?m/u);
+    expect(text).toContain('1234,56');
+    expect(text).toContain('123,45');
+    expect(text).toContain('Dos|líneas');
   });
 });
 

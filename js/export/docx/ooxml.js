@@ -139,8 +139,15 @@ export function blocksXml(blocks, ctx) {
       // then ignores the paragraph's alignment: say it on the equation itself
       const rs = (b.runs || []).filter((r) => !(r.t === 'text' && !String(r.text).trim()));
       if (rs.length && rs.every((r) => r.t === 'math') && (b.pPr || {}).jc) {
-        const jc = { right: 'right', center: 'center' }[b.pPr.jc] || 'left';
-        runs = `<m:oMathPara><m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>${rs.map((r) => r.xml).join('')}</m:oMathPara>`;
+        if (ctx && ctx.inCell) {
+          // in a table cell the maths is inline, as $…$ is in LaTeX (Word does
+          // not show a display equation there): an invisible character keeps
+          // it in the line, so the cell's own alignment applies
+          runs += '<w:r><w:t xml:space="preserve">\u200B</w:t></w:r>';
+        } else {
+          const jc = { right: 'right', center: 'center' }[b.pPr.jc] || 'left';
+          runs = `<m:oMathPara><m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>${rs.map((r) => r.xml).join('')}</m:oMathPara>`;
+        }
       }
       out += `<w:p>${pPr(b.style, b.pPr || {})}${runs}</w:p>`;
     } else if (b.t === 'table') out += tableXml(b, ctx);
@@ -204,7 +211,7 @@ function tableXml(t, ctx) {
       const w = widths ? widths.slice(col, col + span).reduce((s, x) => s + (x || 0), 0) : 0;
       col += span;
       const tcPr = `<w:tcPr>${w ? `<w:tcW w:w="${tw(w)}" w:type="dxa"/>` : '<w:tcW w:w="0" w:type="auto"/>'}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${c.vmerge ? `<w:vMerge${c.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${cellBorders(c.borders)}${c.shd ? `<w:shd w:val="clear" w:color="auto" w:fill="${hex(c.shd)}"/>` : ''}${c.noWrap ? '<w:noWrap/>' : ''}<w:vAlign w:val="${c.vAlign || 'center'}"/></w:tcPr>`;
-      const inner = blocksXml(c.blocks && c.blocks.length ? c.blocks : [{ t: 'p', style: 'TableText', runs: [] }], ctx);
+      const inner = blocksXml(c.blocks && c.blocks.length ? c.blocks : [{ t: 'p', style: 'TableText', runs: [] }], { ...ctx, inCell: true });
       out += `<w:tc>${tcPr}${inner}</w:tc>`;
     }
     out += '</w:tr>';

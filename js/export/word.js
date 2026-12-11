@@ -7,6 +7,7 @@
  * Nothing here depends on a template or a document class. */
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import '../pdf/preview.js'; // sets pdf.js's worker, as the viewer uses it
+import { destroyPdf } from '../pdf/pdf-release.js';
 import { state, activeDoc } from '../core/state.js';
 import { readTextFile, readBinaryFile, writeBinaryFile, writeTextFile, pathExists, messageDialog, compileLatex } from '../core/platform.js';
 import { joinPath } from '../core/paths.js';
@@ -112,6 +113,7 @@ export function appIo(pdfDoc) {
         count: d.numPages,
         size: async (p) => { const v = (await d.getPage(p)).getViewport({ scale: 1 }); return { w: v.width, h: v.height }; },
         // what it prints (to check it is the PDF's own drawing, same data)
+        close: () => destroyPdf(d),
         text: async (p) => (await (await d.getPage(p)).getTextContent()).items.map((i) => i.str).join(' '),
         render: async (p, dpi) => {
           const v = (await d.getPage(p)).getViewport({ scale: 1 });
@@ -136,7 +138,7 @@ export function appIo(pdfDoc) {
         const v = pg.getViewport({ scale: 1 });
         const r = await renderPart(d, page, { x0: 0, y0: 0, x1: v.width, y1: v.height }, { trim: false, dpi });
         return r && { ...r, pages: d.numPages };
-      } finally { d.destroy(); }
+      } finally { destroyPdf(d); }
     },
   };
   return io;
@@ -349,6 +351,6 @@ export async function exportActiveToWord(target, opts = {}) {
     return false;
   } finally {
     state.exportStatus = '';
-    if (pdfDoc) pdfDoc.destroy();
+    destroyPdf(pdfDoc);
   }
 }

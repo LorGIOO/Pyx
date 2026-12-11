@@ -52,6 +52,9 @@ js/pdf/preview.js           visor PDF.js (geometría, ventana de páginas, carga
                             (enlaces, Ctrl+clic → synctexJump), viewer-nav.js (marcadores, páginas),
                             viewer-events.js, viewer-search.js, viewer-loupe.js, viewer-state.js (V)
 js/export/word.js           «Guardar como Word»: compila, lee el build y el PDF y escribe el .docx
+                            (exportActiveToWord con onStep/signal/ai; aiOverrides pide a la IA del chat
+                            equivalentes para las órdenes desconocidas)
+js/solid/components/WordExportDialog.jsx  ventana de exportación: progreso, Cancelar, casilla de IA
 js/export/docx/             el conversor LaTeX → .docx, sin plantillas: reader/macros (expande macros
                             y .sty/.cls locales), measure/pdf-probe/styles (estilos medidos del PDF),
                             h-*.js (estructura, texto, listas, tablas, mates→OMML, refs, flotantes),

@@ -20,6 +20,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   Word**, las imágenes y el código. Lo que Word no sabe dibujar (TikZ,
   portadas a medida) entra como imagen recortada del propio PDF. Tus macros y
   los `.sty`/`.cls` de tu proyecto se expanden antes de convertir.
+- **Ventana de exportación a Word**: la app no se bloquea mientras exporta.
+  Una ventana enseña cada paso (leer el proyecto, medir el PDF, imágenes,
+  recortes, convertir, generar), el porcentaje y el tiempo, y deja
+  **Cancelar**. Al terminar lista los avisos (imágenes que faltan,
+  referencias sin definir, órdenes que no conoce).
+- **Ayuda opcional de IA al exportar**: una casilla en esa ventana. Si la
+  marcas, Pyx pregunta a la IA que tengas configurada en el chat (local o de un
+  proveedor) solo por las órdenes de tu proyecto que no reconoce, y vuelve a
+  convertir con sus equivalentes en LaTeX estándar. Sin ella la exportación es
+  completa igualmente.
+- **El exportador entiende el contexto del proyecto**: lee las rutas de las
+  imágenes y su tamaño real en el PDF; el color y el grosor de las líneas de
+  las tablas, el color de celdas y filas (`\cellcolor`, `\rowcolor`,
+  `\arrayrulecolor`), también dentro de tus macros; el separador decimal tal
+  como sale en el PDF; la cabecera de página (texto e imágenes, como un logo);
+  las portadas con `\includepdf`; los índices propios (`\@starttoc`); y
+  cálculos como `\fpeval`. Si redefines órdenes de estructura (`\section`,
+  `\caption`…) se respeta su significado y el aspecto se mide en el PDF.
 - **Corrector sin conexión con un solo archivo, `diccionario.txt`**: tus
   palabras, las reglas de gramática en español e inglés (las de Pyx y las
   tuyas) y los avisos desactivados. Configuración → Comprobación del lenguaje →

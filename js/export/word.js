@@ -221,17 +221,16 @@ export async function aiReview(review, { signal } = {}) {
   });
   review.bib.slice(0, 50).forEach((b, k) => items.push({ id: `B${k + 1}`, key: `b\u0000${b.tex}`, text: `B${k + 1} bibliografía\n  LaTeX: ${clip(b.tex.trim(), 700)}\n  Word: ${clip(b.shown || '', 500)}` }));
   if (!items.length) return null;
-  const system = 'Revisas la conversión de un documento LaTeX a Word. Para cada elemento ves su LaTeX y lo que Word mostrará (fórmulas en texto lineal; tablas como filas | celdas |). Busca SOLO errores reales: símbolos o partes que faltan o sobran, LaTeX crudo visible, funciones sin su argumento, fracciones o exponentes mal agrupados, filas o celdas descolocadas, columnas que no cuadran, referencias bibliográficas con caracteres escapados, campos repetidos o formato roto. Si un elemento está bien, no lo menciones. Para cada uno mal, da LaTeX corregido que produzca exactamente lo mismo que el original al compilarse, usando solo órdenes estándar (en fórmulas: el contenido sin $ ni \\[ ; en tablas: el cuerpo del tabular, sin \\begin ni \\end; en bibliografía: la entrada completa tal como empieza). No cambies el contenido ni los números. Responde SOLO con JSON: {"fixes":[{"id":"M1","latex":"..."}]}';
+  const system = 'Revisas la conversión de un documento LaTeX a Word. Para cada elemento ves su LaTeX y lo que Word mostrará (fórmulas en texto lineal; tablas como filas | celdas |). Busca SOLO errores reales: símbolos o partes que faltan o sobran, LaTeX crudo visible, funciones sin su argumento, fracciones o exponentes mal agrupados, filas o celdas descolocadas, columnas que no cuadran, referencias bibliográficas con caracteres escapados, campos repetidos o formato roto. Si un elemento está bien, no lo menciones. Para cada uno mal, da LaTeX corregido que produzca exactamente lo mismo que el original al compilarse, usando solo órdenes estándar (en fórmulas: el contenido sin $ ni \\[ ; en tablas: el cuerpo del tabular, sin \\begin ni \\end; en bibliografía: la entrada completa tal como empieza). No cambies el contenido ni los números. Responde SOLO con un bloque por elemento corregido, así (sin JSON ni explicaciones):\n### M1\n<LaTeX corregido>\n### T2\n<LaTeX corregido>\nSi todo está bien, responde OK.';
   const answer = await askModel(system, items.map((i) => i.text).join('\n\n'), signal);
-  const m = /\{[\s\S]*\}/.exec(answer || '');
-  if (!m) return null;
-  let data;
-  try { data = JSON.parse(m[0]); } catch (_) { return null; }
+  // «### M1» then the corrected LaTeX, up to the next block (fences dropped)
   const byId = new Map(items.map((i) => [i.id, i.key]));
   const out = {};
-  for (const f of (data && data.fixes) || []) {
-    const key = byId.get(String(f.id || '').trim());
-    if (key && typeof f.latex === 'string' && f.latex.trim()) out[key] = f.latex.trim();
+  const parts = String(answer || '').split(/^\s*#{2,}\s*([MTB]\d+)\s*:?\s*$/m);
+  for (let k = 1; k + 1 < parts.length; k += 2) {
+    const key = byId.get(parts[k]);
+    const latex = parts[k + 1].replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?\s*```\s*$/, '').trim();
+    if (key && latex && latex !== 'OK') out[key] = latex;
   }
   return Object.keys(out).length ? out : null;
 }

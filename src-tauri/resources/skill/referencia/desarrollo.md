@@ -52,13 +52,17 @@ js/pdf/preview.js           visor PDF.js (geometría, ventana de páginas, carga
                             (enlaces, Ctrl+clic → synctexJump), viewer-nav.js (marcadores, páginas),
                             viewer-events.js, viewer-search.js, viewer-loupe.js, viewer-state.js (V)
 js/export/word.js           «Guardar como Word»: compila, lee el build y el PDF y escribe el .docx
-                            (exportActiveToWord con onStep/signal/ai; aiOverrides pide a la IA del chat
-                            equivalentes para las órdenes desconocidas)
-js/solid/components/WordExportDialog.jsx  ventana de exportación: progreso, Cancelar, casilla de IA
+                            (exportActiveToWord con onStep/signal/ai y las opciones includedPdfs,
+                            pdfDpi, figureDpi, split; aiOverrides pide equivalentes para las órdenes
+                            desconocidas; aiReview revisa fórmulas/tablas/bibliografía → mapa de
+                            correcciones «m|t|b\u0000original» → LaTeX que el conversor aplica)
+js/solid/components/WordExportDialog.jsx  ventana de exportación: opciones, progreso, Cancelar, IA
 js/export/docx/             el conversor LaTeX → .docx, sin plantillas: reader/macros (expande macros
                             y .sty/.cls locales), measure/pdf-probe/styles (estilos medidos del PDF),
                             h-*.js (estructura, texto, listas, tablas, mates→OMML, refs, flotantes),
-                            synctex.js (recortes del PDF para TikZ/portadas), ooxml.js/zip.js (el .docx)
+                            synctex.js (recortes del PDF), figurePages en index.js (TikZ compilado
+                            aparte con preview; sameText comprueba que es la misma figura del PDF),
+                            ooxml.js/zip.js (el .docx, con la fuente matemática incrustada)
 js/solid/                   interfaz SolidJS: components/ (cinta, pestañas, paneles), stores/
 src-tauri/src/lib.rs        comandos Tauri registrados (generate_handler!); los comandos viven en
                             cmd_files, cmd_python, cmd_paths, cmd_system y cmd_ai (2.8)

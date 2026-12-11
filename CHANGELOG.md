@@ -17,19 +17,45 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   figuras, tablas y ecuaciones (como enlaces vivos), las citas y la
   bibliografía, las notas al pie, las listas, las tablas (también las largas y
   las de celdas combinadas), las ecuaciones como **ecuaciones editables de
-  Word**, las imágenes y el código. Lo que Word no sabe dibujar (TikZ,
-  portadas a medida) entra como imagen recortada del propio PDF. Tus macros y
-  los `.sty`/`.cls` de tu proyecto se expanden antes de convertir.
+  Word**, las imágenes y el código. Lo que Word no sabe dibujar entra como
+  imagen: cada figura TikZ/pgfplots se **compila aparte, entera y a alta
+  resolución** (600 ppp por defecto), y Pyx comprueba que muestra los mismos
+  datos que tu PDF (ejes, etiquetas, valores); si no coinciden, usa la del
+  propio PDF dibujada a esa resolución. Tus macros y los `.sty`/`.cls` de tu
+  proyecto se expanden antes de convertir.
+- **Fórmulas como en LaTeX**: Word las muestra con la tipografía de LaTeX
+  (Latin Modern Math, que viaja dentro del .docx aunque no la tengas
+  instalada); `\exp`, `\ln`, `\sin`… toman su argumento entre paréntesis o
+  corchetes como una función de Word; cada ecuación de `\[ … \]` o cada línea
+  de un `align` es un solo bloque; la numeración usa los signos que tenga tu
+  documento (`[1]`, `(1)`…) y su misma posición; los espacios finos (`\,`) se
+  conservan.
+- **Índice nativo de Word con el aspecto de tu LaTeX**: el índice es un campo
+  TOC de Word (se actualiza con F9) y su aspecto (sangrías, puntos, números de
+  página) vive en los estilos TOC 1, TOC 2…, medidos en tu PDF, así que sigue
+  igual tras actualizarlo. Entran también las entradas con fórmulas en el
+  título y las tablas o figuras que tu índice mezcle con las secciones.
+- **Referencias que nunca salen como «??»**: si una etiqueta no está definida,
+  se enlaza a la más parecida (con un aviso) o se muestra su nombre.
+- **Rótulos con el nombre de tu PDF**: «Tabla 2», «Cuadro 2», «T-2»… según
+  lo que imprima tu documento.
 - **Ventana de exportación a Word**: la app no se bloquea mientras exporta.
   Una ventana enseña cada paso (leer el proyecto, medir el PDF, imágenes,
   recortes, convertir, generar), el porcentaje y el tiempo, y deja
   **Cancelar**. Al terminar lista los avisos (imágenes que faltan,
   referencias sin definir, órdenes que no conoce).
+- **Opciones de la exportación**: los PDF incluidos con `\includepdf` (una
+  portada, un anexo) entran como imagen a 150, 300 o 600 ppp, o se dejan
+  fuera; la resolución de las figuras TikZ (300, 600 o 1200 ppp); y, si el
+  documento reúne varios `.tex`/`.pltx` con `\input` o `\include`, **un solo
+  Word o uno por archivo** («nombre - archivo.docx»).
 - **Ayuda opcional de IA al exportar**: una casilla en esa ventana. Si la
-  marcas, Pyx pregunta a la IA que tengas configurada en el chat (local o de un
-  proveedor) solo por las órdenes de tu proyecto que no reconoce, y vuelve a
-  convertir con sus equivalentes en LaTeX estándar. Sin ella la exportación es
-  completa igualmente.
+  marcas, la IA que tengas configurada en el chat (local o de un proveedor)
+  **revisa cada fórmula, tabla y entrada de la bibliografía** comparando su
+  LaTeX con lo que mostrará Word, y Pyx aplica sus correcciones; también
+  propone equivalentes para las órdenes de tu proyecto que no reconoce. Si la
+  IA falla o no responde a tiempo, se guarda la conversión normal y se explica
+  el motivo en los avisos. Sin ella la exportación es completa igualmente.
 - **El exportador entiende el contexto del proyecto**: lee las rutas de las
   imágenes y su tamaño real en el PDF; el color y el grosor de las líneas de
   las tablas, el color de celdas y filas (`\cellcolor`, `\rowcolor`,

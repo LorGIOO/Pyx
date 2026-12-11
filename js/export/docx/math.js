@@ -11,6 +11,10 @@ import { esc } from './xml.js';
 const NARY = new Set(['∑', '∏', '∐', '∫', '∬', '∭', '∮', '∯', '∰', '⋃', '⋂', '⨁', '⨂', '⨀', '⨄', '⋁', '⋀']);
 const RELATION = /^[=<>≤≥≠≈≡∼≃≅∝∈∉⊂⊃⊆⊇→←↔⇒⇐⇔+−\-±∓,;:]$/;
 const FUNC_APPLY = '⁡';
+const OPEN = { '(': ')', '[': ']', '{': '}', '⟨': '⟩', '|': '|', '‖': '‖' };
+const INVISIBLE = /^[\s\u00a0\u2000-\u200f\u2028-\u202f\u205f-\u2064\ufeff]*$/;
+/** Spacing only: \, \! \; \quad (an mspace, or KaTeX's mtext of a nbsp and an invisible separator). */
+const isBlank = (n) => typeof n === 'string' ? !n.trim() : (n.tag === 'mspace' || ((n.tag === 'mtext' || n.tag === 'mo') && INVISIBLE.test(textOf(n))));
 const VARIANT = {
   bold: ['b', null], italic: ['i', null], 'bold-italic': ['bi', null], normal: ['p', null],
   'double-struck': ['p', 'double-struck'], script: ['p', 'script'], 'bold-script': ['b', 'script'],
@@ -58,9 +62,28 @@ function convertChildren(list, ctx) {
     // sin x, lim_{…} x: a function applied to the next element
     const next = list[i + 1];
     if (next && typeof next !== 'string' && next.tag === 'mo' && textOf(next) === FUNC_APPLY) {
-      const arg = list[i + 2] ? conv(list[i + 2], ctx) : '';
+      // the argument: skip thin/negative spaces (\exp\!\left[…]), then one
+      // element — or, for a plain bracket, everything up to its partner
+      let j = i + 2;
+      while (j < list.length && isBlank(list[j])) j++;
+      let arg = '';
+      const a = list[j];
+      if (a && typeof a !== 'string' && a.tag === 'mo' && OPEN[textOf(a).trim()]) {
+        const open = textOf(a).trim(), close = OPEN[open];
+        let depth = 0, k = j;
+        for (; k < list.length; k++) {
+          const s = list[k];
+          const tt = typeof s !== 'string' && s.tag === 'mo' ? textOf(s).trim() : '';
+          if (tt === open) depth++;
+          else if (tt === close && --depth === 0) break;
+        }
+        if (k < list.length) {
+          arg = `<m:d><m:dPr><m:begChr m:val="${esc(open)}"/><m:endChr m:val="${esc(close)}"/><m:grow m:val="0"/></m:dPr>${e(convertChildren(list.slice(j + 1, k), ctx))}</m:d>`;
+          j = k;
+        } else arg = conv(a, ctx);
+      } else if (a) arg = conv(a, ctx);
       out += `<m:func><m:fName>${conv(n, ctx, true)}</m:fName>${e(arg)}</m:func>`;
-      i += list[i + 2] ? 2 : 1;
+      i = a ? j : i + 1;
       continue;
     }
     out += conv(n, ctx);
@@ -104,7 +127,16 @@ function conv(n, ctx, fname = false) {
       if (t === FUNC_APPLY || t === '⁢' || t === '⁣') return '';
       return run(t, { sty: 'p' });
     }
-    case 'mtext': return run(textOf(n), { nor: true, sty: 'p' });
+    case 'mtext': {
+      const t = textOf(n);
+      // spacing written as text: a thin space (\,) stays thin, a negative or
+      // zero-width one (\!, U+2063…) is nothing in Word — never a visible box
+      if (INVISIBLE.test(t)) {
+        const w = t.replace(/[\u200b-\u200f\u2028\u2029\u2060-\u2064\ufeff]/g, '');
+        return w && !/\u2063/.test(t) ? run(w, { sty: 'p' }) : '';
+      }
+      return run(t, { nor: true, sty: 'p' });
+    }
     case 'ms': return run(`"${textOf(n)}"`, { nor: true, sty: 'p' });
     case 'mspace': {
       const w = parseFloat(n.attrs.width || '0');

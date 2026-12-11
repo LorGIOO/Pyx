@@ -339,12 +339,18 @@ Object.assign(Converter.prototype, {
       let hit = null;
       if (pdf) {
         hit = pdf.find(plainT, { move: false, from: from ?? 0, toc: true });
+        // a title with maths ($h_{in}$) may print differently: its text up to the formula
+        if (!hit && /\$|\\\(/.test(e.title)) {
+          const lead = this.plain(e.title.split(/\$|\\\(/)[0]).trim();
+          if (lead.replace(/\s/g, '').length >= 6) hit = pdf.find(lead, { move: false, from: from ?? 0, toc: true });
+        }
         // an entry LaTeX did not print (deeper than tocdepth) is left out
         if (!hit || (titleLine && (hit.line.page > titleLine.page + 12 || hit.line.i < titleLine.i))) { if (titleLine) return; hit = null; }
         if (hit) { from = hit.line.i + 1; hit.line.used = true; }
       }
       const lvl = kind === 'toc' ? levels.indexOf(e.level) + 1 : 1;
-      const p = { t: 'p', style: kind === 'toc' ? `TOC${Math.min(lvl, 6)}` : 'TableofFigures', pPr: {}, runs: [] };
+      const style = kind === 'toc' ? `TOC${Math.min(lvl, 6)}` : 'TableofFigures';
+      const p = { t: 'p', style, pPr: {}, runs: [] };
       const prefix = hit ? pdf.prefixOf(hit) : e.num;
       const numX = hit ? hit.line.x0 - pdf.geometry.left : (lvl - 1) * 15;
       let titleX = hit && prefix ? pdf.xAt(hit) : numX + (e.num ? 23 : 0);
@@ -353,8 +359,14 @@ Object.assign(Converter.prototype, {
       if (prefix) titleX = Math.max(titleX, numX + prefix.length * sz * 0.56 + sz * 0.25);
       if (hit) (this.measured[`toc${kind}${lvl}`] ||= []).push(pdf.styleAt(hit));
       const dots = hit ? /(\. ?){3,}/.test(hit.line.text + (pdf.lines[hit.line.i + 1]?.text || '')) : true;
-      p.pPr.ind = { left: titleX, hanging: Math.max(0, titleX - numX) };
-      p.pPr.tabs = [{ val: 'left', pos: titleX }, { val: 'right', pos: this.geom.textWidth, leader: dots ? 'dot' : undefined }];
+      // the layout lives in the level's Word style (TOC 1, TOC 2…), so the list
+      // looks the same after Word updates it (F9): the widest entry decides
+      const lay = (this.tocLayout ||= {})[style] ||= { numX, titleX, dots };
+      lay.titleX = Math.max(lay.titleX, titleX);
+      lay.numX = Math.min(lay.numX, numX);
+      lay.dots = lay.dots || dots;
+      lay.right = this.geom.textWidth;
+      (this.tocLevelKinds ||= {})[style] = e.level;
       const ti = this.contents.toc.indexOf(e);
       const target = ti >= 0 ? `_Toc${String(ti).padStart(6, '0')}` : `_${kind === 'lof' ? 'Fig' : 'Tab'}${k + 1}`;
       // the entry's runs, converted from its LaTeX title
@@ -370,7 +382,13 @@ Object.assign(Converter.prototype, {
       paras.push(p);
     });
     if (!paras.length) return;
-    const instr = kind === 'toc' ? `TOC \\o "1-${Math.min(levels.length, 9)}" \\h \\z \\u` : `TOC \\h \\z \\t "${kind === 'lof' ? 'Caption' : 'Table Caption'},1"`;
+    // Word rebuilds the list from the headings — and from the captions, when the
+    // LaTeX list mixed them in (a table's entry stays at its own level)
+    const heads = levels.filter((l) => (LEVEL[l] ?? 9) < 9);
+    const capLv = levels.map((l, i) => (l === 'table' ? `Table Caption,${i + 1}` : l === 'figure' ? `caption,${i + 1}` : null)).filter(Boolean);
+    const instr = kind === 'toc'
+      ? `TOC \\o "1-${Math.max(1, Math.min(heads.length, 9))}" \\h \\z \\u${capLv.length ? ` \\t "${capLv.join(';')}"` : ''}`
+      : `TOC \\h \\z \\t "${kind === 'lof' ? 'caption' : 'Table Caption'},1"`;
     paras[0].runs.unshift({ t: 'raw', xml: `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${instr.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` });
     paras[paras.length - 1].runs.push({ t: 'raw', xml: '<w:r><w:fldChar w:fldCharType="end"/></w:r>' });
     for (const p of paras) this.container.blocks.push(p);

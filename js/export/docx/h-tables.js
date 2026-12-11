@@ -63,6 +63,18 @@ env(Object.fromEntries(TABULARS.map((n) => [n, function (src, name) {
 Object.assign(Converter.prototype, {
   table(specText, body, width, name) {
     this.endPar();
+    const orig = body;
+    const fixed = this.fixes && this.fixes.get(`t\u0000${body}`);
+    if (fixed) body = fixed;
+    const n0 = this.container.blocks.length;
+    this.tableOf(specText, body, width, name);
+    if (this.review && this.finalPass) {
+      const tb = this.container.blocks.slice(n0).find((b) => b.t === 'table');
+      const grid = tb ? tb.rows.map((r) => r.cells.filter((c) => c.vmerge !== 'continue').map((c) => blocksText(c.blocks))) : null;
+      this.review.tables.push({ body: orig, spec: specText, grid });
+    }
+  },
+  tableOf(specText, body, width, name) {
     const spec = parseSpec(specText, this);
     const align = this.top.align;
     const rows = [];
@@ -207,3 +219,19 @@ Object.assign(Converter.prototype, {
     this.pending.noIndent = true;
   },
 });
+
+/** The text of some blocks (paragraphs, their runs, the maths read out). */
+export function blocksText(bs) {
+  const out = [];
+  const walk = (x) => {
+    if (!x) return;
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (x.t === 'text') out.push(x.text);
+    else if (x.t === 'math') out.push(String(x.xml).replace(/<m:t[^>]*>([^<]*)<\/m:t>/g, '$1').replace(/<[^>]+>/g, ''));
+    else if (x.t === 'tab') out.push(' ');
+    if (x.runs) walk(x.runs);
+    if (x.t === 'table') x.rows.forEach((r) => r.cells.forEach((c) => walk(c.blocks)));
+  };
+  walk(bs);
+  return out.join('').replace(/\s+/g, ' ').trim();
+}

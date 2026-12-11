@@ -444,7 +444,10 @@
 .compare-file { font-weight: 600; color: var(--theme-text); }
 
 /* «Guardar como Word»: options, then progress */
-.word-modal { width: min(560px, calc(100vw - 32px)); }
+.word-modal { width: min(620px, calc(100vw - 32px)); }
+.word-modal .wz-row { flex-wrap: wrap; }
+.word-modal .wz-row > .wz-hint { flex-basis: 100%; margin-left: 0; }
+.word-progress .wz-hint { white-space: pre-line; word-break: break-all; }
 .word-progress { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
 .word-step { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--theme-text); min-height: 20px; }
 .word-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--theme-border, #8884); border-top-color: var(--theme-accent); animation: collab-spin 0.8s linear infinite; flex: none; }

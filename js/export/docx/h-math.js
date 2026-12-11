@@ -51,6 +51,14 @@ Object.assign(Converter.prototype, {
 
   /** LaTeX maths → OMML, with the document's macros; null if impossible. */
   omml(tex, display = false) {
+    // a reviewed version of this formula (the optional AI review), if any
+    const fixed = this.fixes && this.fixes.get(`m\u0000${tex}`);
+    const x = this.ommlOf(fixed || tex, display);
+    if (this.review && this.finalPass) this.review.math.push({ tex: String(tex), shown: x ? ommlText(x) : null, display });
+    if (fixed && !x) return this.ommlOf(tex, display);
+    return x;
+  },
+  ommlOf(tex, display) {
     let t = this.mathPrep(tex);
     for (let k = 0; k < 6; k++) {
       try { return latexToOmml(t, { display }); } catch (e) {
@@ -101,22 +109,27 @@ Object.assign(Converter.prototype, {
     for (const l of labels) this.label(l);
   },
 
-  /** The equation numbers the PDF shows, in order: "(1)", "(2.3)", "(4a)"… */
+  /** The equation numbers the PDF shows, in order: "(1)", "[2.3]", "(4a)"…
+   *  Also remembers where that line starts on the page (this.tagLine). */
+  tagText(inner) { const f = this.tagForm || { open: '(', close: ')' }; return `${f.open}${inner}${f.close}`; },
   nextTag(labelKeys) {
     const tags = this.eqTags || [];
+    const lines = this.eqLines || [];
+    const at = this.eqTagAt || 0;
+    this.tagLine = null;
     for (const key of labelKeys) {
       const n = this.aux.labels.get(key)?.num;
       if (n) {
-        const want = `(${n})`;
-        for (let k = this.eqTagAt || 0; k < Math.min(tags.length, (this.eqTagAt || 0) + 12); k++) {
-          if (tags[k] === want) { this.eqTagAt = k + 1; return want; }
+        const want = this.tagText(n);
+        for (let k = at; k < Math.min(tags.length, at + 12); k++) {
+          if (tags[k] === want) { this.eqTagAt = k + 1; this.tagLine = lines[k] || null; return want; }
         }
         return want;
       }
     }
-    if (tags[this.eqTagAt || 0]) return tags[this.eqTagAt++ || 0];
+    if (tags[at]) { this.eqTagAt = at + 1; this.tagLine = lines[at] || null; return tags[at]; }
     this.eqCounter = (this.eqCounter || 0) + 1;
-    return `(${this.eqCounter})`;
+    return this.tagText(this.eqCounter);
   },
 
   display(name, body) {
@@ -129,7 +142,7 @@ Object.assign(Converter.prototype, {
       const labels = [...r.matchAll(/\\label\s*\{([^}]*)\}/g)].map((m) => m[1]);
       const tag = /\\tag\*?\s*\{([^}]*)\}/.exec(r);
       const off = /\\(nonumber|notag)\b/.test(r);
-      return { tex: r, labels, tag: tag ? (/\\tag\*/.test(r) ? tag[1] : `(${tag[1]})`) : null, numbered: (!starred && !off) || !!tag };
+      return { tex: r, labels, tag: tag ? (/\\tag\*/.test(r) ? tag[1] : this.tagText(tag[1])) : null, numbered: (!starred && !off) || !!tag };
     });
     // multline and a single equation: one number for the whole display
     const single = !multi || /^multline/.test(name);
@@ -159,9 +172,18 @@ Object.assign(Converter.prototype, {
       this.equationTable([[{ tex, jc: 'center' }]], [tag], [m.labels]);
       return;
     }
-    // align & co. with numbers: one table row per equation line, split at &
-    const cells = meta.map((m) => splitCells(m.tex).map((c, i) => ({ tex: c, jc: i % 2 ? 'left' : 'right' })));
-    const tags = meta.map((m) => (m.numbered ? m.tag || this.nextTag(m.labels) : ''));
+    // align & co. with numbers: one table row per line, each line ONE
+    // equation (not split at &); the lines start where the PDF starts them, so
+    // their = signs stay one under the other
+    const lineTex = (t) => splitCells(t).map((c, i, a) => (i % 2 === 1 && i < a.length - 1 ? `${c}\\quad ` : c)).join('');
+    const tags = [], xs = [];
+    for (const m of meta) {
+      tags.push(m.numbered ? m.tag || this.nextTag(m.labels) : '');
+      xs.push(m.numbered && !m.tag && this.tagLine ? this.tagLine.x0 : null);
+    }
+    const known = xs.filter((x) => x != null);
+    const lead = known.length ? Math.min(...known) : null;
+    const cells = meta.map((m, r) => [{ tex: lineTex(m.tex), jc: lead == null ? 'center' : 'left', x: xs[r] ?? lead }]);
     this.equationTable(cells, tags, meta.map((m) => m.labels));
   },
 
@@ -202,6 +224,8 @@ Object.assign(Converter.prototype, {
       for (let k = 0; k < ncell; k++) {
         const c = cells[k];
         const p = { t: 'p', style: 'Equation', pPr: { jc: c ? c.jc : 'left' }, runs: [] };
+        // a line that starts where the PDF starts it (x from the text's left edge)
+        if (c && c.x != null && c.jc === 'left') p.pPr.ind = { left: Math.max(0, c.x - side) };
         if (c && c.tex.trim()) {
           let x = this.omml(c.tex, true);
           // a cell that starts with "=" (after &): an empty base first, as {}= in TeX
@@ -215,8 +239,9 @@ Object.assign(Converter.prototype, {
       const tag = tags[r];
       if (tag) {
         const a = this.anchorStart('equation');
-        const inner = tag.replace(/^\(|\)$/g, '');
-        if (/^\(.*\)$/.test(tag)) num.runs.push({ t: 'text', text: '(', f: {} }, a.start, { t: 'text', text: inner, f: {} }, a.end, { t: 'text', text: ')', f: {} });
+        // the brackets stay outside the bookmark: a reference shows just the number
+        const m = /^([(\[{⟨<]?)(.*?)([)\]}⟩>]?)$/.exec(tag);
+        if (m && m[1] && m[3]) num.runs.push({ t: 'text', text: m[1], f: {} }, a.start, { t: 'text', text: m[2], f: {} }, a.end, { t: 'text', text: m[3], f: {} });
         else num.runs.push(a.start, { t: 'text', text: tag, f: {} }, a.end);
         a.runs = num.runs;
         for (const l of labels[r] || []) { this.anchor = a; this.label(l); }
@@ -232,3 +257,30 @@ Object.assign(Converter.prototype, {
 });
 
 export { esc };
+
+/** What an OMML formula reads as, in one line (for the review): fractions
+ *  as frac(a)/(b), scripts as ^( ) and _( ), brackets as Word draws them. */
+export function ommlText(xml) {
+  const ent = (x) => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  let out = '';
+  const ds = [];
+  for (const m of String(xml).matchAll(/<(\/?)m:(\w+)([^>]*?)(\/?)>|([^<]+)/g)) {
+    if (m[5] != null) continue;
+    const [, close, tag, attrs] = m;
+    const val = (/m:val="([^"]*)"/.exec(attrs) || [])[1];
+    if (!close) {
+      if (tag === 't') { const end = String(xml).indexOf('</m:t>', m.index); out += ent(String(xml).slice(m.index + m[0].length, end)); }
+      else if (tag === 'd') ds.push({ open: '(', close: ')', shown: false });
+      else if (tag === 'begChr' && ds.length) ds.at(-1).open = val ?? '';
+      else if (tag === 'endChr' && ds.length) ds.at(-1).close = val ?? '';
+      else if (tag === 'e' && ds.length && !ds.at(-1).shown) { out += ds.at(-1).open; ds.at(-1).shown = true; }
+      else if (tag === 'f') out += ' frac(';
+      else if (tag === 'rad') out += ' sqrt(';
+      else if (tag === 'sup') out += '^(';
+      else if (tag === 'sub') out += '_(';
+    } else if (tag === 'd') { const d = ds.pop(); if (d) out += d.close; }
+    else if (tag === 'num') out += ')/(';
+    else if (tag === 'f' || tag === 'rad' || tag === 'sup' || tag === 'sub') out += ')';
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}

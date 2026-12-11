@@ -414,6 +414,15 @@ Object.assign(Converter.prototype, {
   includeFile(name) {
     const text = this.resolveInput(name);
     if (text == null) { this.warn(`No se pudo leer \\input{${name}}`); return; }
-    this.exec(new Src(text.text, text.path));
+    // a file the body puts in at its top level is a part of its own (the
+    // window can save each part as its own .docx)
+    const top = this.inBody && this.cont.length === 1 && !this.inPart;
+    if (!top) { this.exec(new Src(text.text, text.path)); return; }
+    this.endPar();
+    const part = { name, path: text.path, from: this.body.length, to: null };
+    this.inPart = true;
+    try { this.exec(new Src(text.text, text.path)); this.endPar(); } finally { this.inPart = false; }
+    part.to = this.body.length;
+    if (part.to > part.from) (this.parts ||= []).push(part);
   },
 });

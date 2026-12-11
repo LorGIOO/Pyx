@@ -177,3 +177,25 @@ Ver \ref{s:u}.
     expect(pageList(undefined, 2)).toEqual([1]);
   });
 });
+
+describe('Word: figuras, fórmulas y revisión', () => {
+  it('una figura con otros datos no se da por la del PDF', async () => {
+    const { sameText } = await import('../js/export/docx/index.js');
+    const pdf = 'h (m) 0 5 10 hin = 28,9 m hout = 1,6 m Perfil medido';
+    expect(sameText(pdf, pdf)).toBe(true);
+    expect(sameText(`${pdf} Figura 1: Perfil original`, pdf)).toBe(true);
+    expect(sameText(pdf, 'h (m) 0 5 10 hin = 10,3 m hout = 15,7 m Perfil medido')).toBe(false);
+    expect(sameText('', 'a')).toBe(true);
+  });
+  it('la fórmula se lee como la muestra Word', async () => {
+    const { latexToOmml } = await import('../js/export/docx/math.js');
+    const { ommlText } = await import('../js/export/docx/h-math.js');
+    expect(ommlText(latexToOmml('\\exp\\!\\left[-\\frac{a}{b}\\right]'))).toBe('exp[− frac(a)/(b)]');
+    expect(ommlText(latexToOmml('x^{2}'))).toBe('x^(2)');
+  });
+  it('el espacio fino se conserva y \\! no deja nada', async () => {
+    const { latexToOmml } = await import('../js/export/docx/math.js');
+    expect(latexToOmml('25\\,\\mathrm{kN}')).toMatch(/<m:t[^>]*>[  ]<\/m:t>/);
+    expect(latexToOmml('\\exp\\!\\left(x\\right)')).toContain('m:func');
+  });
+});

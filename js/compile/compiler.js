@@ -80,6 +80,10 @@ export { readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRo
  *   latex.rs (references, lists) already guarantee the same result
  *   incrementally — and fall back to a full run on any doubt.
  */
+let lastBuild = null;
+/** The last compile's build file, folder, engine and search folders. */
+export const lastBuildInfo = () => lastBuild;
+
 export async function compileActive(showViewer = true, { force = showViewer, fresh = false } = {}) {
   // A collaborator does not compile: the host's Pyx does, for everyone.
   if (collabHooks.compile && collabHooks.compile(showViewer)) return null;
@@ -1015,6 +1019,8 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // byte-for-byte the same and nothing it read has changed (latex.rs), so
     // the result is the same PDF; «Recompilar desde cero» still starts from
     // nothing.
+    // what «Guardar como Word» needs to compile the drawings apart, the same way
+    lastBuild = { buildPath, cwd, engine, searchDirs, stem };
     const res = await compileLatex(buildPath, cwd, engine, passes, stem, searchDirs, fresh,
       warmOn && !fresh, warmOn, gen, general.pdfCompress !== 'max');
     phase.tex = performance.now() - tTex;

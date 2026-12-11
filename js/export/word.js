@@ -8,7 +8,8 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import '../pdf/preview.js'; // sets pdf.js's worker, as the viewer uses it
 import { state, activeDoc } from '../core/state.js';
-import { readTextFile, readBinaryFile, writeBinaryFile, pathExists, messageDialog } from '../core/platform.js';
+import { readTextFile, readBinaryFile, writeBinaryFile, writeTextFile, pathExists, messageDialog, compileLatex } from '../core/platform.js';
+import { joinPath } from '../core/paths.js';
 import { workingDir, rootBuildFile, projectRoot } from '../compile/build-maps.js';
 import { t } from '../core/i18n.js';
 
@@ -89,9 +90,43 @@ export function appIo(pdfDoc) {
     readBinary: async (p) => ((await pathExists(p)) ? readBinaryFile(p) : null),
     pdf: pdfDoc ? { doc: pdfDoc, OPS: pdfjsLib.OPS } : null,
     gunzip,
-    renderRegion: (page, r, o = {}) => renderPart(pdfDoc, page, r, { trim: o.trim !== false && !r.whole, dpi: r.whole ? 150 : 200 }),
+    // the document's drawings compiled apart (preview package): a PDF with one
+    // tight page per drawing, rendered at the resolution asked for
+    compileFigures: async (src, job) => {
+      const { lastBuildInfo } = await import('../compile/compiler.js');
+      const b = lastBuildInfo();
+      if (!b) return null;
+      const dir = dirName(b.buildPath);
+      const texPath = joinPath(dir, `${job}.build.tex`);
+      await writeTextFile(texPath, src);
+      // its references read from the document's own .aux
+      try {
+        const aux = await readTextFile(joinPath(dir, `${b.stem}.aux`));
+        if (aux) await writeTextFile(joinPath(dir, `${job}.aux`), aux);
+      } catch (_) { /* no .aux: the drawings rarely need one */ }
+      const res = await compileLatex(texPath, b.cwd, b.engine, 1, job, b.searchDirs, false, false, false, 0, true);
+      const pdfPath = (res && res.pdf_path) || joinPath(dir, `${job}.pdf`);
+      if (!(await pathExists(pdfPath))) return null;
+      const d = await openPdf(await readBinaryFile(pdfPath));
+      return {
+        count: d.numPages,
+        size: async (p) => { const v = (await d.getPage(p)).getViewport({ scale: 1 }); return { w: v.width, h: v.height }; },
+        // what it prints (to check it is the PDF's own drawing, same data)
+        text: async (p) => (await (await d.getPage(p)).getTextContent()).items.map((i) => i.str).join(' '),
+        render: async (p, dpi) => {
+          const v = (await d.getPage(p)).getViewport({ scale: 1 });
+          return renderPart(d, p, { x0: 0, y0: 0, x1: v.width, y1: v.height }, { trim: true, dpi });
+        },
+      };
+    },
+    // a font Pyx ships (the maths typeface the .docx carries)
+    fontBytes: async (name) => {
+      const { resolveResource } = await import('@tauri-apps/api/path');
+      return io.readBinary(await resolveResource(`fonts/${name}`));
+    },
+    renderRegion: (page, r, o = {}) => renderPart(pdfDoc, page, r, { trim: o.trim !== false && !r.whole, dpi: o.dpi || (r.whole ? 150 : 200) }),
     // an image that is itself a PDF (a plot, a drawing): its first page
-    renderPdfFile: async (path, page = 1) => {
+    renderPdfFile: async (path, page = 1, dpi = 200) => {
       const bytes = await io.readBinary(path);
       if (!bytes) return null;
       const d = await openPdf(bytes);
@@ -99,7 +134,7 @@ export function appIo(pdfDoc) {
         if (page > d.numPages) return null;
         const pg = await d.getPage(page);
         const v = pg.getViewport({ scale: 1 });
-        const r = await renderPart(d, page, { x0: 0, y0: 0, x1: v.width, y1: v.height }, { trim: false, dpi: 200 });
+        const r = await renderPart(d, page, { x0: 0, y0: 0, x1: v.width, y1: v.height }, { trim: false, dpi });
         return r && { ...r, pages: d.numPages };
       } finally { d.destroy(); }
     },
@@ -140,6 +175,67 @@ export async function aiOverrides(unknown, { signal, onText } = {}) {
   return defs.join('').replace(/\\providecommand/g, '\\renewcommand');
 }
 
+/** An AI failure in words a person understands (the server's own message kept). */
+function aiErrorText(e) {
+  const m = String((e && e.message) || e || '');
+  if (/timeout|timed out|tiempo/i.test(m)) return t('no respondió a tiempo', 'it did not answer in time');
+  if (/^40[13]\b/.test(m)) return t(`la clave o el acceso no son válidos (${m.slice(0, 120)})`, `the key or access is not valid (${m.slice(0, 120)})`);
+  if (/^404\b/.test(m)) return t(`el modelo o la dirección no existen (${m.slice(0, 120)})`, `the model or address does not exist (${m.slice(0, 120)})`);
+  if (/^429\b/.test(m)) return t('el proveedor limitó las peticiones; prueba más tarde', 'the provider is rate-limiting; try later');
+  if (/connect|refused|network|fetch|ECONN|dns/i.test(m)) return t(`no se pudo conectar con el modelo (${m.slice(0, 120)})`, `could not reach the model (${m.slice(0, 120)})`);
+  return m.slice(0, 200) || t('error desconocido', 'unknown error');
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+/** Ask the chosen model once, without tools; its whole answer. */
+async function askModel(system, user, signal) {
+  const { chatConfig } = await import('../ai/chat-store.js');
+  const c = chatConfig();
+  if (!c.base || !c.model) return '';
+  const { runTurn } = await import('../ai/chat.js');
+  let text = '';
+  const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
+  await runTurn({ base: c.base, model: c.model, apiKey: c.key || '', messages, name: 'Word', signal, tools: false, cb: { onText: (x) => { text = x; } } });
+  // a server that answered all at once leaves it only in the history
+  if (!text) { const last = messages.filter((m) => m.role === 'assistant').pop(); text = (last && last.content) || ''; }
+  return text;
+}
+
+/** The optional AI review: each formula, table and bibliography entry with
+ *  what Word will show for it; the model answers corrected LaTeX only where
+ *  the Word version is wrong. The answer is a map the converter reads (a
+ *  correction it cannot convert is ignored and the original stays). */
+export async function aiReview(review, { signal } = {}) {
+  const items = [];
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+  // formulas: the doubtful ones first (nothing shown, LaTeX left in the text), then display ones
+  const seen = new Set();
+  const maths = review.math.filter((m) => { if (seen.has(m.tex)) return false; seen.add(m.tex); return true; });
+  const bad = (m) => !m.shown || /\\[A-Za-z]/.test(m.shown) || /[{}]/.test(m.shown);
+  const pick = [...maths.filter(bad), ...maths.filter((m) => !bad(m) && m.display), ...maths.filter((m) => !bad(m) && !m.display && /\\(frac|sqrt|sum|int|left|begin|exp|ln|log|lim|overline|hat|vec|mathbb|operatorname)/.test(m.tex))].slice(0, 60);
+  pick.forEach((m, k) => items.push({ id: `M${k + 1}`, key: `m\u0000${m.tex}`, text: `M${k + 1} fórmula${m.display ? ' destacada' : ''}\n  LaTeX: ${clip(m.tex, 600)}\n  Word: ${m.shown == null ? '(no se pudo convertir)' : clip(m.shown, 400)}` }));
+  review.tables.slice(0, 15).forEach((tb, k) => {
+    const grid = tb.grid ? tb.grid.map((r) => `| ${r.join(' | ')} |`).join('\n    ') : '(no se pudo convertir)';
+    items.push({ id: `T${k + 1}`, key: `t\u0000${tb.body}`, text: `T${k + 1} tabla (columnas: ${tb.spec})\n  LaTeX:\n${clip(tb.body, 2500)}\n  Word (filas y celdas):\n    ${clip(grid, 2500)}` });
+  });
+  review.bib.slice(0, 50).forEach((b, k) => items.push({ id: `B${k + 1}`, key: `b\u0000${b.tex}`, text: `B${k + 1} bibliografía\n  LaTeX: ${clip(b.tex.trim(), 700)}\n  Word: ${clip(b.shown || '', 500)}` }));
+  if (!items.length) return null;
+  const system = 'Revisas la conversión de un documento LaTeX a Word. Para cada elemento ves su LaTeX y lo que Word mostrará (fórmulas en texto lineal; tablas como filas | celdas |). Busca SOLO errores reales: símbolos o partes que faltan o sobran, LaTeX crudo visible, funciones sin su argumento, fracciones o exponentes mal agrupados, filas o celdas descolocadas, columnas que no cuadran, referencias bibliográficas con caracteres escapados, campos repetidos o formato roto. Si un elemento está bien, no lo menciones. Para cada uno mal, da LaTeX corregido que produzca exactamente lo mismo que el original al compilarse, usando solo órdenes estándar (en fórmulas: el contenido sin $ ni \\[ ; en tablas: el cuerpo del tabular, sin \\begin ni \\end; en bibliografía: la entrada completa tal como empieza). No cambies el contenido ni los números. Responde SOLO con JSON: {"fixes":[{"id":"M1","latex":"..."}]}';
+  const answer = await askModel(system, items.map((i) => i.text).join('\n\n'), signal);
+  const m = /\{[\s\S]*\}/.exec(answer || '');
+  if (!m) return null;
+  let data;
+  try { data = JSON.parse(m[0]); } catch (_) { return null; }
+  const byId = new Map(items.map((i) => [i.id, i.key]));
+  const out = {};
+  for (const f of (data && data.fixes) || []) {
+    const key = byId.get(String(f.id || '').trim());
+    if (key && typeof f.latex === 'string' && f.latex.trim()) out[key] = f.latex.trim();
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** Export the active document to `target` (.docx). Answers true when written.
  *  opts: { onStep(label, fraction), signal (AbortSignal), ai (use the AI help) }.
  *  Without onStep the status bar shows the steps and the warnings come as a
@@ -175,41 +271,72 @@ export async function exportActiveToWord(target, opts = {}) {
       'Leyendo el proyecto…': t('leyendo el proyecto…', 'reading the project…'),
       'Midiendo el PDF…': t('midiendo el PDF (letras, tamaños, colores)…', 'measuring the PDF (fonts, sizes, colours)…'),
       'Leyendo las imágenes…': t('leyendo las imágenes…', 'reading the images…'),
-      'Recortando figuras del PDF…': t('recortando figuras del PDF…', 'cutting figures from the PDF…'),
+      'Recortando figuras del PDF…': t('preparando las figuras…', 'preparing the figures…'),
+      'Compilando las figuras TikZ…': t('compilando las figuras TikZ a alta resolución…', 'compiling the TikZ figures at high resolution…'),
       'Convirtiendo…': t('convirtiendo el texto, las tablas y las fórmulas…', 'converting text, tables and formulas…'),
       'Generando el .docx…': t('generando el .docx…', 'writing the .docx…'),
     };
-    const run = (overrides, from, span) => exportDocx({
+    const run = (overrides, from, span, review = false, fixes = null) => exportDocx({
       io: appIo(pdfDoc), work, root,
       stem: baseName(pdfPath).replace(/\.pdf$/i, ''),
       project: projectRoot() || dirName(doc.path || pdfPath),
       searchDirs: doc.path ? [dirName(doc.path)] : [],
-      signal, overrides,
+      signal, overrides, fixes,
+      figureDpi: opts.figureDpi || 600,
+      options: { includedPdfs: opts.includedPdfs || 'image', pdfDpi: opts.pdfDpi || 300, split: !!opts.split, review },
       onProgress: (m, f) => say(steps[m] || m, from + span * (f ?? 0)),
     });
-    let res = await run('', 0.06, ai ? 0.6 : 0.9);
-    if (ai && res.unknown && res.unknown.length) {
-      stop();
-      say(t(`consultando a la IA (${res.unknown.length} órdenes desconocidas)…`, `asking the AI (${res.unknown.length} unknown commands)…`), 0.68);
-      let defs = '';
-      try { defs = await aiOverrides(res.unknown, { signal }); } catch (e) {
-        if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { cancelled: true });
-        res.warnings = [...(res.warnings || []), `${t('La IA no respondió', 'The AI did not answer')}: ${e && e.message ? e.message : e}`];
-      }
-      if (defs) {
-        const again = await run(defs, 0.75, 0.2).catch((e) => { if (e && e.cancelled) throw e; return null; });
-        if (again) {
-          const helped = res.unknown.length - (again.unknown || []).length;
-          res = { ...again, warnings: [...(again.warnings || []), t(`La IA ayudó con ${Math.max(0, helped)} de ${res.unknown.length} órdenes.`, `The AI helped with ${Math.max(0, helped)} of ${res.unknown.length} commands.`)] };
+    let res = await run('', 0.06, ai ? 0.55 : 0.9, ai);
+    if (ai) {
+      // the AI's two helps — neither stops the export: what fails is a note
+      const aiNote = (what, e) => `${what}: ${aiErrorText(e)}`;
+      let defs = '', fixes = null;
+      if (res.unknown && res.unknown.length) {
+        stop();
+        say(t(`consultando a la IA (${res.unknown.length} órdenes desconocidas)…`, `asking the AI (${res.unknown.length} unknown commands)…`), 0.62);
+        try { defs = await withTimeout(aiOverrides(res.unknown, { signal }), 180000); } catch (e) {
+          if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { cancelled: true });
+          res.warnings = [...(res.warnings || []), aiNote(t('La IA no pudo ayudar con las órdenes desconocidas', 'The AI could not help with the unknown commands'), e)];
         }
+      }
+      if (res.review) {
+        stop();
+        say(t('la IA revisa fórmulas, tablas y bibliografía…', 'the AI reviews formulas, tables and bibliography…'), 0.68);
+        try { fixes = await withTimeout(aiReview(res.review, { signal }), 300000); } catch (e) {
+          if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { cancelled: true });
+          res.warnings = [...(res.warnings || []), aiNote(t('La IA no pudo revisar el documento', 'The AI could not review the document'), e)];
+        }
+      }
+      const nFix = fixes ? Object.keys(fixes).length : 0;
+      if (defs || nFix) {
+        say(t('aplicando lo que propuso la IA…', 'applying what the AI suggested…'), 0.75);
+        const again = await run(defs, 0.75, 0.2, false, fixes).catch((e) => { if (e && e.cancelled) throw e; return null; });
+        if (again) {
+          const notes = [];
+          if (defs) { const helped = res.unknown.length - (again.unknown || []).length; notes.push(t(`La IA ayudó con ${Math.max(0, helped)} de ${res.unknown.length} órdenes.`, `The AI helped with ${Math.max(0, helped)} of ${res.unknown.length} commands.`)); }
+          if (nFix) notes.push(t(`La IA corrigió ${nFix} elementos (fórmulas, tablas o bibliografía).`, `The AI corrected ${nFix} items (formulas, tables or bibliography).`));
+          res = { ...again, warnings: [...(again.warnings || []), ...notes] };
+        } else res.warnings = [...(res.warnings || []), t('Lo que propuso la IA no se pudo aplicar: se guarda la conversión sin ella.', 'What the AI suggested could not be applied: the conversion is saved without it.')];
       }
     }
     stop();
     say(t('guardando…', 'saving…'), 0.97);
-    await writeBinaryFile(target, res.bytes);
+    const saved = [];
+    if (res.files && res.files.length > 1) {
+      // one .docx per part, next to the name chosen: «Informe - capitulo1.docx»
+      const base = target.replace(/\.docx$/i, '');
+      for (const f of res.files) {
+        const p = f.main ? target : `${base} - ${f.name}.docx`;
+        await writeBinaryFile(p, f.bytes);
+        saved.push(p);
+      }
+    } else {
+      await writeBinaryFile(target, res.bytes);
+      saved.push(target);
+    }
     state.exportStatus = '';
     const warn = [...new Set(res.warnings || [])];
-    if (quiet) return { ok: true, warnings: warn, unknown: res.unknown || [] };
+    if (quiet) return { ok: true, warnings: warn, unknown: res.unknown || [], saved };
     if (warn.length) {
       await messageDialog(`${t('Guardado en Word con avisos:', 'Saved as Word, with notes:')}\n\n• ${warn.slice(0, 8).join('\n• ')}${warn.length > 8 ? '\n…' : ''}`,
         { kind: 'warning', title: 'Word' });

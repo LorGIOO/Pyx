@@ -25,6 +25,14 @@ function fontOf(m, base) {
   return f;
 }
 
+/** A contents level's layout as the PDF set it: where the number and the
+ *  title start, and the page number at the right margin (with dots or not). */
+function tocLayout(st, lay) {
+  if (!lay) return;
+  st.p.ind = { left: lay.titleX, hanging: Math.max(0, lay.titleX - lay.numX), firstLine: undefined };
+  st.p.tabs = [{ val: 'left', pos: lay.titleX }, { val: 'right', pos: lay.right, leader: lay.dots ? 'dot' : undefined }];
+}
+
 /** Space before/after from baseline distances (pt). */
 function spacingOf(m, pitch, size) {
   const s = {};
@@ -118,11 +126,13 @@ export function buildStyles(conv, pdf) {
     const st = look(m || { family: body.family, size: body.size, bold: lvl === 1 && conv.hasChapters });
     st.p.spacing = { before: m?.before != null ? st.p.spacing.before : lvl === 1 ? pitch / 2 : 0, after: 0, line: pitch, rule: 'atLeast' };
     if (!m || !(m.x0 > 3)) st.p.ind = { left: (lvl - 1) * (conv.para.indent || 15) };
+    tocLayout(st, (conv.tocLayout || {})[`TOC${lvl}`]);
     add(`TOC${lvl}`, `toc ${lvl}`, { ...st, next: 'Normal', ui: 39 });
   }
   const tof = M('toclof1') || M('toclot1');
   const tofSt = look(tof || { family: body.family, size: body.size });
   tofSt.p.spacing = { before: 0, after: 0, line: pitch, rule: 'atLeast' };
+  tocLayout(tofSt, (conv.tocLayout || {}).TableofFigures);
   add('TableofFigures', 'table of figures', { ...tofSt, next: 'Normal', ui: 99 });
 
   // bibliography, code, quotes, tables, maths, lists

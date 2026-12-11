@@ -73,7 +73,15 @@ const FAMILIES = [
   [/^(CMSS|SFSS|SFSX|SFSI|SFSO|ECSS|ECSX|ECSI)\d/i, 'Latin Modern Sans'],
   [/^(CMTT|CMITT|CMSLTT|CMTCSC|SFTT|SFIT|SFST|SFTC|ECTT|ECIT|ECST|ECTC)\d/i, 'Latin Modern Mono'],
   [/^(CMR|CMBX|CMTI|CMSL|CMCSC|CMB|CMBXTI|CMBXSL|CMDUNH|CMFIB|CMU|SFRM|SFBX|SFTI|SFSL|SFCC|SFBI|SFXC|SFRB|SFXI|SFSO|SFUI|SFUS|ECRM|ECBX|ECTI|ECSL|ECCC|ECBI|ECXC)\d/i, 'Latin Modern Roman'],
-  [/^CM(MI|SY|EX)/i, 'Cambria Math'],
+  // TeX's maths fonts: Computer Modern's (and New CM's) are Latin Modern Math's design
+  [/^CM(MI|SY|EX|BSY|MIB)\d|^NewCMMath|^NewComputerModernMath|^LMMathItalic|^LMMathSymbols|^LMMathExtension/i, 'Latin Modern Math'],
+  [/^STIXTwoMath|^STIX2Math/i, 'STIX Two Math'],
+  [/^STIXMath/i, 'STIX Math'],
+  [/^XITSMath/i, 'XITS Math'],
+  [/^LibertinusMath/i, 'Libertinus Math'],
+  [/^Asana-?Math/i, 'Asana Math'],
+  [/^TeXGyre(Termes|Pagella|Bonum|Schola|DejaVu)Math|^texgyre(termes|pagella|bonum|schola)-math/i, null],
+  [/^CambriaMath|^Cambria-?Math/i, 'Cambria Math'],
   [/^TeXGyreTermes|^texgyretermes/i, 'TeX Gyre Termes'],
   [/^TeXGyrePagella/i, 'TeX Gyre Pagella'],
   [/^TeXGyreHeros/i, 'TeX Gyre Heros'],
@@ -105,7 +113,12 @@ const FAMILIES = [
  *  without its weight/style suffix, split into words («CalibriLight» stays,
  *  «Calibri-Bold» → «Calibri», «SourceSans3» → «Source Sans 3»). */
 export function familyOf(raw) {
-  for (const [re, fam] of FAMILIES) if (re.test(raw)) return fam;
+  for (const [re, fam] of FAMILIES) {
+    if (!re.test(raw)) continue;
+    if (fam) return fam;
+    const g = /gyre-?(\w+?)-?math/i.exec(raw);
+    return g ? `TeX Gyre ${g[1][0].toUpperCase()}${g[1].slice(1).toLowerCase()} Math` : raw;
+  }
   const base = raw.split(/[-,]/)[0]
     .replace(/(MT|PS|Std|Pro|LT)$/i, '')
     .replace(/(Bold|Italic|Regular|Oblique|Semibold|Light|Medium|Black)+$/i, '');

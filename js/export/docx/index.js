@@ -10,7 +10,7 @@
  *   pdf: { doc, OPS } | null               (a pdf.js document and its OPS)
  *   gunzip(bytes) → string                 (for the .synctex.gz)
  *   renderRegion(page, {x0,y0,x1,y1}) → { bytes, w, h } | null   (PNG, points; trimmed)
- *   renderPdfFile(path, page = 1) → { bytes, w, h, pages } | null    (a page of a PDF file)
+ *   renderPdfFile(path, page = 1, dpi) → { bytes, w, h, pages } | null (a page of a PDF file)
  * Everything is read first; the conversion itself is synchronous. */
 import { Converter } from './convert.js';
 import './h-text.js';
@@ -214,6 +214,82 @@ function cropMacros(texts) {
   return names;
 }
 
+/** The drawing's text `b` said by the PDF's text `a`, counted on words and
+ *  numbers in any order (an axis tick, a label, a value). A drawing with
+ *  (almost) no text passes. */
+export function sameText(a, b) {
+  const bag = (t) => {
+    const m = new Map();
+    let n = 0;
+    for (const w of String(t || '').toLowerCase().match(/\p{L}+|\p{N}+(?:[.,]\p{N}+)*/gu) || []) { m.set(w, (m.get(w) || 0) + 1); n++; }
+    return { m, n };
+  };
+  const A = bag(a), B = bag(b);
+  if (B.n < 3) return true;
+  // nearly all the drawing prints is there (the region may also hold a caption),
+  // and above all its values: the numbers with decimals are the data
+  let common = 0, vals = 0, valsOk = 0;
+  for (const [k, v] of B.m) {
+    const c = Math.min(v, A.m.get(k) || 0);
+    common += c;
+    if (/\d[.,]\d/.test(k)) { vals += v; valsOk += c; }
+  }
+  return common / B.n >= 0.85 && (!vals || valsOk / vals >= 0.85);
+}
+
+/** The text the PDF prints inside a region (points, top-left origin). */
+function textIn(pdf, r) {
+  const pg = pdf && pdf.pages[r.page - 1];
+  if (!pg) return '';
+  let out = '';
+  for (const l of pg.lines) {
+    for (const it of l.items) {
+      if (it.y >= r.y0 - 1 && it.y - it.size * 0.8 <= r.y1 + 1 && it.x >= r.x0 - 1 && it.x + it.w <= r.x1 + 1) out += ` ${it.str}`;
+    }
+  }
+  return out;
+}
+
+const PREVIEW_ENVS = new Set(['tikzpicture', 'pgfpicture', 'circuitikz', 'tikzcd', 'forest', 'pspicture']);
+const PREVIEW_RE = /\\begin\s*\{(tikzpicture|pgfpicture|circuitikz|tikzcd|forest|pspicture)\}/;
+
+/** The document's drawings compiled on their own: its preamble, then the
+ *  preview package that keeps only them, each on a page its own size. Pages
+ *  are handed out to the drawings in the order they appear, checked by size. */
+async function figurePages(io, rootText, bd, stem, dpi, shown = null) {
+  if (!bd) return null;
+  const envs = [...PREVIEW_ENVS].map((e) => `\\PreviewEnvironment{${e}}`).join('');
+  const src = `${rootText.slice(0, bd.index)}\n\\makeatletter\\@ifpackageloaded{preview}{}{\\usepackage[active,tightpage]{preview}}\\makeatother${envs}\\setlength\\PreviewBorder{0.5pt}\n${rootText.slice(bd.index)}`;
+  const doc = await io.compileFigures(src, `${stem}-pyxfig`);
+  if (!doc || !doc.count) return null;
+  const used = new Set();
+  let next = 1;
+  return {
+    async take(r) {
+      const w = r.x1 - r.x0, h = r.y1 - r.y0;
+      // the next unused page, if it has this drawing's shape; else the closest one
+      let best = null, err = Infinity;
+      for (let p = 1; p <= doc.count; p++) {
+        if (used.has(p)) continue;
+        const sz = await doc.size(p);
+        const e = Math.abs(sz.w - w) / Math.max(w, 1) + Math.abs(sz.h - h) / Math.max(h, 1) + (p === next ? 0 : 0.15);
+        if (e < err) { err = e; best = p; }
+      }
+      if (!best || err > 0.6) return null;
+      // the same drawing, not one drawn from other data: its words and numbers
+      // (axis ticks, labels, values) must be those the document's PDF shows there
+      if (doc.text && shown) {
+        const mine = shown(r);
+        const theirs = await doc.text(best).catch(() => null);
+        if (theirs != null && !sameText(mine, theirs)) return null;
+      }
+      used.add(best);
+      next = best + 1;
+      return doc.render(best, dpi);
+    },
+  };
+}
+
 function cropSpots(text, bodyLine = 1, macros = new Set()) {
   const t = stripComments(text);
   const spots = [];
@@ -261,7 +337,7 @@ function cropSpots(text, bodyLine = 1, macros = new Set()) {
 }
 
 /* ---------- export ---------- */
-export async function exportDocx({ io, work, root, stem, project, searchDirs = [], onProgress = () => {}, signal = null, overrides = '' }) {
+export async function exportDocx({ io, work, root, stem, project, searchDirs = [], onProgress = () => {}, signal = null, overrides = '', figureDpi = 600, options = {}, fixes = null }) {
   // each step: say where it is (and how far, 0–1), let the window breathe, stop when cancelled
   const step = async (msg, frac) => {
     if (signal && signal.aborted) { const e = new Error('cancelled'); e.cancelled = true; throw e; }
@@ -404,7 +480,9 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
 
   // whole PDF pages put in by \includepdf (pdfpages): rendered, page by page
   const pdfPages = new Map();
-  if (io.renderPdfFile) {
+  // (or left out, when the person chose so)
+  const pdfDpi = options.pdfDpi || 300;
+  if (io.renderPdfFile && options.includedPdfs !== 'omit') {
     for (const t of texts) {
       for (const m of stripComments(t.text).matchAll(/\\includepdf\s*(?:\[([^\]]*)\])?\s*\{([^}#]*)\}/g)) {
         const file = m[2].trim();
@@ -415,12 +493,12 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
         for (const b of bases) for (const e of /\.pdf$/i.test(file) ? [''] : ['.pdf', '']) { if (!path && await readBin(join(b, file + e))) path = join(b, file + e); }
         if (!path) continue;
         const opt = /pages\s*=\s*\{?([^,}\]]*)/.exec(m[1] || '');
-        const first = await io.renderPdfFile(path, 1).catch(() => null);
+        const first = await io.renderPdfFile(path, 1, pdfDpi).catch(() => null);
         if (!first) continue;
         const n = first.pages || 1;
         const want = pageList(opt ? opt[1] : '1', n);
         const list = [];
-        for (const pg of want) list.push(pg === 1 ? first : await io.renderPdfFile(path, pg).catch(() => null));
+        for (const pg of want) list.push(pg === 1 ? first : await io.renderPdfFile(path, pg, pdfDpi).catch(() => null));
         pdfPages.set(key, list.filter(Boolean));
       }
     }
@@ -435,6 +513,13 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     if (!syn) { const plain = await read(out('synctex')); if (plain) syn = parseSynctex(plain); }
     if (syn) {
       await step('Recortando figuras del PDF…', 0.5);
+      // TikZ & co.: compiled apart with the document's own preamble (preview
+      // package: one tight page per drawing), never cut out of the PDF
+      let figs = null;
+      if (io.compileFigures && figureDpi > 0 && texts.some((t) => PREVIEW_RE.test(stripComments(t.text)))) {
+        await step('Compilando las figuras TikZ…', 0.52);
+        figs = await figurePages(io, rootText, bd, stem, figureDpi, pdf ? (r) => textIn(pdf, r) : null).catch(() => null);
+      }
       const drawCmds = cropMacros([...localDefs, ...texts.map((t) => (t.path === rootPath ? { ...t, text: preamble } : t))]);
       for (const t of texts) {
         const bodyLine = t.path === rootPath ? preLines + 1 : /\.(sty|cls)$/i.test(t.path) ? Infinity : 1;
@@ -454,7 +539,11 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
           }
           let png = null;
           await step(null);
-          if (r) { try { png = await io.renderRegion(r.page, r, { trim: !r.whole }); } catch (_) { png = null; } }
+          // a drawing (TikZ, pgfplots…) compiled on its own, at full resolution:
+          // the page of the figures' document that matches it in size
+          if (r && figs && PREVIEW_ENVS.has(s.kind)) png = await figs.take(r).catch(() => null);
+          // else the PDF's own drawing (vector: as sharp at the figures' resolution)
+          if (!png && r) { try { png = await io.renderRegion(r.page, r, { trim: !r.whole, ...(PREVIEW_ENVS.has(s.kind) && figureDpi > 0 ? { dpi: figureDpi } : {}) }); } catch (_) { png = null; } }
           const crop = png ? { bytes: png.bytes, w: png.w, h: png.h, name: s.file || s.kind } : null;
           if (ikey) { if (crop) images.set(ikey, { ...(images.get(ikey) || {}), crop }); continue; }
           q.push(crop || { bytes: null });
@@ -463,19 +552,32 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     }
   }
 
-  // equation numbers as the PDF prints them, at the right margin
+  // equation numbers as the PDF prints them, at the right margin: "(1)", "[1]",
+  // "{1}"… whatever the document set up (\tagform, mathtools, a class), and
+  // where each numbered line starts (to keep an align's lines aligned)
   const eqTags = [];
+  const eqLines = [];
+  const TAG = /^([(\[{⟨<]?)([^\s()[\]{}⟨⟩<>]{1,12})([)\]}⟩>]?)$/;
+  const isTag = (t) => { const m = TAG.exec(t); return m && m[1] && m[3] && '([{⟨<'.indexOf(m[1]) === ')]}⟩>'.indexOf(m[3]) ? m : null; };
   if (pdf) {
     for (const l of pdf.lines) {
-      if (/^\(\S{1,12}\)$/.test(l.text.replace(/\s+/g, '')) && Math.abs(l.x1 - pdf.geometry.right) < 3) eqTags.push(l.text.replace(/\s+/g, ''));
-      else {
-        // a tag at the end of a line that also holds the formula
-        const last = l.items[l.items.length - 1];
-        const m = last && /^\((\S{1,12})\)$/.exec(last.str.trim());
-        if (m && Math.abs(last.x + last.w - pdf.geometry.right) < 3 && l.items.length > 1) eqTags.push(`(${m[1]})`);
+      const whole = l.text.replace(/\s+/g, '');
+      if (isTag(whole) && Math.abs(l.x1 - pdf.geometry.right) < 3) { eqTags.push(whole); eqLines.push({ tag: whole, line: l, x0: null }); continue; }
+      // a tag at the end of a line that also holds the formula
+      const last = l.items[l.items.length - 1];
+      const m = last && isTag(last.str.trim());
+      if (m && Math.abs(last.x + last.w - pdf.geometry.right) < 3 && l.items.length > 1) {
+        const tag = last.str.trim();
+        const ink = l.items.slice(0, -1).filter((it) => it.str.trim());
+        eqTags.push(tag);
+        eqLines.push({ tag, line: l, x0: ink.length ? Math.min(...ink.map((it) => it.x)) - pdf.geometry.left : null });
       }
     }
   }
+  const tagForm = (() => {
+    const m = eqTags.length ? isTag(eqTags[0]) : null;
+    return m ? { open: m[1], close: m[3] } : { open: '(', close: ')' };
+  })();
 
   // fonts
   const opts = doc.opts.split(',').map((s) => s.trim());
@@ -522,7 +624,8 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   }
 
   const convert = (finalPass) => {
-    if (pdf) pdf.cursor = 0;
+    // each pass reads the PDF afresh: nothing it took in the last one is spent
+    if (pdf) { pdf.cursor = 0; for (const l of pdf.lines) l.used = false; }
     const conv = new Converter({
       io, aux, contents, bbl: bblText, bblText, pdf, doc, lang,
       names: defaultNames(lang), macros: new Macros(), colors: new Colors(),
@@ -531,9 +634,11 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       linkColors: null, measured: {}, usedHeadings: new Set(), headings: [], numbering: { abstracts: [], nums: [] },
       hasChapters, hasParts, indentAfterHeading: /^(spanish|french)/.test(lang) || doc.pkgs.has('indentfirst'),
       spanishQuotes: /^spanish/.test(lang) && !/es-noquoting/.test(doc.pkgs.get('babel') || ''),
-      images, crops, pdfPages, eqTags, biblatex, biblatexEntries,
+      images, crops, pdfPages, eqTags, eqLines, tagForm, biblatex, biblatexEntries,
       resolveInput: (name) => inputs.get(norm(name).trim()) || null,
-      file: rootPath, wordLang: wordLang(lang), mathDecimal, finalPass,
+      file: rootPath, wordLang: wordLang(lang), mathDecimal, finalPass, omitPdfs: options.includedPdfs === 'omit',
+      // the optional AI review: what it corrected, and what is noted for it
+      fixes: fixes ? new Map(Object.entries(fixes)) : null, review: options.review ? { math: [], tables: [], bib: [] } : null,
     });
     if (colorlinks) {
       conv.linkColors = { link: conv.colors.hex(hcol('linkcolor', 'red')), cite: conv.colors.hex(hcol('citecolor', 'green')), url: conv.colors.hex(hcol('urlcolor', 'magenta')) };
@@ -586,12 +691,43 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   } : null;
   const header = pdf ? await runningHeader(pdf, conv, io).catch(() => null) : null;
   const fonts = unique([bodyFamily, faces.mono, faces.sans, ...styles.list.map((s) => s.f?.font).filter(Boolean)]);
-  const mathFont = (pdf && /Latin Modern|CMU|Computer/.test(bodyFamily)) ? 'Latin Modern Math' : 'Cambria Math';
-  const bytes = buildDocx({
-    body: conv.body, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
+  // the maths in the PDF's own typeface: Latin Modern Math (TeX's look) travels
+  // inside the .docx, so Word shows it even where it is not installed
+  const pdfMath = pdf ? pdf.mathFamily() : null;
+  let mathFont = pdfMath || (/Latin Modern|CMU|Computer/.test(bodyFamily) ? 'Latin Modern Math' : 'Cambria Math');
+  const embedFonts = [];
+  if (mathFont === 'Latin Modern Math' && io.fontBytes) {
+    const b = await io.fontBytes('pyx-latin-modern-math.ttf').catch(() => null);
+    if (b && b.length) { mathFont = 'Pyx Latin Modern Math'; embedFonts.push({ name: mathFont, bytes: b }); }
+  }
+  const pack = (body) => buildDocx({
+    body, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
     numbering: conv.numbering, geometry: geom, footer, header, columns: pdf && pdf.twoColumn,
     settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, autoHyphenation: true },
-    meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts,
+    meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts, embedFonts,
   });
-  return { bytes, warnings: conv.warnings, unknown: conv.unknownReport([...texts, ...localDefs]) };
+  const bytes = pack(conv.body);
+  // each file the document puts in (\input, \include) as its own .docx, and
+  // what the main file itself shows (cover, contents…) as another
+  let files = null;
+  if (options.split && conv.parts && conv.parts.length) {
+    const shows = (bs) => bs.some((b) => b.t !== 'p' || (b.runs && b.runs.some((r) => r.t !== 'br' && r.t !== 'bookmark')));
+    files = [];
+    let at = 0;
+    const rest = [];
+    for (const p of conv.parts) {
+      rest.push(...conv.body.slice(at, p.from));
+      at = p.to;
+      const bs = conv.body.slice(p.from, p.to);
+      if (!shows(bs)) continue;
+      // the part starts its own document: no page break before its first block
+      const first = bs[0];
+      const head = first && first.t === 'p' && first.pPr && first.pPr.pageBreakBefore ? [{ ...first, pPr: { ...first.pPr, pageBreakBefore: false } }, ...bs.slice(1)] : bs;
+      files.push({ name: norm(p.name).split('/').pop().replace(/(\.build)?\.(tex|pltx)$/i, ''), bytes: pack(head) });
+    }
+    rest.push(...conv.body.slice(at));
+    if (shows(rest)) files.unshift({ name: stem, bytes: pack(rest), main: true });
+    if (files.length < 2) files = null;
+  }
+  return { bytes, files, review: conv.review, warnings: conv.warnings, unknown: conv.unknownReport([...texts, ...localDefs]) };
 }

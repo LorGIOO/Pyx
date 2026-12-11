@@ -52,7 +52,8 @@
       "resources/ejemplos/": "ejemplos/",
       "../Manual de usuario/Pyx user manual.pdf": "manual/Pyx user manual.pdf",
       "resources/examples/": "examples/",
-      "resources/skill/": "skill/"
+      "resources/skill/": "skill/",
+      "resources/fonts/": "fonts/"
     },
     "fileAssociations": [
       {

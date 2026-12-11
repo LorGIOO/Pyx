@@ -107,8 +107,42 @@ Object.assign(Converter.prototype, {
     try { this.grouped(() => { this.run(body); this.endPar(); }); } finally { this.floatKind = saved; }
     // keep the float together: every paragraph but the last keeps with the next
     const blocks = this.container.blocks;
-    for (let k = this.floatFirst; k < blocks.length - 1; k++) if (blocks[k].t === 'p') blocks[k].pPr.keepNext = true;
+    // (a table too: LaTeX never splits a float table across pages)
+    for (let k = this.floatFirst; k < blocks.length; k++) {
+      const b = blocks[k], last = k === blocks.length - 1;
+      if (b.t === 'p' && !last) b.pPr.keepNext = true;
+      if (b.t === 'table') {
+        b.rows.forEach((r, i) => {
+          if (last && i === b.rows.length - 1) return;
+          for (const c of r.cells) for (const cb of c.blocks || []) if (cb.t === 'p') (cb.pPr ||= {}).keepNext = true;
+        });
+      }
+    }
     this.pending.noIndent = false;
+  },
+
+  /** The number LaTeX gave this caption (from the .aux, through its \label). */
+  capNumber() { return this.nextCapNumber || null; },
+
+  /** The caption form of a kind read anywhere in the PDF: a line that starts
+   *  with the class's word or any word followed by a number and ":" / "." whose
+   *  rest is a caption of the .lof/.lot. */
+  pdfCapForm(ck) {
+    const pdf = this.pdf;
+    if (!pdf) return null;
+    this.capFormPdf ||= {};
+    if (ck in this.capFormPdf) return this.capFormPdf[ck];
+    const all = Object.values(this.contents || {}).flat();
+    const entries = all.filter((e) => e && e.level === ck).map((e) => this.plain(e.title || '').replace(/\s+/g, '').toLowerCase().slice(0, 14)).filter(Boolean);
+    let found = null;
+    for (const l of pdf.lines) {
+      const m = /^(\S+(?:\s\S+)?\s)(\d+(?:[.\-–]\d+)*)([:.—–-]\s?)(.*)$/.exec(l.text);
+      if (!m) continue;
+      const rest = m[4].replace(/\s+/g, '').toLowerCase();
+      if (entries.some((e) => rest.startsWith(e))) { found = { before: m[1], after: m[3].endsWith(' ') ? m[3] : `${m[3]} ` }; break; }
+    }
+    this.capFormPdf[ck] = found;
+    return found;
   },
 
   /** A caption: the label ("Figura 3:", "Table 2.1.") as the PDF prints it. */
@@ -121,9 +155,18 @@ Object.assign(Converter.prototype, {
     const hit = pdf && plainText ? pdf.find(plainText) : null;
     let prefix = hit ? pdf.prefixOf(hit) : '';
     if (hit) (this.measured[sub ? 'subcaption' : isTable ? 'tcaption' : 'caption'] ||= []).push(pdf.styleAt(hit));
+    // the label's form as the PDF writes it ("Tabla 2: ", "Fig. 2.1 — "), learnt
+    // from the captions found there; the class's default only as a last resort
+    const ck = isTable ? 'table' : 'figure';
+    this.capForm ||= {};
+    if (hit && prefix && !sub) {
+      const m = /^(.*?)([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?)(\D*)$/.exec(prefix);
+      if (m) this.capForm[ck] = { before: m[1], after: m[3] };
+    }
     if (!hit && !sub) {
-      const n = (this.capCount[isTable ? 'table' : 'figure'] || 0) + 1;
-      prefix = `${isTable ? this.names.table : this.names.figure} ${n}: `;
+      const n = this.capNumber(kind) || (this.capCount[ck] || 0) + 1;
+      const f = this.capForm[ck] || this.pdfCapForm(ck);
+      prefix = f ? `${f.before}${n}${f.after}` : `${isTable ? this.names.table : this.names.figure} ${n}: `;
     }
     if (!sub) this.capCount[isTable ? 'table' : 'figure'] = (this.capCount[isTable ? 'table' : 'figure'] || 0) + 1;
     const p = this.openPar(sub ? 'SubCaption' : isTable ? 'TableCaption' : 'Caption');

@@ -68,6 +68,7 @@ handle({
     src.readOpt();
     const file = src.readArg().trim();
     const pages = this.pdfPages && this.pdfPages.get(this.imageKey(file));
+    if (this.omitPdfs) return;
     if (!pages || !pages.length) { if (this.finalPass) this.warn(`No se pudo incluir «${file}».`); return; }
     const g = this.geom;
     for (const pg of pages) {

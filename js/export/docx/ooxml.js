@@ -134,7 +134,14 @@ export function blocksXml(blocks, ctx) {
   let out = '';
   for (const b of blocks) {
     if (b.t === 'p') {
-      const runs = runsXml(b.runs || [], ctx);
+      let runs = runsXml(b.runs || [], ctx);
+      // a paragraph that holds only maths is a DISPLAY equation to Word, which
+      // then ignores the paragraph's alignment: say it on the equation itself
+      const rs = (b.runs || []).filter((r) => !(r.t === 'text' && !String(r.text).trim()));
+      if (rs.length && rs.every((r) => r.t === 'math') && (b.pPr || {}).jc) {
+        const jc = { right: 'right', center: 'center' }[b.pPr.jc] || 'left';
+        runs = `<m:oMathPara><m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>${rs.map((r) => r.xml).join('')}</m:oMathPara>`;
+      }
       out += `<w:p>${pPr(b.style, b.pPr || {})}${runs}</w:p>`;
     } else if (b.t === 'table') out += tableXml(b, ctx);
     else if (b.t === 'raw') out += b.xml;
@@ -297,8 +304,15 @@ const CT = {
  *        numbering:{abstracts, nums}, geometry, footer, settings:{lang, mathFont}, meta:{title, author} }
  */
 export function buildDocx(doc) {
+  (doc.embedFonts || []).forEach((f, i) => { if (!f.key) f.key = `{${['8A3C1F20', '5B7D', '4E21', '9C6A', `0F1E2D3C4B${String(10 + i).padStart(2, '0')}`].join('-')}}`; });
   const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size };
-  const body = blocksXml(doc.body, ctx);
+  let body = blocksXml(doc.body, ctx);
+  // every maths run in the document's maths font (text inside maths keeps the text font)
+  const mf = doc.settings && doc.settings.mathFont;
+  if (mf) {
+    const wr = `<w:rPr><w:rFonts w:ascii="${esc(mf)}" w:hAnsi="${esc(mf)}"/></w:rPr>`;
+    body = body.replace(/<m:r>(<m:rPr>(?:(?!<\/m:rPr>).)*<\/m:rPr>)?(?=<m:t)/g, (m, pr) => (pr && pr.includes('<m:nor/>') ? m : `<m:r>${pr || ''}${wr}`));
+  }
   const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr({ ...doc.geometry, cols: doc.columns }, ctx)}</w:body></w:document>`;
   const rels = [
     '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
@@ -313,17 +327,17 @@ export function buildDocx(doc) {
   ];
   const exts = [...new Set(doc.media.map((m) => m.ext))];
   const files = [
-    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${doc.footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}${doc.header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
+    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}${(doc.embedFonts || []).length ? '<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>' : ''}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${doc.footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}${doc.header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(doc.meta.title || '')}</dc:title><dc:creator>${esc(doc.meta.author || '')}</dc:creator></cp:coreProperties>` },
     { name: 'docProps/app.xml', data: `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Pyx</Application></Properties>` },
     { name: 'word/document.xml', data: document },
     { name: 'word/_rels/document.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>` },
     { name: 'word/styles.xml', data: stylesXml(doc.styles) },
-    { name: 'word/settings.xml', data: settingsXml(doc.settings) },
+    { name: 'word/settings.xml', data: settingsXml({ ...doc.settings, embed: !!(doc.embedFonts || []).length }) },
     { name: 'word/numbering.xml', data: numberingXml(doc.numbering.abstracts, doc.numbering.nums) },
     { name: 'word/footnotes.xml', data: footnotesXml(doc.footnotes, ctx) },
-    { name: 'word/fontTable.xml', data: fontTableXml(doc.fonts || []) },
+    { name: 'word/fontTable.xml', data: fontTableXml(doc.fonts || [], doc.embedFonts || []) },
   ];
   if (doc.footer) {
     files.push({ name: 'word/footer1.xml', data: footerXml(doc.footer) });
@@ -337,17 +351,35 @@ export function buildDocx(doc) {
     files.push({ name: 'word/_rels/header1.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hm.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`).join('')}</Relationships>` });
   }
   for (const m of doc.media) files.push({ name: `word/media/${m.name}`, data: m.bytes });
+  const emb = doc.embedFonts || [];
+  if (emb.length) {
+    files.push({ name: 'word/_rels/fontTable.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${emb.map((f, i) => `<Relationship Id="rIdFont${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="fonts/font${i + 1}.odttf"/>`).join('')}</Relationships>` });
+    emb.forEach((f, i) => files.push({ name: `word/fonts/font${i + 1}.odttf`, data: obfuscateFont(f.bytes, f.key) }));
+  }
   return zipStore(files);
 }
 
 function settingsXml(s = {}) {
-  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:doNotExpandShiftReturn/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
+  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.embed ? '<w:embedTrueTypeFonts/>' : ''}${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:doNotExpandShiftReturn/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
 }
 
 const GENERIC = (f) => (/mono|courier|typewriter|consol/i.test(f) ? ['modern', 'fixed'] : /sans|arial|helvet|heros|biolinum|adventor/i.test(f) ? ['swiss', 'variable'] : ['roman', 'variable']);
-function fontTableXml(fonts) {
-  return `${HEAD}<w:fonts ${NS}>${fonts.map((f) => {
+function fontTableXml(fonts, embed = []) {
+  const names = [...new Set([...fonts, ...embed.map((f) => f.name)])];
+  return `${HEAD}<w:fonts ${NS}>${names.map((f) => {
     const [fam, pitch] = GENERIC(f);
-    return `<w:font w:name="${esc(f)}"><w:charset w:val="00"/><w:family w:val="${fam}"/><w:pitch w:val="${pitch}"/></w:font>`;
+    const k = embed.findIndex((e) => e.name === f);
+    const em = k >= 0 ? `<w:embedRegular r:id="rIdFont${k + 1}" w:fontKey="${embed[k].key}"/>` : '';
+    return `<w:font w:name="${esc(f)}"><w:charset w:val="00"/><w:family w:val="${fam}"/><w:pitch w:val="${pitch}"/>${em}</w:font>`;
   }).join('')}</w:fonts>`;
+}
+
+/** A font as Word embeds it (ECMA-376 §17.8.1): the first 32 bytes XORed
+ *  with the font key, a GUID read backwards. */
+export function obfuscateFont(bytes, key) {
+  const hexs = key.replace(/[{}-]/g, '');
+  const g = Array.from({ length: 16 }, (_, i) => parseInt(hexs.slice(i * 2, i * 2 + 2), 16));
+  const out = new Uint8Array(bytes);
+  for (let i = 0; i < 32 && i < out.length; i++) out[i] ^= g[15 - (i % 16)];
+  return out;
 }

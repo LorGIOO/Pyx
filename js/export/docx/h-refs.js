@@ -2,6 +2,7 @@
  * they are REF/PAGEREF fields to bookmarks, so they stay live links. */
 import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
+import { blocksText } from './h-tables.js';
 import { parseBbl } from './aux.js';
 import { Src } from './reader.js';
 
@@ -18,7 +19,7 @@ handle({
   label(src) { this.label(src.readArg().trim()); },
   ref(src) { src.readStar(); this.ref(src.readArg().trim()); },
   pageref(src) { src.readStar(); this.ref(src.readArg().trim(), 'page'); },
-  eqref(src) { this.text('('); this.ref(src.readArg().trim()); this.text(')'); },
+  eqref(src) { const f = this.tagForm || { open: '(', close: ')' }; this.text(f.open); this.ref(src.readArg().trim()); this.text(f.close); },
   autoref(src) { src.readStar(); this.namedRef(src.readArg().trim(), AUTONAME); },
   cref(src) { src.readStar(); for (const [i, k] of src.readArg().split(',').entries()) { if (i) this.text(', '); this.namedRef(k.trim(), CREF, i > 0); } },
   Cref(src) { src.readStar(); for (const [i, k] of src.readArg().split(',').entries()) { if (i) this.text(', '); this.namedRef(k.trim(), CREF, i > 0, true); } },
@@ -46,11 +47,39 @@ env({
 });
 
 Object.assign(Converter.prototype, {
+  /** The defined label closest to an undefined one: same prefix ("fig:"), most
+   *  words in common, else the only one of that kind. */
+  nearestLabel(key) {
+    const pre = /^([^:]+):/.exec(key);
+    const words = (k) => new Set(k.toLowerCase().split(/[^\p{L}\d]+/u).filter((w) => w.length > 1));
+    const want = words(key.replace(/^[^:]+:/, ''));
+    let best = null, score = 0;
+    const same = [];
+    for (const k of this.aux.labels.keys()) {
+      if (pre ? !k.startsWith(`${pre[1]}:`) : /:/.test(k)) continue;
+      same.push(k);
+      const w = words(k.replace(/^[^:]+:/, ''));
+      let n = 0;
+      for (const x of want) if (w.has(x)) n++;
+      if (n > score) { score = n; best = k; }
+    }
+    return best || (same.length === 1 ? same[0] : null);
+  },
+
   /** \ref (kind 'num') / \pageref ('page'): a field with LaTeX's value cached. */
   ref(key, kind = 'num') {
-    const l = this.aux.labels.get(key);
-    const val = l ? (kind === 'page' ? l.page : l.num) : '??';
-    if (!l) this.warn(`Referencia sin definir: ${key}`);
+    let l = this.aux.labels.get(key);
+    if (!l) {
+      // never "??" in Word: the label most like it (same kind: fig:, tab:,
+      // eq:…); an unknown one is written as its own name, so nothing is lost
+      const near = this.nearestLabel(key);
+      if (near) {
+        this.warn(`Referencia sin definir: ${key} — se ha enlazado a «${near}», la etiqueta más parecida.`);
+        key = near;
+        l = this.aux.labels.get(key);
+      } else this.warn(`Referencia sin definir: ${key}`);
+    }
+    const val = l ? (kind === 'page' ? l.page : l.num) : key;
     const bm = this.nameFor(key);
     const runs = [{ t: 'text', text: val, f: this.runFmt() }];
     if (kind === 'sub') runs[0].text = val.replace(/^.*?\(?([a-z])\)?$/, '$1');
@@ -65,7 +94,7 @@ Object.assign(Converter.prototype, {
     if (name && cap) name = name[0].toUpperCase() + name.slice(1);
     void lower;
     if (name) this.text(`${name}\u00a0`);
-    if (type === 'equation' && table === CREF) { this.text('('); this.ref(key); this.text(')'); return; }
+    if (type === 'equation' && table === CREF) { const f = this.tagForm || { open: '(', close: ')' }; this.text(f.open); this.ref(key); this.text(f.close); return; }
     this.ref(key);
   },
 
@@ -196,7 +225,12 @@ Object.assign(Converter.prototype, {
     this.bibWidest = widest;
     const c = { blocks: this.container.blocks, kind: 'bib', parStyle: 'Bibliography', width: this.geom.textWidth };
     this.cont.push(c);
-    try { this.run(body.replace(/^[\s\S]*?(?=\\bibitem)/, '')); this.endPar(); } finally { this.cont.pop(); }
+    // each entry, as reviewed (the optional AI review) when it was
+    const entries = body.replace(/^[\s\S]*?(?=\\bibitem)/, '').split(/(?=\\bibitem\b)/);
+    try {
+      for (const it of entries) { this.endPar(); this.bibEntry(it, () => this.run(it), (t) => this.run(t)); }
+      this.endPar();
+    } finally { this.cont.pop(); }
   },
 
   bibItem(key, opt) {
@@ -239,8 +273,23 @@ Object.assign(Converter.prototype, {
         p.pPr.tabs = [{ val: 'left', pos: hang }];
         p.runs.push({ t: 'text', text: `[${e.num}]`, f: {} }, { t: 'tab' });
       } else p.pPr.ind = { left: this.bodySize * 1.5, hanging: this.bodySize * 1.5 };
-      this.run(e.tex);
+      this.bibEntry(e.tex, () => this.run(e.tex), (t) => this.run(t));
       this.endPar();
+    }
+  },
+
+  /** One bibliography entry: its reviewed LaTeX if there is one, and what it
+   *  reads as noted for the review. */
+  bibEntry(tex, plainRun, runFixed) {
+    const fixed = this.fixes && this.fixes.get(`b\u0000${tex}`);
+    const n0 = this.container.blocks.length;
+    const p0 = this.par;
+    const r0 = p0 ? p0.runs.length : 0;
+    if (fixed) runFixed(fixed); else plainRun();
+    if (this.review && this.finalPass) {
+      const now = this.container.blocks.slice(n0);
+      const runs = p0 ? p0.runs.slice(r0) : [];
+      this.review.bib.push({ tex, shown: blocksText([...now, { runs }, ...(this.par && this.par !== p0 ? [this.par] : [])]) });
     }
   },
 });

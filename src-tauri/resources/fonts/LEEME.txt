@@ -1,0 +1,9 @@
+pyx-latin-modern-math.ttf
+=========================
+
+Latin Modern Math (GUST e-foundry, https://www.gust.org.pl/projects/e-foundry/lm-math),
+convertida de contornos CFF a TrueType para que Word pueda incrustarla en los
+.docx que exporta Pyx. Al ser una versión modificada lleva otro nombre,
+«Pyx Latin Modern Math», como pide la licencia.
+
+Licencia: GUST Font License (https://www.gust.org.pl/projects/e-foundry/licenses).

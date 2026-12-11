@@ -112,7 +112,7 @@ export function buildStyles(conv, pdf) {
 
   // contents lists
   const ct = M('contentsTitle');
-  add('TOCHeading', 'TOC Heading', { ...look(ct || M('h:chapter') || M('h:section') || { size: body.size * 1.44, bold: true }, { p: { keepNext: true, pageBreakBefore: !!(ct && ct.atTop && conv.hasChapters) } }), next: 'Normal', ui: 39 });
+  add('TOCHeading', 'TOC Heading', { ...look(ct || M('h:chapter') || M('h:section') || { size: body.size * 1.44, bold: true }, { p: { keepNext: true, pageBreakBefore: !!(ct && ct.atTop) } }), next: 'Normal', ui: 39 });
   for (let lvl = 1; lvl <= 6; lvl++) {
     const m = M(`toctoc${lvl}`);
     const st = look(m || { family: body.family, size: body.size, bold: lvl === 1 && conv.hasChapters });
@@ -135,6 +135,7 @@ export function buildStyles(conv, pdf) {
   add('Equation', 'Equation', { p: { jc: 'center', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { firstLine: 0 } }, custom: true });
   add('ListParagraph', 'List Paragraph', { p: { jc: 'both', spacing: { after: 0 }, ind: { firstLine: 0 }, contextualSpacing: true }, ui: 34 });
   add('Footer', 'footer', { f: conv.pageNumberFont || {}, p: { jc: 'center', ind: { firstLine: 0 } }, ui: 99 });
+  add('Header', 'header', { p: { jc: 'left', ind: { firstLine: 0 }, spacing: { before: 0, after: 0 } }, ui: 99 });
   list.push({ id: 'Hyperlink', name: 'Hyperlink', type: 'character', f: {}, ui: 99 });
   return { body, lang: conv.wordLang, list };
 }

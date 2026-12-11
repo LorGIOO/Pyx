@@ -20,7 +20,8 @@ export class PdfIndex {
   constructor(probe) {
     this.pages = probe.pages;
     this.lines = probe.pages.flatMap((p) => p.lines);
-    this.lines.forEach((l, i) => { l.i = i; l.key = squash(l.text); });
+    // a contents line: dot leaders up to a page number
+    this.lines.forEach((l, i) => { l.i = i; l.key = squash(l.text); l.leader = /(?:\.\s?){4,}\s*[\divxlcIVXLC]+\s*$/.test(l.text); });
     this.cursor = 0;
     this.measureBody();
   }
@@ -128,6 +129,29 @@ export class PdfIndex {
     };
   }
 
+  /** The running header: text above the text block that comes back, the same
+   *  (numbers aside), on many pages. → { page, lines, y0, y1, firstPage } | null */
+  runningHeader(exclude = new Set()) {
+    const g = this.geometry;
+    const by = new Map();
+    for (const l of this.lines) {
+      if (!(l.y < g.top - 2) || exclude.has(l) || /^\s*([0-9]+|[ivxlcdm]+)\s*$/i.test(l.text)) continue;
+      const k = `${Math.round(l.y)}|${l.key.replace(/\d+/g, '#')}`;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(l);
+    }
+    const ranked = [...by.values()].map((ls) => ({ ls, pages: new Set(ls.map((l) => l.page)) })).sort((a, b) => b.pages.size - a.pages.size);
+    const best = ranked[0];
+    if (!best || best.pages.size < Math.max(2, this.pages.length * 0.3)) return null;
+    // the header on a page that has it: all its lines up there, in order
+    const page = mode([...best.pages], 0.5);
+    const lines = this.pages[page - 1].lines.filter((l) => l.y < g.top - 2 && !/^\s*([0-9]+|[ivxlcdm]+)\s*$/i.test(l.text) && ranked.some((r) => r.pages.size >= best.pages.size * 0.6 && r.ls.includes(l)));
+    if (!lines.length) return null;
+    const y0 = Math.min(...lines.map((l) => l.y - l.size));
+    const y1 = Math.max(...lines.map((l) => l.y + l.size * 0.3));
+    return { page, lines, y0, y1, firstPage: best.pages.has(1) };
+  }
+
   detectColumns(long) {
     const { left, right } = this.geometry;
     const half = (right - left) / 2;
@@ -141,13 +165,15 @@ export class PdfIndex {
 
   /** The line where `text` starts (its first 30 characters), searched from the
    *  reading cursor first so repeated texts match in order. */
-  find(text, { move = true, from = null } = {}) {
+  find(text, { move = true, from = null, toc = false } = {}) {
     const key = squash(text).slice(0, 30);
     if (key.length < 2) return null;
     const start = from ?? this.cursor;
     const scan = (a, b) => {
       for (let i = a; i < b; i++) {
         const l = this.lines[i];
+        // the text itself, not its entry in a contents list
+        if (!toc && l.leader) continue;
         const at = l.key.indexOf(key);
         // or the start runs over into the next line
         if (at >= 0) return { line: l, at };

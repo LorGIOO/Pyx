@@ -59,6 +59,7 @@ async function renderPart(doc, pageNo, r, { trim = true, dpi = 200 } = {}) {
   ctx.fillRect(0, 0, W, H);
   await page.render({ canvasContext: ctx, canvas, viewport: vp, background: 'white' }).promise;
   let out = canvas;
+  let ox = r.x0 - pad, oy = r.y0 - pad;
   if (trim) {
     const b = inkBox(ctx, W, H);
     if (!b) return null;
@@ -68,8 +69,10 @@ async function renderPart(doc, pageNo, r, { trim = true, dpi = 200 } = {}) {
     out = document.createElement('canvas');
     out.width = bw; out.height = bh;
     out.getContext('2d').drawImage(canvas, bx0, by0, bw, bh, 0, 0, bw, bh);
+    ox += bx0 / s; oy += by0 / s;
   }
-  return { bytes: await pngOf(out), w: out.width / s, h: out.height / s };
+  // where the piece sits on the page (points), after trimming
+  return { bytes: await pngOf(out), w: out.width / s, h: out.height / s, x: ox, y: oy };
 }
 
 export const openPdf = (bytes) => pdfjsLib.getDocument({ data: bytes, isEvalSupported: false, fontExtraProperties: true }).promise;
@@ -88,14 +91,16 @@ export function appIo(pdfDoc) {
     gunzip,
     renderRegion: (page, r, o = {}) => renderPart(pdfDoc, page, r, { trim: o.trim !== false && !r.whole, dpi: r.whole ? 150 : 200 }),
     // an image that is itself a PDF (a plot, a drawing): its first page
-    renderPdfFile: async (path) => {
+    renderPdfFile: async (path, page = 1) => {
       const bytes = await io.readBinary(path);
       if (!bytes) return null;
       const d = await openPdf(bytes);
       try {
-        const pg = await d.getPage(1);
+        if (page > d.numPages) return null;
+        const pg = await d.getPage(page);
         const v = pg.getViewport({ scale: 1 });
-        return await renderPart(d, 1, { x0: 0, y0: 0, x1: v.width, y1: v.height }, { trim: false, dpi: 200 });
+        const r = await renderPart(d, page, { x0: 0, y0: 0, x1: v.width, y1: v.height }, { trim: false, dpi: 200 });
+        return r && { ...r, pages: d.numPages };
       } finally { d.destroy(); }
     },
   };

@@ -1,6 +1,6 @@
 /* Images (\includegraphics) and the pieces cropped from the PDF. The bytes
  * are read before the conversion (index.js), so this part is synchronous. */
-import { Converter } from './convert.js';
+import { Converter, handle } from './convert.js';
 
 const kv = (opt) => {
   const o = {};
@@ -59,6 +59,34 @@ Object.assign(Converter.prototype, {
   cropRun(c) {
     const m = this.addMedia(c.bytes, 'png');
     return { t: 'img', rid: m.rid, cx: c.w, cy: c.h, id: this.imgId++, name: c.name || 'figura' };
+  },
+});
+
+/** \includepdf (pdfpages): each page as a picture filling its own page. */
+handle({
+  includepdf(src) {
+    src.readOpt();
+    const file = src.readArg().trim();
+    const pages = this.pdfPages && this.pdfPages.get(this.imageKey(file));
+    if (!pages || !pages.length) { if (this.finalPass) this.warn(`No se pudo incluir «${file}».`); return; }
+    const g = this.geom;
+    for (const pg of pages) {
+      this.endPar();
+      const prev = this.container.blocks.filter((b) => b.t !== 'p' || b.runs.length).at(-1);
+      const p = this.openPar('Normal');
+      // a page of its own, unless the last thing was already a page end
+      const ended = prev && prev.t === 'p' && prev.runs.at(-1)?.t === 'br' && prev.runs.at(-1).page;
+      if (prev && !ended) p.pPr.pageBreakBefore = true;
+      p.pPr.pageBreakBefore = p.pPr.pageBreakBefore || false;
+      p.pPr.ind = { firstLine: 0 };
+      // the page, scaled to the paper, behind the text, at the corner of the page
+      const s = Math.min(g.w / pg.w, g.h / pg.h);
+      const m = this.addMedia(pg.bytes, 'png');
+      this.put({ t: 'img', rid: m.rid, cx: pg.w * s, cy: pg.h * s, x: (g.w - pg.w * s) / 2, y: (g.h - pg.h * s) / 2, page: true, id: this.imgId++, name: file.split('/').pop() });
+      // and the page ends there, whatever follows
+      this.put({ t: 'br', page: true });
+      this.endPar();
+    }
   },
 });
 

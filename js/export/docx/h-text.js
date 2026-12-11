@@ -16,7 +16,39 @@ const DEFINERS = ['newcommand', 'renewcommand', 'providecommand', 'DeclareRobust
 
 const vskip = { bigskip: 12, medskip: 6, smallskip: 3 };
 
+/** \fpeval / \numexpr-style arithmetic, once macros are expanded (null when not plain arithmetic). */
+export function evalArith(text) {
+  const e = String(text).replace(/\\(?:numexpr|dimexpr|relax)\b/g, '').replace(/\bpi\b/g, String(Math.PI)).replace(/\s+/g, '');
+  if (!e || !/^[-+*/().\d]+$/.test(e) || !/\d/.test(e)) return null;
+  try {
+    const v = Function(`"use strict";return (${e});`)();
+    return Number.isFinite(v) ? v : null;
+  } catch (_) { return null; }
+}
+
 handle({
+  // font selection by hand: the size is kept, the rest is the PDF's business
+  fontsize(src) {
+    const a = this.macros.expandAll(src.readArg());
+    src.readArg();
+    const v = evalArith(a.replace(/pt\s*$/, ''));
+    const pt = v ?? this.len(a);
+    if (pt > 2 && pt < 200) this.top.size = pt;
+  },
+  selectfont() {},
+  usefont(src) { for (let k = 0; k < 4; k++) src.readArg(); },
+  fontfamily(src) { src.readArg(); }, fontseries(src) { src.readArg(); }, fontshape(src) { src.readArg(); }, fontencoding(src) { src.readArg(); },
+  fpeval(src) {
+    const a = src.readArg();
+    const v = evalArith(this.plain(this.macros.expandAll(a)));
+    if (v !== null) this.text(String(Math.round(v * 1e6) / 1e6).replace('.', this.si.decimal));
+  },
+  inteval(src) { const v = evalArith(this.plain(this.macros.expandAll(src.readArg()))); if (v !== null) this.text(String(Math.trunc(v))); },
+  // colours of table cells and rules met outside a table row: nothing to print
+  cellcolor(src) { src.readOpt(); src.readArg(); },
+  rowcolor(src) { src.readOpt(); src.readArg(); },
+  rowcolors(src) { src.readStar(); src.readOpt(); src.readArg(); src.readArg(); src.readArg(); },
+  arrayrulecolor(src) { src.readOpt(); src.readArg(); },
   // listings settings: kept for the code blocks
   lstset(src) { (this.lstGlobal ||= []).push(src.readArg()); },
   lstdefinestyle(src) { const n = src.readArg().trim(); (this.lstStyles ||= {})[n] = src.readArg(); },

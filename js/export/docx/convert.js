@@ -112,7 +112,8 @@ export class Converter {
     const c = this.container;
     const t = this.top;
     const p = { t: 'p', style: style || c.parStyle || 'Normal', pPr: {}, runs: [] };
-    if (t.align) p.pPr.jc = t.align;
+    // a global \justifying is the body's; titles keep the alignment measured for their style
+    if (t.align && !(t.align === 'both' && p.style !== 'Normal' && p.style !== 'TableText')) p.pPr.jc = t.align;
     const ind = {};
     if (c.ind) { if (c.ind.left) ind.left = c.ind.left; if (c.ind.right) ind.right = c.ind.right; }
     if (c.item && c.item.pending) {
@@ -190,7 +191,6 @@ export class Converter {
     if (src.file) this.file = src.file;
     try {
       while (!src.done) {
-        if (src.expansions > 50000) { this.warn('Demasiadas expansiones de macros: se corta.'); break; }
         const c = src.s[src.i];
         if (c === '\\') { this.command(src); continue; }
         if (c === '{') { src.i++; this.pushGroup(); continue; }
@@ -232,16 +232,28 @@ export class Converter {
     const at = src.i;
     const name = src.readCs();
     if (!name) return;
-    // the document's own definitions win
-    let def = this.macros.cmds.get(name);
-    if (!def && this.macros.lets.has(name)) {
+    // the document's own definitions win, except over the commands that carry
+    // the document's structure (headings, contents, references, citations,
+    // captions, notes, sizes…): a class or package that re-implements those in
+    // TeX code only changes their look, and the look is read from the PDF.
+    let def = STRUCTURAL.has(name) || this.sizes[name] !== undefined ? null : this.macros.cmds.get(name);
+    if (!def && !STRUCTURAL.has(name) && this.macros.lets.has(name)) {
       const alias = this.macros.lets.get(name);
       def = this.macros.cmds.get(alias);
       if (!def) { src.splice(src.i, `\\${alias}${/^[A-Za-z]/.test(alias) ? ' ' : ''}`); return; }
     }
+    // A definition that names itself (\renewcommand\normalsize{\@setfontsize\normalsize…})
+    // only uses its own name as data for a primitive: expanding it again would
+    // never end. When Pyx knows the command natively, that wins; otherwise the
+    // body is expanded once with its own name taken out.
+    const self = def && !def.math && Macros.selfRef(name, def);
+    if (self && (this.handlers[name] || DECL[name] || this.sizes[name] !== undefined || name in WRAP)) def = null;
     if (def && !def.math) {
       const args = Macros.readArgs(def, src);
-      src.splice(src.i, Macros.subst(def.body, args));
+      let body = Macros.subst(def.body, args);
+      if (self) body = Macros.dropSelf(name, body);
+      if (!src.grow(body)) { this.warn(`La macro \\${name} se expande sin fin: se corta.`); src.i = src.s.length; return; }
+      src.splice(src.i, body);
       return;
     }
     if (def && def.math) { src.i = at; this.inlineMathCommand(src); return; }
@@ -369,6 +381,14 @@ const sameFmt = (a, b) => {
 };
 
 Converter.prototype.handlers = {};
+
+const STRUCTURAL = new Set(`part chapter section subsection subsubsection paragraph subparagraph addchap addsec addpart minisec
+  appendix frontmatter mainmatter backmatter title subtitle author date maketitle tableofcontents listoffigures listoftables
+  item includegraphics includesvg caption captionof subcaption subcaptionbox subfloat subref label ref pageref eqref autoref
+  cref Cref vref nameref cpageref labelcref cite citep citet citealp citealt citeauthor citeyear citeyearpar Citep Citet
+  parencite textcite autocite footcite smartcite Cite Parencite Textcite Autocite supercite citenum fullcite nocite bibitem
+  bibliography printbibliography footnote footnotemark footnotetext thanks url href input include subfile import subimport
+  par newline linebreak newpage clearpage cleardoublepage pagebreak`.split(/\s+/));
 Converter.prototype.Src = Src;
 /** Register handlers: { name: function(src, name) }. */
 export const handle = (map) => Object.assign(Converter.prototype.handlers, map);

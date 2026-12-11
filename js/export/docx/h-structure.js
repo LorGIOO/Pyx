@@ -21,6 +21,11 @@ handle({
   and() { this.text('  '); },
   maketitle() { this.makeTitle(); },
   tableofcontents() { this.contentsList('toc'); },
+  // LaTeX's own list-writer, under any extension (\@starttoc{tocA})
+  '@starttoc'(src) {
+    const ext = this.plain(this.macros.expandAll(src.readArg())).trim();
+    if (this.contents[ext]?.length) this.contentsList(ext);
+  },
   listoffigures() { this.contentsList('lof'); },
   listoftables() { this.contentsList('lot'); },
 });
@@ -74,6 +79,7 @@ Object.assign(Converter.prototype, {
     void short;
     this.endPar();
     const plainTitle = this.plain(title);
+    this.contentsGap(plainTitle);
     const entry = this.tocEntry(kind, plainTitle);
     const num = entry && !star ? entry.num : '';
     const lvl = this.wordLevel(kind);
@@ -277,18 +283,41 @@ Object.assign(Converter.prototype, {
     this.pending.noIndent = true;
   },
 
+  /** A contents list the PDF shows before this heading that the source did
+   *  not produce here (a class that prints it from its own code): put it in. */
+  contentsGap(title) {
+    const pdf = this.pdf;
+    if (!pdf || this.inContentsGap) return;
+    const hit = pdf.find(title, { move: false });
+    if (!hit || hit.line.i <= pdf.cursor) return;
+    const lead = pdf.lines.slice(pdf.cursor, hit.line.i).filter((l) => l.leader && !l.used);
+    if (lead.length < 2) return;
+    const firstKey = lead[0].key;
+    const keys = Object.keys(this.contents).filter((k) => this.contents[k]?.length);
+    // the list whose first entry is the first line shown; a named list before the merged one
+    keys.sort((a, b) => (a === 'toc') - (b === 'toc'));
+    const ext = keys.find((k) => { const t = squash(this.plain(this.contents[k][0].title)).slice(0, 12); return t.length > 2 && firstKey.includes(t); });
+    if (!ext) return;
+    this.inContentsGap = true;
+    try { this.contentsList(ext); } finally { this.inContentsGap = false; }
+    // the text after it starts a new page in the PDF
+    const last = lead[lead.length - 1];
+    if (hit.line.page > last.page) this.pending.pageBreak = true;
+  },
+
   /** \tableofcontents, \listoffigures, \listoftables: Word fields, filled
    *  with LaTeX's own entries and pages (they look the same until updated). */
   contentsList(which) {
     this.endPar();
     const entries = this.contents[which] || [];
     const pdf = this.pdf;
-    const nameKey = { toc: 'contents', lof: 'lof', lot: 'lot' }[which];
+    const kind = /^lof/.test(which) ? 'lof' : /^lot/.test(which) ? 'lot' : 'toc';
+    const nameKey = { toc: 'contents', lof: 'lof', lot: 'lot' }[kind];
     let title = this.names[nameKey];
     let titleLine = null;
     // the list's title: the line before its first entry in the PDF
     if (pdf && entries.length) {
-      const h = pdf.find(this.plain(entries[0].title), { move: false });
+      const h = pdf.find(this.plain(entries[0].title), { move: false, toc: true });
       if (h) {
         for (let k = h.line.i - 1; k >= Math.max(0, h.line.i - 4); k--) {
           const l = pdf.lines[k];
@@ -309,24 +338,25 @@ Object.assign(Converter.prototype, {
       const plainT = this.plain(e.title);
       let hit = null;
       if (pdf) {
-        hit = pdf.find(plainT, { move: false, from: from ?? 0 });
+        hit = pdf.find(plainT, { move: false, from: from ?? 0, toc: true });
         // an entry LaTeX did not print (deeper than tocdepth) is left out
         if (!hit || (titleLine && (hit.line.page > titleLine.page + 12 || hit.line.i < titleLine.i))) { if (titleLine) return; hit = null; }
-        if (hit) from = hit.line.i + 1;
+        if (hit) { from = hit.line.i + 1; hit.line.used = true; }
       }
-      const lvl = which === 'toc' ? levels.indexOf(e.level) + 1 : 1;
-      const p = { t: 'p', style: which === 'toc' ? `TOC${lvl}` : 'TableofFigures', pPr: {}, runs: [] };
+      const lvl = kind === 'toc' ? levels.indexOf(e.level) + 1 : 1;
+      const p = { t: 'p', style: kind === 'toc' ? `TOC${Math.min(lvl, 6)}` : 'TableofFigures', pPr: {}, runs: [] };
       const prefix = hit ? pdf.prefixOf(hit) : e.num;
       const numX = hit ? hit.line.x0 - pdf.geometry.left : (lvl - 1) * 15;
       let titleX = hit && prefix ? pdf.xAt(hit) : numX + (e.num ? 23 : 0);
       // Word moves text that overruns a tab stop to the next one: leave room for the number
       const sz = hit ? hit.line.size : this.bodySize;
       if (prefix) titleX = Math.max(titleX, numX + prefix.length * sz * 0.56 + sz * 0.25);
-      if (hit) (this.measured[`toc${which}${lvl}`] ||= []).push(pdf.styleAt(hit));
+      if (hit) (this.measured[`toc${kind}${lvl}`] ||= []).push(pdf.styleAt(hit));
       const dots = hit ? /(\. ?){3,}/.test(hit.line.text + (pdf.lines[hit.line.i + 1]?.text || '')) : true;
       p.pPr.ind = { left: titleX, hanging: Math.max(0, titleX - numX) };
       p.pPr.tabs = [{ val: 'left', pos: titleX }, { val: 'right', pos: this.geom.textWidth, leader: dots ? 'dot' : undefined }];
-      const target = which === 'toc' ? `_Toc${String(this.contents.toc.indexOf(e)).padStart(6, '0')}` : `_${which === 'lof' ? 'Fig' : 'Tab'}${k + 1}`;
+      const ti = this.contents.toc.indexOf(e);
+      const target = ti >= 0 ? `_Toc${String(ti).padStart(6, '0')}` : `_${kind === 'lof' ? 'Fig' : 'Tab'}${k + 1}`;
       // the entry's runs, converted from its LaTeX title
       const runs = [];
       if (prefix) { runs.push({ t: 'text', text: prefix, f: {} }); runs.push({ t: 'tab' }); }
@@ -340,7 +370,7 @@ Object.assign(Converter.prototype, {
       paras.push(p);
     });
     if (!paras.length) return;
-    const instr = which === 'toc' ? `TOC \\o "1-${levels.length}" \\h \\z \\u` : `TOC \\h \\z \\t "${which === 'lof' ? 'Caption' : 'Table Caption'},1"`;
+    const instr = kind === 'toc' ? `TOC \\o "1-${Math.min(levels.length, 9)}" \\h \\z \\u` : `TOC \\h \\z \\t "${kind === 'lof' ? 'Caption' : 'Table Caption'},1"`;
     paras[0].runs.unshift({ t: 'raw', xml: `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${instr.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` });
     paras[paras.length - 1].runs.push({ t: 'raw', xml: '<w:r><w:fldChar w:fldCharType="end"/></w:r>' });
     for (const p of paras) this.container.blocks.push(p);

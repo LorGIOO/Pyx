@@ -99,7 +99,7 @@ export function runsXml(runs, ctx) {
       case 'text': out += textRun(r.text, r.f); break;
       case 'math': out += r.xml; break;
       case 'tab': out += `<w:r>${rPr(r.f)}<w:tab/></w:r>`; break;
-      case 'br': out += '<w:r><w:br/></w:r>'; break;
+      case 'br': out += r.page ? '<w:r><w:br w:type="page"/></w:r>' : '<w:r><w:br/></w:r>'; break;
       case 'page': out += '<w:r><w:br w:type="page"/></w:r>'; break;
       case 'col': out += '<w:r><w:br w:type="column"/></w:r>'; break;
       case 'note': out += `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${r.id}"/></w:r>`; break;
@@ -263,11 +263,28 @@ function footerXml(pn) {
 }
 const emptyFooter = () => `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr></w:p></w:ftr>`;
 
+/** The running header measured on the PDF: its lines as text, its pictures
+ *  (a logo) where they stood on the page. */
+function headerXml(h, ctx) {
+  const paras = h.paras.map((p, k) => {
+    const runs = k === 0 ? [...(h.images || []), ...p.runs] : p.runs;
+    const tabs = p.tabs ? `<w:tabs>${p.tabs.map((t) => `<w:tab w:val="${t.val}" w:pos="${tw(t.pos)}"/>`).join('')}</w:tabs>` : '';
+    return `<w:p><w:pPr><w:pStyle w:val="Header"/>${tabs}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${p.jc || 'left'}"/></w:pPr>${runsXml(runs, ctx)}</w:p>`;
+  });
+  if (!paras.length) paras.push(`<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr>${runsXml(h.images || [], ctx)}</w:p>`);
+  return `${HEAD}<w:hdr ${NS}>${paras.join('')}</w:hdr>`;
+}
+const emptyHeader = () => `${HEAD}<w:hdr ${NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>`;
+
 function sectPr(g, ctx) {
-  const ref = ctx.footer ? `<w:footerReference w:type="default" r:id="rIdFtr1"/>${ctx.footer.firstEmpty ? '<w:footerReference w:type="first" r:id="rIdFtr2"/>' : ''}` : '';
+  const titlePg = !!((ctx.footer && ctx.footer.firstEmpty) || (ctx.header && ctx.header.firstEmpty));
+  let ref = '';
+  if (ctx.header) ref += `<w:headerReference w:type="default" r:id="rIdHdr1"/>${titlePg ? `<w:headerReference w:type="first" r:id="${ctx.header.firstEmpty ? 'rIdHdr2' : 'rIdHdr1'}"/>` : ''}`;
+  if (ctx.footer) ref += `<w:footerReference w:type="default" r:id="rIdFtr1"/>${titlePg ? `<w:footerReference w:type="first" r:id="${ctx.footer.firstEmpty ? 'rIdFtr2' : 'rIdFtr1'}"/>` : ''}`;
+  const headerDist = ctx.header ? Math.max(6, ctx.header.dist) : Math.min(g.top * 0.5, 36);
   const footerDist = ctx.footer ? Math.max(0, ctx.footer.dist) : 36;
   const cols = g.cols ? `<w:cols w:num="${g.cols.count}" w:space="${tw(g.cols.gap)}"/>` : '<w:cols w:space="720"/>';
-  return `<w:sectPr>${ref}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(Math.min(g.top * 0.5, 36))}" w:footer="${tw(footerDist)}" w:gutter="0"/>${cols}${ctx.footer && ctx.footer.firstEmpty ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  return `<w:sectPr>${ref}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(headerDist)}" w:footer="${tw(footerDist)}" w:gutter="0"/>${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
 }
 
 const CT = {
@@ -280,7 +297,7 @@ const CT = {
  *        numbering:{abstracts, nums}, geometry, footer, settings:{lang, mathFont}, meta:{title, author} }
  */
 export function buildDocx(doc) {
-  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, bodySize: doc.styles?.body?.size };
+  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size };
   const body = blocksXml(doc.body, ctx);
   const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr({ ...doc.geometry, cols: doc.columns }, ctx)}</w:body></w:document>`;
   const rels = [
@@ -290,12 +307,13 @@ export function buildDocx(doc) {
     '<Relationship Id="rIdFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
     '<Relationship Id="rIdFonts" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>',
     ...(doc.footer ? ['<Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>', '<Relationship Id="rIdFtr2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>'] : []),
+    ...(doc.header ? ['<Relationship Id="rIdHdr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>', '<Relationship Id="rIdHdr2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>'] : []),
     ...doc.media.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`),
     ...doc.links.map((l) => `<Relationship Id="${l.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`),
   ];
   const exts = [...new Set(doc.media.map((m) => m.ext))];
   const files = [
-    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${doc.footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
+    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${doc.footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}${doc.header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(doc.meta.title || '')}</dc:title><dc:creator>${esc(doc.meta.author || '')}</dc:creator></cp:coreProperties>` },
     { name: 'docProps/app.xml', data: `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Pyx</Application></Properties>` },
@@ -310,6 +328,13 @@ export function buildDocx(doc) {
   if (doc.footer) {
     files.push({ name: 'word/footer1.xml', data: footerXml(doc.footer) });
     files.push({ name: 'word/footer2.xml', data: emptyFooter() });
+  }
+  if (doc.header) {
+    files.push({ name: 'word/header1.xml', data: headerXml(doc.header, ctx) });
+    files.push({ name: 'word/header2.xml', data: emptyHeader() });
+    // the header's pictures are its own relationships
+    const hm = (doc.header.images || []).map((r) => doc.media.find((m) => m.rid === r.rid)).filter(Boolean);
+    files.push({ name: 'word/_rels/header1.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hm.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`).join('')}</Relationships>` });
   }
   for (const m of doc.media) files.push({ name: `word/media/${m.name}`, data: m.bytes });
   return zipStore(files);

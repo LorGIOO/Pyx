@@ -102,6 +102,23 @@ export class Macros {
     return args;
   }
 
+  /** A regexp for `\name` itself (not \namelonger). */
+  static csRe(name, flags = '') {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\\\${esc}${/^[A-Za-z@]+$/.test(name) ? '(?![A-Za-z@])' : ''}`, flags);
+  }
+
+  /** Does the definition mention the macro's own name? */
+  static selfRef(name, def) {
+    if (def.self === undefined) {
+      const re = Macros.csRe(name);
+      def.self = [def.body, def.begin, def.end].some((b) => b && re.test(b));
+    }
+    return def.self;
+  }
+
+  static dropSelf(name, body) { return body.replace(Macros.csRe(name, 'g'), ''); }
+
   static subst(body, args) {
     return body.replace(/##|#(\d)/g, (all, d) => (all === '##' ? '#' : args[+d - 1] ?? ''));
   }
@@ -141,7 +158,9 @@ export class Macros {
   /** Expand only the macros that carry table structure (\\\\ or &), so rows
    *  and cells split where LaTeX splits them. */
   expandStructure(text) {
-    if (![...this.cmds.values()].some((d) => /\\\\|&/.test(d.body))) return text;
-    return this.expandAll(text, 4000, (d) => /\\\\|&/.test(d.body));
+    // rows, cells, and what styles them (\cellcolor, \multicolumn, rules) hidden in macros
+    const re = /\\\\|&|\\(?:cellcolor|rowcolor|multicolumn|multirow|hline|cline|toprule|midrule|bottomrule|cmidrule)(?![A-Za-z])/;
+    if (![...this.cmds.values()].some((d) => re.test(d.body))) return text;
+    return this.expandAll(text, 4000, (d) => re.test(d.body));
   }
 }

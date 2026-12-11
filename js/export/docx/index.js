@@ -10,7 +10,7 @@
  *   pdf: { doc, OPS } | null               (a pdf.js document and its OPS)
  *   gunzip(bytes) → string                 (for the .synctex.gz)
  *   renderRegion(page, {x0,y0,x1,y1}) → { bytes, w, h } | null   (PNG, points; trimmed)
- *   renderPdfFile(path) → { bytes, w, h } | null                   (a PDF image, page 1)
+ *   renderPdfFile(path, page = 1) → { bytes, w, h, pages } | null    (a page of a PDF file)
  * Everything is read first; the conversion itself is synchronous. */
 import { Converter } from './convert.js';
 import './h-text.js';
@@ -91,6 +91,62 @@ const LANGS = Object.fromEntries('spanish mexican english american USenglish bri
 
 /* ---------- reading the tree ---------- */
 const INPUT_RE = /\\(input|include|subfile|InputIfFileExists|includeonly_)\s*\{([^}]*)\}|\\(import|subimport|inputfrom|subinputfrom|includefrom|subincludefrom)\*?\s*\{([^}]*)\}\s*\{([^}]*)\}/g;
+
+/** The running header as Word's: its lines as text (with the look they had),
+ *  aligned as on the page, and the pictures beside them (a logo, a rule) cut
+ *  from the PDF and placed where they stood. */
+async function runningHeader(pdf, conv, io) {
+  // lines the document's text already accounts for (a «Chapter 1» label high on its page) are not a header
+  const known = new Set(Object.values(conv.measured).flat().map((m) => m && m.line).filter(Boolean));
+  const h = pdf.runningHeader(known);
+  if (!h) return null;
+  const g = pdf.geometry;
+  const mid = (g.left + g.right) / 2;
+  const body = { family: conv.bodyFamily, size: conv.bodySize };
+  const paras = h.lines.map((l) => {
+    const st = pdf.styleAt({ line: l, at: 0 });
+    const f = {};
+    if (st.family && st.family !== body.family) f.font = st.family;
+    if (st.size) f.size = st.size;
+    if (st.bold) f.b = true;
+    if (st.italic) f.i = true;
+    if (st.color && !/^#?0{6}$/i.test(st.color)) f.color = st.color;
+    const c = (l.x0 + l.x1) / 2;
+    const jc = Math.abs(c - mid) < 10 ? 'center' : Math.abs(l.x1 - g.right) < 6 && l.x0 > mid - 20 ? 'right' : 'left';
+    const p = { jc, runs: [{ t: 'text', text: l.text, f }] };
+    if (jc === 'left' && l.x0 - g.left > 3) p.tabs = [{ val: 'left', pos: l.x0 - g.left }], p.runs.unshift({ t: 'tab' });
+    return p;
+  });
+  // what is drawn beside the text: cut from the page (empty pieces come back null)
+  const images = [];
+  if (io.renderRegion) {
+    const xs0 = Math.min(...h.lines.map((l) => l.x0)), xs1 = Math.max(...h.lines.map((l) => l.x1));
+    const top = 0, bottom = Math.max(h.y1 + 4, g.top - 4);
+    const parts = [{ x0: 0, y0: top, x1: xs0 - 3, y1: bottom }, { x0: xs1 + 3, y0: top, x1: g.w, y1: bottom }].filter((r) => r.x1 - r.x0 > 12);
+    for (const r of parts) {
+      const c = await io.renderRegion(h.page, r).catch(() => null);
+      if (!c || !c.bytes) continue;
+      const m = conv.addMedia(c.bytes, 'png');
+      images.push({ t: 'img', rid: m.rid, cx: c.w, cy: c.h, x: c.x ?? r.x0, y: c.y ?? r.y0, page: true, id: conv.imgId++, name: 'cabecera' });
+    }
+  }
+  const first = h.lines[0];
+  return { paras, images, dist: Math.max(6, first.y - first.size), firstEmpty: !h.firstPage };
+}
+
+/** pdfpages' pages= option ("-", "1,3-5", "{}" blank) → page numbers. */
+export function pageList(spec, n) {
+  const out = [];
+  for (const part of String(spec || '1').split(',')) {
+    const p = part.trim();
+    if (!p || p === '{}') continue;
+    const m = /^(\d*)\s*-\s*(\d*)$/.exec(p);
+    if (m) { const a = m[1] ? +m[1] : 1, b = m[2] ? +m[2] : n; for (let k = a; k <= Math.min(b, n); k++) out.push(k); }
+    else if (/^\d+$/.test(p) && +p <= n) out.push(+p);
+    else if (p === 'last') out.push(n);
+  }
+  return out.slice(0, 200);
+}
 
 /** Image natural size in points from the file header (PNG / JPEG / GIF / BMP). */
 export function imageSize(b) {
@@ -240,6 +296,20 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     lof: parseContents((await read(out('lof'))) || ''),
     lot: parseContents((await read(out('lot'))) || ''),
   };
+  // contents lists of other names (\@starttoc{tocA}, minitoc, per-part indexes…):
+  // the ones the sources name literally, and the usual lettered/numbered series
+  {
+    const all = [rootText, ...(await Promise.all([...rootText.matchAll(/\\usepackage(?:\[[^\]]*\])?\{([^}]*)\}/g)].flatMap((m) => m[1].split(',')).map((n) => read(join(work, `${n.trim()}.sty`)))))].join('\n');
+    const exts = new Set([...all.matchAll(/\\@starttoc\{([A-Za-z0-9]+)\}/g)].map((m) => m[1]));
+    for (const base of ['toc', 'lof', 'lot']) for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789') exts.add(base + c);
+    for (const ext of exts) {
+      if (contents[ext]) continue;
+      const t = await read(out(ext));
+      if (t && /\\contentsline/.test(t)) contents[ext] = parseContents(t);
+    }
+    // no main .toc: the headings are numbered from the others, in order
+    if (!contents.toc.length) contents.toc = Object.keys(contents).filter((k) => /^toc./.test(k)).sort().flatMap((k) => contents[k]);
+  }
   const bblText = (await read(out('bbl'))) || '';
   const biblatexEntries = /\\entry\{/.test(bblText) ? parseBiblatexBbl(bblText) : [];
   const biblatex = new Map(biblatexEntries.map((e) => [e.key, { num: e.num, year: e.year, short: e.short, long: e.short, alpha: e.alpha }]));
@@ -322,6 +392,30 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   };
   for (const t of texts) {
     for (const m of stripComments(t.text).matchAll(/\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}#]*)\}/g)) await loadImage(m[1].trim(), t.path);
+  }
+
+  // whole PDF pages put in by \includepdf (pdfpages): rendered, page by page
+  const pdfPages = new Map();
+  if (io.renderPdfFile) {
+    for (const t of texts) {
+      for (const m of stripComments(t.text).matchAll(/\\includepdf\s*(?:\[([^\]]*)\])?\s*\{([^}#]*)\}/g)) {
+        const file = m[2].trim();
+        const key = norm(file).replace(/^\.\//, '').toLowerCase();
+        if (pdfPages.has(key)) continue;
+        const bases = unique([dirOf(t.path), ...dirs]);
+        let path = null;
+        for (const b of bases) for (const e of /\.pdf$/i.test(file) ? [''] : ['.pdf', '']) { if (!path && await readBin(join(b, file + e))) path = join(b, file + e); }
+        if (!path) continue;
+        const opt = /pages\s*=\s*\{?([^,}\]]*)/.exec(m[1] || '');
+        const first = await io.renderPdfFile(path, 1).catch(() => null);
+        if (!first) continue;
+        const n = first.pages || 1;
+        const want = pageList(opt ? opt[1] : '1', n);
+        const list = [];
+        for (const pg of want) list.push(pg === 1 ? first : await io.renderPdfFile(path, pg).catch(() => null));
+        pdfPages.set(key, list.filter(Boolean));
+      }
+    }
   }
 
   // pieces cropped from the PDF (TikZ, algorithms, images Word cannot show)
@@ -416,7 +510,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       linkColors: null, measured: {}, usedHeadings: new Set(), headings: [], numbering: { abstracts: [], nums: [] },
       hasChapters, hasParts, indentAfterHeading: /^(spanish|french)/.test(lang) || doc.pkgs.has('indentfirst'),
       spanishQuotes: /^spanish/.test(lang) && !/es-noquoting/.test(doc.pkgs.get('babel') || ''),
-      images, crops, eqTags, biblatex, biblatexEntries,
+      images, crops, pdfPages, eqTags, biblatex, biblatexEntries,
       resolveInput: (name) => inputs.get(norm(name).trim()) || null,
       file: rootPath, wordLang: wordLang(lang),
     });
@@ -464,11 +558,12 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   const footer = pn && pn.bottom ? {
     align: pn.align, roman: pn.roman, dist: Math.max(12, geom.h - pn.y - pn.size * 0.3), firstEmpty: !pn.firstPage,
   } : null;
+  const header = pdf ? await runningHeader(pdf, conv, io).catch(() => null) : null;
   const fonts = unique([bodyFamily, faces.mono, faces.sans, ...styles.list.map((s) => s.f?.font).filter(Boolean)]);
   const mathFont = (pdf && /Latin Modern|CMU|Computer/.test(bodyFamily)) ? 'Latin Modern Math' : 'Cambria Math';
   const bytes = buildDocx({
     body: conv.body, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
-    numbering: conv.numbering, geometry: geom, footer, columns: pdf && pdf.twoColumn,
+    numbering: conv.numbering, geometry: geom, footer, header, columns: pdf && pdf.twoColumn,
     settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, autoHyphenation: true },
     meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts,
   });

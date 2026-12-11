@@ -21,6 +21,12 @@ export class Src {
     this.file = file;
     this.depth = depth;
     this.expansions = 0;
+    this.limit = Math.max(4e6, s.length * 40);
+  }
+  /** May `text` still be spliced in? False once the source has grown far past
+   *  anything a real document reaches (a macro feeding itself). */
+  grow(text) {
+    return this.expansions < 200000 && this.s.length - this.i + text.length < this.limit;
   }
   get done() { return this.i >= this.s.length; }
   peek(k = 0) { return this.s[this.i + k]; }

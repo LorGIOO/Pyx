@@ -187,7 +187,15 @@ Object.assign(Converter.prototype, {
     const W = this.container.width || this.geom.textWidth;
     const ncell = Math.max(...rows.map((r) => r.length));
     const side = Math.min(W * 0.12, 60);
-    const mid = (W - 2 * side) / ncell;
+    // each column as wide as its longest piece (roughly: what it prints), so a
+    // long right-hand side is not squeezed onto two lines next to a short left one
+    const ink = (t) => this.plain(String(t || '').replace(/\\(?:frac|dfrac|tfrac)/g, '').replace(/[_^]/g, '')).replace(/\s/g, '').length + 2;
+    const weight = Array.from({ length: ncell }, (_, k) => Math.max(1, ...rows.map((r) => (r[k] ? ink(r[k].tex) : 1))));
+    const total = weight.reduce((a, b) => a + b, 0);
+    const free = W - 2 * side;
+    const widths = weight.map((w) => Math.max(free * 0.15, (free * w) / total));
+    const scale = free / widths.reduce((a, b) => a + b, 0);
+    const mids = widths.map((w) => w * scale);
     const tableRows = rows.map((cells, r) => {
       const out = [{ blocks: [{ t: 'p', style: 'Equation', pPr: {}, runs: [] }] }];
       for (let k = 0; k < ncell; k++) {
@@ -216,7 +224,7 @@ Object.assign(Converter.prototype, {
       out.push({ blocks: [num] });
       return { cells: out };
     });
-    this.addBlock({ t: 'table', rows: tableRows, cols: [side, ...Array(ncell).fill(mid), side], equation: true, padding: 0 });
+    this.addBlock({ t: 'table', rows: tableRows, cols: [side, ...mids, side], equation: true, padding: 0 });
     this.pending.noIndent = true;
     this.pending.afterDisplay = true;
   },

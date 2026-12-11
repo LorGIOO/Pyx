@@ -98,3 +98,82 @@ Texto con \textbf{negrita} y $E=mc^2$, ver la sección~\ref{sec:intro}.
     expect(unzip(r.bytes, 'word/styles.xml')).toContain('Heading1');
   });
 });
+
+describe('exportador a Word: estilos hechos a mano (cualquier .sty)', () => {
+  const run = async (tex, extra = {}) => {
+    const files = { '/w/doc.tex': tex, ...extra };
+    const io = { readText: async (p) => files[p] ?? null, readBinary: async () => null };
+    const t0 = Date.now();
+    const r = await exportDocx({ io, work: '/w', root: 'doc.tex', stem: 'doc', project: '/w' });
+    return { xml: unzip(r.bytes, 'word/document.xml'), ms: Date.now() - t0, r };
+  };
+
+  it('una macro que se nombra a sí misma no se expande sin fin', async () => {
+    const { xml, ms } = await run(String.raw`\documentclass{article}
+\makeatletter
+\renewcommand{\normalsize}{\@setfontsize\normalsize{10pt}{12pt}}
+\newcommand{\raro}{\raro x}
+\makeatother
+\begin{document}
+\normalsize Hola \raro{} fin.
+\end{document}`);
+    expect(ms).toBeLessThan(3000);
+    expect(xml).toContain('Hola');
+    expect(xml).toContain('fin.');
+  });
+
+  it('los títulos, índices y referencias redefinidos por el estilo siguen siendo títulos', async () => {
+    const { xml } = await run(String.raw`\documentclass{article}
+\renewcommand{\section}[1]{\par\textbf{\large #1}\par}
+\renewcommand{\ref}[1]{\csname r@#1\endcsname}
+\begin{document}
+\section{Uno}\label{s:u}
+Ver \ref{s:u}.
+\end{document}`, { '/w/doc.aux': String.raw`\newlabel{s:u}{{1}{1}}` });
+    expect(xml).toContain('Heading1');
+    expect(xml).not.toContain('r@s:u');
+  });
+
+  it('\\fpeval y \\fontsize calculan en vez de imprimir la cuenta', async () => {
+    const { xml } = await run(String.raw`\documentclass{article}
+\newcommand{\tam}{10}
+\begin{document}
+{\fontsize{\tam}{\fpeval{1.2*\tam}pt}\selectfont Texto} y \fpeval{2*3+1}.
+\end{document}`);
+    expect(xml).not.toContain('1.2*');
+    expect(xml).toMatch(/y 7\./);
+  });
+
+  it('una cabecera de tabla con \\cellcolor dentro de una macro colorea la celda', async () => {
+    const { xml } = await run(String.raw`\documentclass{article}
+\usepackage[table]{xcolor}
+\definecolor{Gris}{HTML}{A6A6A6}
+\newcommand{\cab}[1]{\cellcolor{Gris}\color{white}\bfseries #1}
+\begin{document}
+\begin{tabular}{ll}\cab{A} & \cab{B}\\ 1 & 2\\\end{tabular}
+\end{document}`);
+    expect(xml).toMatch(/<w:shd [^>]*w:fill="A6A6A6"/);
+    expect(xml).not.toContain('>Gris<');
+  });
+
+  it('un índice escrito con otra extensión (\\@starttoc{tocA}) sale como índice', async () => {
+    const { xml } = await run(String.raw`\documentclass{article}
+\makeatletter
+\newcommand{\miindice}{\@starttoc{tocA}}
+\makeatother
+\begin{document}
+\miindice
+\section{Primera}
+\end{document}`, { '/w/doc.tocA': String.raw`\contentsline {section}{\numberline {1}Primera}{1}{section.1}%` });
+    expect(xml).toMatch(/TOC \\o/);
+    expect(xml).toContain('TOC1');
+  });
+
+  it('pages= de \\includepdf', async () => {
+    const { pageList } = await import('../js/export/docx/index.js');
+    expect(pageList('-', 3)).toEqual([1, 2, 3]);
+    expect(pageList('1,3-', 4)).toEqual([1, 3, 4]);
+    expect(pageList('2-3,last', 5)).toEqual([2, 3, 5]);
+    expect(pageList(undefined, 2)).toEqual([1]);
+  });
+});

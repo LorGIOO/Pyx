@@ -1,6 +1,6 @@
 ---
 name: pyx
-description: Experto en Pyx, el editor LaTeX con celdas Python tipo Jupyter (documentos .pltx, celdas %#python … %#end, puente \py{} y \pyif{}, handcalcs con %%render, cuadernos con \pynotebook, Excel con \hoja y \celda, sus alias \sheet/\cell y \celdaif, conector de IA con un botón (Claude, ChatGPT/Codex, modelos locales) que edita a la vez que el usuario, servidor MCP con 18 herramientas que dan a la IA el contexto entero: selección, celdas, registro, carpetas de la app). Úsala para escribir código Pyx que funcione a la primera (memorias de cálculo, tablas y figuras generadas con Python, texto que reacciona al cálculo), para explicar cómo funciona la app y sus singularidades, para diagnosticar y resolver cualquier problema (PDF que no se actualiza, \py vacío, handcalcs, kernel, compilación lenta o colgada, SyncTeX, \includepdf) y para trabajar en el código fuente de Pyx. Actívala también para explicar cómo conectar Pyx a Claude, ChatGPT o un modelo local, y siempre que se mencione Pyx, un archivo .pltx, %#python, \py{…}, \pyif, \celda o handcalcs dentro de un documento LaTeX.
+description: Experto en Pyx, el editor LaTeX con celdas Python tipo Jupyter (documentos .pltx, celdas %#python … %#end, puente \py{} y \pyif{}, handcalcs con %%render, cuadernos con \pynotebook, Excel con \hoja y \celda, sus alias \sheet/\cell y \celdaif, conector de IA con un botón (Claude, ChatGPT/Codex, modelos locales) que edita a la vez que el usuario, servidor MCP con 18 herramientas que dan a la IA el contexto entero: selección, celdas, registro, carpetas de la app). Úsala para escribir código Pyx que funcione a la primera (memorias de cálculo, tablas y figuras generadas con Python, texto que reacciona al cálculo), para explicar cómo funciona la app y sus singularidades, para diagnosticar y resolver cualquier problema (PDF que no se actualiza, \py vacío, handcalcs, kernel, compilación lenta o colgada, SyncTeX, \includepdf) y para trabajar en el código fuente de Pyx. Incluye la subskill para que la propia IA exporte el documento a Word «a pelo» (lee todo el proyecto, convierte y revisa contra el PDF hasta que coincida). Actívala también para explicar cómo conectar Pyx a Claude, ChatGPT o un modelo local, para pasar un documento Pyx/LaTeX a Word, y siempre que se mencione Pyx, un archivo .pltx, %#python, \py{…}, \pyif, \celda o handcalcs dentro de un documento LaTeX.
 ---
 
 # Pyx
@@ -109,6 +109,9 @@ Clasifícala y sigue el flujo correspondiente:
    motor) y aplica la solución. Diagnostica antes de proponer cambios.
 4. **«Cambia/arregla la app Pyx»** (código fuente) → `referencia/desarrollo.md`: mapa del
    repositorio, comandos de prueba y las trampas del entorno.
+5. **«Pásame esto a Word» / «hazme tú el Word»** → subskill `referencia/word-con-ia.md`:
+   interpreta qué quiere, **lee todo el proyecto** (raíz, capítulos, `.sty`, `.aux`, `.bbl`, PDF),
+   convierte sobre una copia y **revisa contra el PDF compilado** hasta que coincida.
 
 Si la carpeta del proyecto del usuario está disponible y vas a usar entornos o comandos
 propios de su plantilla (por ejemplo los definidos en `memoria.sty`), **léela antes** en vez
@@ -143,6 +146,7 @@ de suponer: no inventes macros que la plantilla no define.
 - `referencia/ejemplos.md` — recetas probadas (cálculo, CUMPLE/NO CUMPLE, tablas, figuras,
   handcalcs, pint, Excel/CSV, capítulos).
 - `referencia/desarrollo.md` — arquitectura del código de Pyx y cómo modificarlo con seguridad.
+- `referencia/word-con-ia.md` — **subskill**: exportar a Word «a pelo» con la IA (leer el proyecto, convertir, revisar contra el PDF).
 - `referencia/funciones.md` — cuadernos y `.py` (`\pynotebook`, `\pyfile`), Excel/CSV (`\hoja`, `\celda`
   con el formato de Excel, celdas vacías o con error, referencias que siguen a su celda), conector de IA
   (MCP, chat local, cursor y marcas de la IA), carteles al pasar el ratón, notas `\todo`, panel «Por hacer», comparar versiones, motor, velocidad,

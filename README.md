@@ -9,7 +9,7 @@
 Un editor de LaTeX con celdas de Python dentro. Escribes el informe, calculas en él<br>
 y el PDF sale con los números ya puestos. Cambias un dato y todo se actualiza.
 
-[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-2.6.0-007ACC?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LorGIOO/Pyx/releases/latest)
+[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-2.8.0-007ACC?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LorGIOO/Pyx/releases/latest)
 &nbsp;
 [![Manual de usuario](https://img.shields.io/badge/Manual_de_usuario-PDF-1F2937?style=for-the-badge)](Manual%20de%20usuario/Manual%20de%20usuario%20de%20Pyx.pdf)
 &nbsp;
@@ -52,7 +52,7 @@ Al compilar, Pyx ejecuta solo las celdas que han cambiado, pone cada valor en su
 
 **Escribir**
 
-Editor de LaTeX con autocompletado de más de 300 comandos, errores marcados antes de compilar, corrector de español e inglés (rojo ortografía, azul puntuación, verde redacción), buscar y reemplazar en todo el proyecto y proyectos de varios archivos.
+Editor de LaTeX con autocompletado de más de 300 comandos, errores marcados antes de compilar, corrector de español e inglés sin conexión (rojo ortografía, azul puntuación, verde redacción, con tus reglas en `diccionario.txt`), buscar y reemplazar en todo el proyecto y proyectos de varios archivos.
 
 </td><td width="33%" valign="top">
 
@@ -105,6 +105,25 @@ Atajos para cada acción, paleta de comandos (Ctrl+Mayús+P), selección en colu
 Si no tienes Python o LaTeX, Pyx los prepara en su carpeta con un clic, sin tocar el sistema. Tus carpetas guardan solo tus archivos: un `.pltx` pesa lo que tu texto. Se actualiza solo desde Configuración.
 
 </td></tr>
+<tr><td valign="top">
+
+**Guardar como Word**
+
+Un botón convierte el documento a `.docx` sin plantillas: toma del PDF página, márgenes, fuentes, colores, numeración de páginas y páginas en blanco. Conserva estilos, índices que se actualizan, referencias vivas, ecuaciones editables de Word (también en tablas), tablas centradas con líneas continuas, figuras TikZ a alta resolución y la bibliografía.
+
+</td><td valign="top">
+
+**La IA como revisora del Word**
+
+Con la ayuda de IA, Pyx compara cada fórmula, tabla y entrada de la bibliografía del Word con tu PDF y solo le pasa a la IA lo que no coincide. Cada corrección se vuelve a comprobar y solo se queda si Word queda más igual al PDF.
+
+</td><td valign="top">
+
+**Una guía para tu IA**
+
+Pyx incluye una skill para IAs (también [en la web](https://lorgioo.github.io/Pyx-web/)): reglas para escribir código Pyx que funcione a la primera, diagnóstico de problemas y una subskill para que la IA exporte el documento a Word por su cuenta, leyendo todo el proyecto y revisando el resultado contra el PDF.
+
+</td></tr>
 </table>
 
 <br>
@@ -113,8 +132,8 @@ Si no tienes Python o LaTeX, Pyx los prepara en su carpeta con un clic, sin toca
 
 | Sistema | Archivo |
 |---|---|
-| **Windows** 10/11 (64 bits) | [`Pyx_2.6.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
-| **macOS** 11+ (Intel y Apple Silicon) | [`Pyx_2.6.0_universal.dmg`](https://github.com/LorGIOO/Pyx/releases/latest) |
+| **Windows** 10/11 (64 bits) | [`Pyx_2.8.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
+| **macOS** 11+ (Intel y Apple Silicon) | [`Pyx_2.8.0_universal.dmg`](https://github.com/LorGIOO/Pyx/releases/latest) |
 | **Linux** | [`.deb`, `.rpm` o `.AppImage`](https://github.com/LorGIOO/Pyx/releases/latest) |
 
 Si ya tienes Python (Anaconda, python.org…) o LaTeX (MiKTeX, TeX Live, MacTeX), Pyx los usa. Si no, al arrancar ofrece prepararlos. Las versiones nuevas se instalan desde **Configuración → General → Buscar actualizaciones**.

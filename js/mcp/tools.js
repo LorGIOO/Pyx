@@ -518,6 +518,7 @@ const GUIDE_TOPICS = {
   resumen: 'SKILL.md', sintaxis: 'referencia/sintaxis.md', funciones: 'referencia/funciones.md',
   problemas: 'referencia/problemas.md', app: 'referencia/app.md', kernel: 'referencia/kernel.md',
   ejemplos: 'referencia/ejemplos.md', desarrollo: 'referencia/desarrollo.md',
+  word: 'referencia/word-con-ia.md',
 };
 /** One topic of the guide for AIs bundled with Pyx (null if not found). */
 export async function readGuide(topic = 'resumen') {
@@ -536,7 +537,7 @@ export async function readGuide(topic = 'resumen') {
 registerTool({
   name: 'pyx_guide',
   title: 'Guía de Pyx',
-  description: 'La guía de Pyx para IAs, para escribir código que funcione a la primera: «resumen» (reglas de oro y sintaxis esencial: léelo antes de escribir nada), «sintaxis» (celdas, \\py, \\pyif, handcalcs, \\celda), «funciones» (todas las funciones de la app), «problemas» (diagnóstico de errores), «app», «kernel», «ejemplos» y «desarrollo».',
+  description: 'La guía de Pyx para IAs, para escribir código que funcione a la primera: «resumen» (reglas de oro y sintaxis esencial: léelo antes de escribir nada), «sintaxis» (celdas, \\py, \\pyif, handcalcs, \\celda), «funciones» (todas las funciones de la app), «problemas» (diagnóstico de errores), «app», «kernel», «ejemplos», «desarrollo» y «word» (exportar a Word tú mismo: leer todo el proyecto, convertir y revisar contra el PDF).',
   inputSchema: { type: 'object', properties: { topic: { type: 'string', enum: Object.keys(GUIDE_TOPICS) } } },
   annotations: { readOnlyHint: true },
   async run({ topic }) {

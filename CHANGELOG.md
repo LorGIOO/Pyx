@@ -89,6 +89,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   `\makecell`/`\thead`/`\shortstack` con sus saltos de línea, notas de
   `threeparttable`, `subfiles` (cada subarchivo aporta solo su cuerpo),
   `adjustbox`, `wrapfigure` y títulos o rótulos que repiten palabras del texto.
+- **Subskill para exportar a Word con tu IA**: la guía para IAs que trae Pyx
+  (y la de la web) incluye `referencia/word-con-ia.md`, también disponible
+  con `pyx_guide` (tema «word») desde el servidor MCP. Si le pides a tu IA
+  «pásame esto a Word», interpreta qué quieres, **lee todo el proyecto**
+  (documento raíz, capítulos, `.sty`, `.aux`, `.bbl`, el PDF compilado),
+  hace la conversión sobre una copia y **la revisa contra el PDF** (texto,
+  números, recuentos y página a página) hasta que coincida.
 - **Corrector sin conexión con un solo archivo, `diccionario.txt`**: tus
   palabras, las reglas de gramática en español e inglés (las de Pyx y las
   tuyas) y los avisos desactivados. Configuración → Comprobación del lenguaje →

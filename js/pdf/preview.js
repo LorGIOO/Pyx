@@ -494,7 +494,7 @@ export function setPreviewContainer(el) {
   if (!el) {
     // The pane went away (viewer hidden): nothing to paint into. The document
     // stays loaded; what was being rasterized is dropped.
-    V.renderSeqeq++;
+    V.renderSeq++;
     cancelRenders();
     return;
   }
@@ -559,7 +559,7 @@ export function loadPdfBytes(bytes, name = 'documento.pdf') {
 }
 
 export async function loadPdf(path) {
-  const seq = ++V.loadSeqeq;
+  const seq = ++V.loadSeq;
   const t0 = performance.now();
   try {
     V.currentPath = path;
@@ -628,8 +628,8 @@ export async function renderPageImage(n, scale = 2) {
  *  new file, or another project's), and showing the previous one only
  *  confused — its text is not this document's. */
 export function clearPdf() {
-  V.loadSeqeq++;
-  V.renderSeqeq++;
+  V.loadSeq++;
+  V.renderSeq++;
   cancelRenders();
   cancelTextIndex();
   if (V.pdfDoc) { retire(V.pdfDoc); stashClear(); }
@@ -655,7 +655,7 @@ async function layoutDoc(doc) {
   cancelTextIndex();          // new document → drop the search index
   // Stop painting the old version: every page rasterized from here on would
   // be thrown away.
-  V.renderSeqeq++;
+  V.renderSeq++;
   cancelRenders();
   // Replace and release whatever is CURRENT now.
   const prev = V.pdfDoc;
@@ -704,7 +704,7 @@ async function layoutDoc(doc) {
   // then point somewhere else.
   const keepFromCentre = sameDoc ? V.container.scrollLeft + V.container.clientWidth / 2 - V.innerW / 2 : null;
 
-  V.renderSeqeq++;
+  V.renderSeq++;
   cancelRenders();
   if (!V.sizer || V.sizer.parentElement !== V.container) {
     V.sizer = document.createElement('div');
@@ -905,7 +905,7 @@ const idle = (fn) => (typeof requestIdleCallback === 'function'
 
 function scheduleLayers() {
   clearTimeout(V.layerTimer);
-  V.layerRunun++;
+  V.layerRun++;
   V.layerTimer = setTimeout(buildVisibleLayers, LAYER_SETTLE_MS);
 }
 
@@ -914,7 +914,7 @@ function buildVisibleLayers() {
   // Still moving: wait for it to stop.
   const since = performance.now() - V.lastScrollAt;
   if (since < LAYER_SETTLE_MS) { V.layerTimer = setTimeout(buildVisibleLayers, LAYER_SETTLE_MS - since + 8); return; }
-  const run = ++V.layerRunun;
+  const run = ++V.layerRun;
   const y = V.container.scrollTop - V.padTop;
   const first = indexAtY(y);
   const last = indexAtY(y + V.container.clientHeight);
@@ -1154,7 +1154,7 @@ async function renderPage(doc, n, wrap, s, seq) {
     // render that FAILED while the renderer worker was in use, twice in a
     // row: stop using it and load the document again on the main thread.
     const cancelled = e === GONE || (e && e.name === 'RenderingCancelledException');
-    if (!cancelled && V.workerRendering && seq === V.renderSeq && ++V.renderFailureses >= 2) {
+    if (!cancelled && V.workerRendering && seq === V.renderSeq && ++V.renderFailures >= 2) {
       console.warn('[Pyx] el dibujo de páginas en segundo plano falló; se dibuja en el hilo principal:', e);
       V.workerRendering = false;
       V.renderFailures = 0;

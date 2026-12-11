@@ -51,425 +51,16 @@ import { checkLatex } from '../collab/latex-guard.js';
 import { t } from '../core/i18n.js';
 import { isPltx, readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRootDir } from './roots.js';
 import { INPUT_SRC, readChildrenCached, resolveChildPath, analyzeFile, gatherTree, prewarmActive } from './gather.js';
+import { C } from './compile-state.js';
+import { beat, startWatchdog, inputsUnchanged, NEEDS_REFS, finishCompile, cancelCompile } from './compile-control.js';
+import { showCompiledPdf, markPdfForeign, lastBuildWritten, reloadLastPdf, showSavedPdf } from './show-pdf.js';
+import { liveDelay, liveCompileSuspended, cancelLiveCompile, scheduleLiveCompile } from './live-compile.js';
+export { liveDelay, liveCompileSuspended, cancelLiveCompile, scheduleLiveCompile } from './live-compile.js';
+export { reloadLastPdf, showSavedPdf } from './show-pdf.js';
+export { cancelCompile } from './compile-control.js';
 export { prewarmActive } from './gather.js';
 export { readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRootDir } from './roots.js';
 
-/* ---- live compile (TeXstudio-style) ----
-   The editor schedules a background compile shortly after typing stops; the
-   heavy work (xelatex, Python) runs OFF the UI thread (async Tauri commands),
-   so writing never blocks. Unsaved documents are skipped — a save dialog must
-   never pop up mid-keystroke.
-
-   THE DELAY IS WHAT THE USER SET, and the compile it arms always fires.
-
-   It used to be `max(setting, 3 × how long the last compile took)`, capped at
-   two minutes, and above 40 s live compiling switched itself off. "How long
-   the last compile took" was everything — the Python cells (the first compile
-   of a session imports scipy and matplotlib: tens of seconds) and up to 20 s
-   of waiting for the viewer. So after one slow first compile the next edit
-   waited 45 s, or a minute and a half, before anything happened; past 40 s
-   nothing ever happened again unless a manual compile came in under the
-   limit. That is "it shows up minutes later, or never".
-
-   What is left of the adaptation is only what protects a heavy document from
-   compiling back to back: the wait is at least as long as the ENGINE took
-   last time (LaTeX alone — never Python, never the viewer), and never more
-   than ten seconds. Nothing suspends itself. And when the timer fires while a
-   compile is running it does not arm itself again: compileActive folds the
-   request into the one follow-up compile that starts when the current one
-   ends, reading the text as it is then. */
-let liveTimer = null;
-let lastEngineMs = 0;
-const LIVE_DELAY_MAX = 10_000;
-
-/** How long to wait after typing stops before compiling in the background. */
-export function liveDelay() {
-  const base = Math.max(300, +general.liveDelay || 1000);
-  return Math.max(base, Math.min(lastEngineMs, LIVE_DELAY_MAX));
-}
-
-/** Kept for callers of the old API: live compile no longer suspends itself. */
-export function liveCompileSuspended() {
-  return false;
-}
-
-/** Drop a background compile that was armed and has not fired. */
-function cancelLiveCompile() {
-  clearTimeout(liveTimer);
-  liveTimer = null;
-  state.livePending = false;
-}
-
-// When the typing pause started being waited for. In a shared session the
-// text can change without pause for minutes (several people writing): the
-// timer is then not pushed back past a limit, so the PDF keeps coming.
-let livePendingSince = 0;
-
-export function scheduleLiveCompile() {
-  if (!state.liveCompile) { cancelLiveCompile(); return; }
-  const target = collabHooks.compileTarget ? collabHooks.compileTarget() : null;
-  const doc = target || activeDoc();
-  if (!doc || doc.kind || !doc.path) return;
-  if (target && liveTimer && livePendingSince
-    && performance.now() - livePendingSince > Math.max(2500, liveDelay() * 2.5)) return;
-  clearTimeout(liveTimer);
-  if (!liveTimer) livePendingSince = performance.now();
-  state.livePending = true; // the status LED shows "programada"
-  liveTimer = setTimeout(() => {
-    liveTimer = null;
-    livePendingSince = 0;
-    state.livePending = false;
-    const d = (collabHooks.compileTarget && collabHooks.compileTarget()) || activeDoc();
-    if (!d || d.kind || !d.path) return;
-    // Python-only documents (cells, no LaTeX, no master) run cells ON DEMAND:
-    // auto-running them on every typing pause could re-trigger long
-    // computations. CHILD files of a master (text fragments) DO live compile —
-    // compileActive resolves and builds their root document.
-    //
-    // The gate reads the OPEN EDITOR STATE when there is one: `getDocContent`
-    // materializes the whole rope into a string and splits it into lines, and
-    // this runs on every typing pause. `parseCells` is memoized on the rope, so
-    // the common path now costs nothing.
-    const view = getViewOfDoc(d.id);
-    const cellCount = view
-      ? parseCells(view.state).length
-      : parseCellsText(getDocContent(d.id)).length;
-    const isPyx = !(d.fileName || '').toLowerCase().endsWith('.tex') || cellCount > 0;
-    if (isPyx && cellCount > 0) {
-      // Only materialize the text when we actually have to answer "is there a
-      // \documentclass or a % !TEX root in here?".
-      const c = getDocContent(d.id);
-      if (!/\\documentclass|\\begin\s*\{document\}/.test(c)
-        && !/^\s*%\s*!TEX\s+root/im.test(c)) return;
-    }
-    // Compiling already? compileActive queues it — no second timer.
-    compileActive(false);
-  }, liveDelay());
-}
-
-// Last successfully compiled PDF — reloaded into the in-app pane when the
-// auxiliary viewer window closes (all updates went THERE while it was open).
-let lastPdfPath = null;
-// The root document the compile in flight is building, so the viewer can tell
-// "wait, a newer PDF of what you are looking at is coming" from "that is
-// another project's compile".
-let compilingRoot = null;
-export function reloadLastPdf() {
-  if (lastPdfPath) loadPdf(lastPdfPath).catch(() => {});
-}
-
-/* The compile and the viewer are two things.
- *
- * The compile used to wait for the viewer — up to 20 s — before it counted as
- * finished. While it waited the next compile could not start, the wait was
- * added to "how long compiling takes" (which stretched the live-compile
- * delay), and if the viewer never answered the compile ended as "done" with
- * the old PDF on screen. Now the compile ends when the ENGINE ends. The viewer
- * loads the PDF on its own, says so while it does (state.pdfLoading), has its
- * own time limit and retry (preview.js), and reports its own failure. The
- * newest load always wins; an older one that finishes late is discarded there.
- */
-let viewLoads = 0;
-function showCompiledPdf(pdfPath, { gen, follow }) {
-  if (auxOpen()) {
-    // The detached window is the active viewer: refresh THAT one (the in-app
-    // pane is closed; it reloads via reloadLastPdf when that window closes).
-    emitToWindow('pdf-viewer', 'viewer:load', encodeURIComponent(pdfPath));
-    return;
-  }
-  const mine = ++viewLoads;
-  state.pdfLoading = true;
-  loadPdf(pdfPath).then(async (info) => {
-    if (!info) return; // superseded by a newer PDF, or no pane to show it in
-    // A compile that typing fired: let the PDF show what was typed.
-    // Never while a drawing tool is in hand: the page must stay under the pen.
-    if (follow && general.pdfFollowCursor !== false && lastArea() !== 'pdf' && !annotTool()) {
-      import('../editor/commands.js').then((m) => m.followCursorInPdf()).catch(() => {});
-    }
-    const paintMs = await Promise.race([info.painted, new Promise((r) => setTimeout(() => r(null), 15000))]);
-    // Where the viewer's time went, under the engine's — if that log is
-    // still this compile's.
-    if (gen === lastRealGen && state.lastLog.includes('===== Tiempos de Pyx =====') && !state.lastLog.includes('\nVisor PDF     :')) {
-      state.lastLog += `\nVisor PDF     : ${paintMs == null ? '—' : Math.round(paintMs)} ms hasta la primera página `
-        + `(leer ${Math.round(info.readMs)} ms, analizar ${Math.round(info.parseMs)} ms)`;
-      lastReal = { ...lastReal, log: state.lastLog };
-    }
-  }).catch((e) => {
-    if (mine !== viewLoads) return;
-    // The viewer's failure is ADDED to the engine's log — it used to replace
-    // it, and the one line left ("Invalid PDF structure") hid every error
-    // that explained it.
-    const why = t(`El visor no pudo abrir el PDF: ${String((e && e.message) || e)}`, `The viewer could not open the PDF: ${String((e && e.message) || e)}`);
-    state.compileReason = why;
-    const body = state.lastLog.replace(/^===== Avisos de Pyx =====\n?/, '');
-    state.lastLog = `===== Avisos de Pyx =====\n[Visor] ${why}\n${state.lastLog.startsWith('===== Avisos de Pyx =====') ? '' : '\n'}${body}`;
-    state.lastCompileOk = false;
-    lastReal = { ok: false, log: state.lastLog };
-  }).finally(() => {
-    if (mine === viewLoads) state.pdfLoading = false;
-  });
-}
-
-// Paths from Rust carry the OS separator, paths built here forward slashes.
-// samePath (paths.js): case- and separator-insensitive, `.`/`..` resolved.
-
-/* Show a document's PDF the moment it opens.
- *
- * A .pltx carries the PDF of its last save, and opening it already unpacks it
- * into the working directory — but nothing displayed it: the viewer waited for
- * a compile, which the first time also means running every cell. On a long
- * report "opening" took as long as a full build. Word opens instantly because
- * it shows what was saved; so does this. The next compile replaces it. */
-/* Does the PDF on screen belong to the document being edited?
- *
- * Every early return below used to leave the PREVIOUS project's PDF on screen
- * with nothing saying so: open a second report next to the first and you are
- * reading one document's text beside the other document's numbers. Saying it
- * out loud is the whole fix — the viewer is not cleared, because an old PDF is
- * still useful to look at as long as you know whose it is. */
-function markPdfForeign(on) {
-  // Another document's PDF is not shown at all: the viewer is emptied and
-  // says «Compila el documento…» (it showed the last PDF with a warning, and
-  // a new file then seemed to have someone else's text).
-  if (on && getPdfPath()) clearPdf();
-  state.pdfForeign = false;
-}
-
-export async function showSavedPdf() {
-  const doc = activeDoc();
-  // Every tab closed: nothing of anyone's on screen.
-  if (!doc && !state.documents.some((d) => !d.kind)) { if (getPdfPath() && !state.compiling) clearPdf(); return; }
-  if (!doc || doc.kind || doc.remote) return; // a collaborator's PDF comes from the host
-  // No file on disk yet: no project, so no PDF of its own can exist.
-  if (!doc.path) { markPdfForeign(true); return; }
-  try {
-    const content = getDocContent(doc.id);
-    const root = await resolveRootPath(doc, content);
-    // A compile of THIS project is about to show a newer PDF — wait for it.
-    // One of ANOTHER project is not: switching documents while that ran used
-    // to leave its PDF on screen, because this returned for any compile.
-    if (state.compiling && samePath(compilingRoot, root)) return;
-    const work = await buildDirFor(root);
-    const pdf = joinPath(work, `${stemOf(root)}.pdf`);
-    // Already on screen — and this is also the case of a chapter and its root,
-    // which share one PDF: nothing to load and nothing to warn about.
-    if (samePath(pdf, getPdfPath())) { markPdfForeign(false); return; }
-    // Only a PDF at least as new as the document is ITS PDF. An older one was
-    // built from some other version of the file — edited outside Pyx, copied
-    // over from another machine — and showing it would present text and
-    // numbers the document no longer contains.
-    //
-    // "The document" is the root AND the chapters it \inputs, as deep as the
-    // compile follows them (3 levels). Checking the root alone showed a
-    // report's old PDF as current after its chapters had been rewritten: the
-    // chapters are where the text lives, and editing them never touches the
-    // root. Chapters come through the compile's own read cache.
-    const rootText = samePath(root, doc.path) ? content : await readSourceFile(root).catch(() => '');
-    const children = [];
-    const seen = new Set([root]);
-    let level = [[root, rootText]];
-    for (let depth = 0; depth < 3 && level.length; depth++) {
-      const found = [];
-      for (const [p, text] of level) {
-        const kids = await Promise.all(analyzeFile(p, text).events
-          .filter((e) => e.kind === 'input')
-          .map((e) => resolveChildPath(dirOf(root), e.raw)));
-        for (const c of kids) if (c && !seen.has(c)) { seen.add(c); found.push(c); }
-      }
-      children.push(...found);
-      const texts = depth < 2 ? await readChildrenCached(found) : new Map();
-      level = found.filter((c) => texts.has(c)).map((c) => [c, texts.get(c)]);
-    }
-    const [out, ...srcs] = await fileStamps([pdf, root, ...children]);
-    // No PDF, or one older than the sources: this document has nothing current
-    // to show, so whatever is up belongs to something else.
-    if (!out || out.mtime < 0 || srcs.some((s) => s && s.mtime > out.mtime)) { markPdfForeign(true); return; }
-    // A compile of this project started meanwhile: its PDF will be newer.
-    if (state.compiling && samePath(compilingRoot, root)) return;
-    lastPdfPath = pdf;
-    state.lastPdfPath = pdf;
-    markPdfForeign(false);
-    // The line maps saved next to this PDF (pyx-mapas.json): without them a
-    // Ctrl+click before the first compile of the session opened the internal
-    // .build.tex copy, and forward search found nothing.
-    await ensureBuildMaps(work).catch(() => false);
-    await loadPdf(pdf);
-  } catch (_) {
-    // No saved PDF: the first compile will make one. Until then, say that what
-    // is on screen is not this document's.
-    markPdfForeign(true);
-  }
-}
-
-/* What we last wrote to each .build.tex: the text's fingerprint, and the file's
-   {mtime, size} right after writing it. On a big project most chapters are
-   identical between compiles, so re-writing them all every time was pure disk
-   churn. Storing the FINGERPRINT rather than the text keeps a thousand-page
-   project from being held in memory a second time.
-
-   A write is skipped only when the text matches AND the file on disk is still
-   the one we wrote. Trusting the memory alone is how edits went missing: when
-   something else rewrote a build file — restoring a .pltx's saved working
-   directory did, on every read — the record still said "up to date", the
-   write was skipped, and the engine compiled whatever was on disk. */
-const lastBuildWritten = new Map(); // buildPath -> { fp, mtime, size }
-
-
-/* A compile asked for while another one runs.
- *
- * One compile at a time is still the rule — two would run cells twice and race
- * on the same .build.tex. But a request arriving mid-compile used to be DROPPED
- * (and the button was disabled): press "Compilar" a second after typing, while
- * the live compile that the pause fired was still running, and nothing
- * happened — that run had read the text from before your last edit, so the
- * PDF came back without it.
- *
- * Now the request waits. However many arrive, they fold into ONE follow-up
- * compile that starts the moment the current one ends and reads the text as it
- * is THEN — so the last thing on screen is always the last thing you wrote.
- * `true` = someone asked to see the viewer. */
-let queued = null;
-let queuedForce = false; // a queued request that was an explicit "Compilar"
-let queuedFresh = false; // …or a "Recompilar desde cero"
-
-/* "Detener compilación".
- *
- * A compile is the cells, then the engine. Stopping it means stopping
- * whichever is running — the Python cell (a soft interrupt, as the cell's own
- * stop button does) or the LaTeX engine with the PDF driver it started — and
- * dropping the follow-up compile a queued request would have started. */
-let cancelRequested = false;
-export async function cancelCompile() {
-  cancelLiveCompile(); // one that is only armed: it must not fire after a stop
-  if (!state.compiling) return;
-  cancelRequested = true;
-  queued = null;
-  queuedForce = false;
-  queuedFresh = false;
-  state.compileQueued = false;
-  try { await compileCancel(); } catch (_) { /* no engine running */ }
-  if (state.kernelStatus === 'busy') {
-    try { await interruptKernel(); } catch (_) { /* best effort */ }
-  }
-}
-
-/* The compile's own watchdog.
- *
- * Every step of a compile that can take long has a limit where it runs — the
- * engine in latex.rs (a loop, a silent stall, a ceiling per pass), a request
- * to Python in kernel.rs — so none of them should be able to hold a compile
- * for ever. This is the net under all of them, for the one thing they cannot
- * see: a step on THIS side that never comes back (an IPC call that is never
- * answered, a promise chain that lost its end). Without it that meant
- * "Compilando…" until Pyx was restarted, with every later request queued
- * behind it.
- *
- * Each step that makes progress marks the time (`beat`). When a phase has
- * gone longer than its limit without one, the compile is abandoned: the
- * engine and the running cell are stopped, the slot is freed, the reason is
- * shown, and whatever was queued runs. The abandoned run is ignored if it
- * ever unwinds (`runSeq`).
- *
- * The limits are far above anything the steps' own watchdogs allow, so this
- * never fires on a compile that is merely slow. Running the user's cells has
- * none unless a time limit per cell is set: a long simulation is not a hang,
- * the status says Python is running, and "Detener" stops it. */
-let runSeq = 0;        // the compile that owns state.compiling
-let lastBeat = 0;
-let watchdog = null;
-const beat = () => { lastBeat = performance.now(); };
-function phaseLimit(phase) {
-  if (phase === 'prep') return 3 * 60_000;
-  // Three passes of at most 20 min each, plus the tools between them.
-  if (phase === 'latex') return 80 * 60_000;
-  if (phase === 'python') {
-    const perCell = +general.cellTimeout || 0;
-    return perCell > 0 ? perCell * 1000 + 60_000 : 0;
-  }
-  return 0;
-}
-function startWatchdog() {
-  beat();
-  clearInterval(watchdog);
-  watchdog = setInterval(() => {
-    if (!state.compiling) { clearInterval(watchdog); watchdog = null; return; }
-    const limit = phaseLimit(state.compilePhase);
-    if (!limit || !Number.isFinite(lastBeat) || performance.now() - lastBeat < limit) return;
-    abandonCompile(state.compilePhase, limit);
-  }, 5000);
-}
-function abandonCompile(phase, limit) {
-  const what = phase === 'latex' ? t('el motor LaTeX', 'the LaTeX engine') : phase === 'python' ? 'Python' : t('la preparación', 'the preparation');
-  const why = t(`La compilación se abandonó: ${what} llevaba más de ${Math.round(limit / 60000)} min sin avanzar. `
-    + 'Vuelve a compilar; si se repite, usa «Recompilar desde cero».',
-  `The compile was abandoned: ${what} had made no progress for more than ${Math.round(limit / 60000)} min. `
-    + 'Compile again; if it happens again, use “Recompile from scratch”.');
-  runSeq++; // the run in flight no longer owns anything
-  clearInterval(watchdog);
-  watchdog = null;
-  compileCancel().catch(() => {});
-  interruptKernel(true).catch(() => {});
-  releaseKernelLock();
-  state.lastLog = `===== Avisos de Pyx =====\n[Pyx] ${why}`;
-  state.lastCompileOk = false;
-  state.compileReason = why;
-  lastReal = { ok: false, log: state.lastLog };
-  finishCompile();
-}
-
-/* What the last engine run READ (its recorder list + graphics), with each
-   file's {mtime, size} as it was then. A background compile may skip the
-   engine only when every one of them is still that file: a plain .tex
-   chapter, a .sty, a .bib or an image edited since would otherwise never reach
-   the PDF — the build copies alone cannot see them. null = unknown, so the
-   engine always runs. */
-let lastInputs = null;
-
-async function inputsUnchanged() {
-  if (!lastInputs || !lastInputs.paths.length) return lastInputs !== null;
-  try {
-    const now = await fileStamps(lastInputs.paths);
-    return now.every((st, i) => st && st.mtime === lastInputs.stamps[i].mtime
-      && st.size === lastInputs.stamps[i].size);
-  } catch (_) {
-    return false;
-  }
-}
-
-/** A document that needs a second pass from a clean start (references, a
- *  table of contents, lists, a bibliography, LastPage): its first pass then
- *  skips writing a PDF nobody will see. */
-const NEEDS_REFS = /\\(?:label|ref|pageref|eqref|autoref|cref|Cref|cite|tableofcontents|listof\w*|printbibliography|bibliography|newlistof|addcontentsline)\b|LastPage/;
-
-/* The last compile that actually ran the engine: its status and its log. A
-   compile that finds nothing to do reports THAT, instead of a bare "no
-   changes" that wiped the Problems list and turned the status bar green over
-   a document that still has errors. */
-let lastReal = { ok: null, log: '' };
-let lastRealGen = 0; // the request whose log `lastReal` holds
-
-/** Free the compile slot and serve whatever was asked for meanwhile. */
-function finishCompile() {
-  state.compiling = false;
-  state.compilePhase = null;
-  state.compileFresh = false;
-  compilingRoot = null;
-  // Serve whatever was asked for while this one ran (see `queued`).
-  if (queued !== null && !cancelRequested) {
-    const wantViewer = queued;
-    const wantForce = queuedForce;
-    const wantFresh = queuedFresh;
-    queued = null;
-    queuedForce = false;
-    queuedFresh = false;
-    state.compileQueued = false;
-    // A queued "Compilar" still runs the engine (and a queued "desde cero"
-    // stays one); a queued background compile may still skip the engine
-    // when nothing it reads has changed.
-    compileActive(wantViewer, { force: wantForce, fresh: wantFresh });
-  }
-  cancelRequested = false;
-}
 
 /**
  * @param {boolean} showViewer  someone asked to SEE the result (open the viewer)
@@ -494,13 +85,13 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
   if (collabHooks.compile && collabHooks.compile(showViewer)) return null;
   if (fresh) force = true;
   if (state.compiling) {
-    queued = !!(queued || showViewer);
-    queuedForce = queuedForce || force;
-    queuedFresh = queuedFresh || fresh;
+    C.queued = !!(C.queued || showViewer);
+    C.queuedForce = C.queuedForce || force;
+    C.queuedFresh = C.queuedFresh || fresh;
     state.compileQueued = true;
     return;
   }
-  cancelRequested = false;
+  C.cancelRequested = false;
   // Hosting a session: the shared project, even while the host looks at
   // something else.
   let doc = (collabHooks.compileTarget && collabHooks.compileTarget()) || activeDoc();
@@ -513,8 +104,8 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
   state.compileFresh = fresh;
   // This run's number. `mine()` turns false if the watchdog abandons it: from
   // then on it must not touch the app's state, whatever it still has to do.
-  const run = ++runSeq;
-  const mine = () => run === runSeq;
+  const run = ++C.runSeq;
+  const mine = () => run === C.runSeq;
   const gen = ++state.compileGen;
   // A background compile that was armed is this one, or is overtaken by it.
   cancelLiveCompile();
@@ -522,18 +113,18 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
 
   // A file must exist on disk for the engine (and relative paths) to work.
   if (!doc.path) {
-    lastBeat = Infinity; // a save dialog is open: the user's time, not a stall
+    C.lastBeat = Infinity; // a save dialog is open: the user's time, not a stall
     const ok = await saveActiveAs().catch(() => false);
     beat();
     if (!mine()) return;
     doc = activeDoc();
     if (!ok || !doc || !doc.path) {
-      clearInterval(watchdog);
-      watchdog = null;
+      clearInterval(C.watchdog);
+      C.watchdog = null;
       state.compiling = false;
       state.compilePhase = null;
       state.compileFresh = false;
-      queued = null; // nothing to compile until the document has a place on disk
+      C.queued = null; // nothing to compile until the document has a place on disk
       state.compileQueued = false;
       return;
     }
@@ -571,7 +162,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     const rootPath = await resolveRootPath(doc, content);
     beat();
     if (!mine()) return null;
-    compilingRoot = rootPath; // which project this run is building (showSavedPdf)
+    C.compilingRoot = rootPath; // which project this run is building (showSavedPdf)
     let rootDoc = doc;
     let rootContent = content;
     if (rootPath !== doc.path) {
@@ -795,7 +386,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
           fromScratch = true;
         }
         const out = await executePlan(plan, {
-          stop: () => cancelRequested, // "Detener": not one more cell
+          stop: () => C.cancelRequested, // "Detener": not one more cell
           forget: forgetNames,
           dropped: nsDrop,
           run: async (i, watch) => {
@@ -854,7 +445,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
         // A notebook whose cells had to run here: its values are saved now,
         // so the next compile (or the next session) loads them instead.
         for (const [nbPath, nbPlan] of nbPlans) {
-          if (nbPlan.mode === 'run' && nbRan.has(nbPath) && !cancelRequested && nsHasRun(nbPlan.entries)) {
+          if (nbPlan.mode === 'run' && nbRan.has(nbPath) && !C.cancelRequested && nsHasRun(nbPlan.entries)) {
             const saved = await saveNotebookValues(nbPath, nbPlan, cwd, (nbPlan.restored || nbPlan.ranHere) ? nbFresh.get(nbPath) : null);
             if (saved && saved.saved) nbSaved.add(nbPath);
           }
@@ -881,7 +472,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
         const { fromScratch, failed } = await runTree(fresh);
 
         // 2) Resolve \py{...} expressions against that exact namespace.
-        if (exprs.length && !cancelRequested) valueMap = await evalExpressions(exprs, { cwd, scopes: scope.scopes });
+        if (exprs.length && !C.cancelRequested) valueMap = await evalExpressions(exprs, { cwd, scopes: scope.scopes });
 
         // Self-heal: if an incremental run met a namespace that had drifted
         // (the kernel was restarted between compiles, a cell was interrupted),
@@ -905,7 +496,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
         // would re-run every cell the user just asked to stop. Nor after a
         // cell failed: the values it should have produced are missing because
         // of that cell, and running everything again cannot change it.
-        if (!cancelRequested && !fromScratch && !failed && exprs.some((x) => valueMap[x] && !valueMap[x].ok)) {
+        if (!C.cancelRequested && !fromScratch && !failed && exprs.some((x) => valueMap[x] && !valueMap[x].ok)) {
           await runTree(true);
           if (exprs.length) valueMap = await evalExpressions(exprs, { cwd, scopes: scope.scopes });
         }
@@ -969,7 +560,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       if (v) refreshGhostIn(v);
     }
 
-    if (cancelRequested) {
+    if (C.cancelRequested) {
       state.lastLog = '===== Avisos de Pyx =====\n[Pyx] ' + t('Compilación detenida por el usuario.', 'Compile stopped by the user.');
       state.lastCompileOk = false;
       state.compileReason = t('Compilación detenida por el usuario.', 'Compile stopped by the user.');
@@ -1385,11 +976,11 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     //    project, "nothing changed" is not a reason to keep someone else's.
     const expectedPdf = joinPath(outDir, `${stem}.pdf`);
     if (!force && !wroteAny && phase.ran === 0
-      && samePath(lastPdfPath, expectedPdf) && await pathExists(lastPdfPath)
+      && samePath(C.lastPdfPath, expectedPdf) && await pathExists(C.lastPdfPath)
       && await inputsUnchanged()) {
       state.lastLog = (problems ? `===== Avisos de Pyx =====${problems}\n\n` : '')
-        + (lastReal.log || 'Sin cambios que afecten al PDF: no se ha recompilado.');
-      state.lastCompileOk = problems ? false : (lastReal.ok ?? true);
+        + (C.lastReal.log || 'Sin cambios que afecten al PDF: no se ha recompilado.');
+      state.lastCompileOk = problems ? false : (C.lastReal.ok ?? true);
       state.compileReason = '';
       if (showViewer && !auxOpen() && !samePath(getPdfPath(), expectedPdf)) {
         markPdfForeign(false);
@@ -1433,12 +1024,12 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // Remember what this run read, to know next time whether it may be
     // skipped. A file changed WHILE it ran may not be in this PDF: then the
     // next compile must run.
-    lastInputs = null;
+    C.lastInputs = null;
     if (!res.stopped && Array.isArray(res.inputs)) {
       try {
         const st = res.inputs.length ? await fileStamps(res.inputs) : [];
         if (st.every((x) => x && x.mtime >= 0 && x.mtime < (res.started_ms || 0))) {
-          lastInputs = { paths: res.inputs, stamps: st };
+          C.lastInputs = { paths: res.inputs, stamps: st };
         }
       } catch (_) { /* unknown → never skipped */ }
     }
@@ -1490,13 +1081,13 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // problems listed — and painting it with the same red as "no PDF at all"
     // is what sent people pressing compile again and again.
     state.lastCompileOk = res.ok ? true : (res.pdf_path ? 'warn' : false);
-    lastReal = { ok: state.lastCompileOk, log: state.lastLog };
-    lastRealGen = gen;
+    C.lastReal = { ok: state.lastCompileOk, log: state.lastLog };
+    C.lastRealGen = gen;
 
     // TeXstudio-style: pdf_path is only set when THIS run wrote a PDF, so show
     // it even if TeX recovered from errors — they stay listed in the log panel.
     if (res.pdf_path) {
-      lastPdfPath = res.pdf_path;
+      C.lastPdfPath = res.pdf_path;
       state.lastPdfPath = res.pdf_path; // forward search reads this
       // Hosting: the collaborators get it too, whatever this window shows.
       if (collabHooks.pdf) { try { collabHooks.pdf(res.pdf_path, rootPath); } catch (e) { console.error(e); } }
@@ -1529,11 +1120,11 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // Abandoned by the watchdog: the slot was freed there, and may already
     // belong to another compile.
     if (mine()) {
-      clearInterval(watchdog);
-      watchdog = null;
+      clearInterval(C.watchdog);
+      C.watchdog = null;
       // Only the engine's own time stretches the wait before the next
       // background compile — and only when the engine ran.
-      if (engineMs != null) lastEngineMs = engineMs;
+      if (engineMs != null) C.lastEngineMs = engineMs;
       state.compileMs = Math.round(performance.now() - t0);
       state.liveSuspended = false;
       if (collabHooks.compileDone) { try { collabHooks.compileDone(doc); } catch (e) { console.error(e); } }

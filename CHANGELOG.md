@@ -23,13 +23,25 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   datos que tu PDF (ejes, etiquetas, valores); si no coinciden, usa la del
   propio PDF dibujada a esa resolución. Tus macros y los `.sty`/`.cls` de tu
   proyecto se expanden antes de convertir.
-- **Fórmulas como en LaTeX**: Word las muestra con la tipografía de LaTeX
-  (Latin Modern Math, que viaja dentro del .docx aunque no la tengas
-  instalada); `\exp`, `\ln`, `\sin`… toman su argumento entre paréntesis o
-  corchetes como una función de Word; cada ecuación de `\[ … \]` o cada línea
-  de un `align` es un solo bloque; la numeración usa los signos que tenga tu
-  documento (`[1]`, `(1)`…) y su misma posición; los espacios finos (`\,`) se
-  conservan.
+- **Fórmulas que se ven en cualquier Word**: las ecuaciones usan Cambria
+  Math, la letra de fórmulas que trae todo Word, así que se ven también dentro
+  de las tablas y en las ecuaciones numeradas; `\exp`, `\ln`, `\sin`… toman
+  su argumento entre paréntesis o corchetes como una función de Word; cada
+  ecuación de `\[ … \]` o cada línea de un `align` es un solo bloque; la
+  numeración usa los signos que tenga tu documento (`[1]`, `(1)`…) y su misma
+  posición; los espacios finos (`\,`) se conservan. En las celdas de tabla,
+  las fórmulas sencillas (`$D_{50}$`, `$\rho_s$`, `$24{,}45$`) salen como
+  texto con la letra y la cursiva de las fórmulas, y las complejas
+  (fracciones, raíces) como ecuación de Word.
+- **Páginas como en el PDF**: las páginas en blanco que crea `\newpage` con
+  `\null` o `\mbox{}` (como un `\blankpage`) también están en Word, y la
+  numeración se lee del PDF: sin número en la portada y el índice, romanos
+  si los hay y el 1 donde empieza el texto, con una sección de Word por cada
+  tramo.
+- **Tablas como en el PDF**: centradas donde el PDF las centra aunque el
+  código no lo diga, sin partirse entre páginas (salvo las largas) y con el
+  rótulo pegado a ellas, y con las líneas verticales y horizontales
+  continuas.
 - **Índice nativo de Word con el aspecto de tu LaTeX**: el índice es un campo
   TOC de Word (se actualiza con F9) y su aspecto (sangrías, puntos, números de
   página) vive en los estilos TOC 1, TOC 2…, medidos en tu PDF, así que sigue
@@ -49,13 +61,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   fuera; la resolución de las figuras TikZ (300, 600 o 1200 ppp); y, si el
   documento reúne varios `.tex`/`.pltx` con `\input` o `\include`, **un solo
   Word o uno por archivo** («nombre - archivo.docx»).
-- **Ayuda opcional de IA al exportar**: una casilla en esa ventana. Si la
-  marcas, la IA que tengas configurada en el chat (local o de un proveedor)
-  **revisa cada fórmula, tabla y entrada de la bibliografía** comparando su
-  LaTeX con lo que mostrará Word, y Pyx aplica sus correcciones; también
-  propone equivalentes para las órdenes de tu proyecto que no reconoce. Si la
-  IA falla o no responde a tiempo, se guarda la conversión normal y se explica
-  el motivo en los avisos. Sin ella la exportación es completa igualmente.
+- **Ayuda opcional de IA al exportar, comprobada con el PDF**: una casilla en
+  esa ventana. Pyx compara **cada fórmula, tabla y entrada de la
+  bibliografía** de Word con tu PDF compilado (textos, valores y cifras) y
+  solo le pasa a la IA que tengas configurada en el chat (local o de un
+  proveedor) lo que **no coincide**, con el texto del PDF como referencia. Cada
+  corrección que propone se vuelve a convertir y a comparar con el PDF, y
+  **solo se queda si Word queda más igual**; lo que siga distinto se le vuelve
+  a pedir, diciéndole qué probó y qué salió (hasta dos rondas). Al final, los
+  avisos dicen cuántos elementos se corrigieron y cuáles siguen sin
+  coincidir. Las instrucciones son cortas y estrictas para que también las
+  sigan los modelos locales pequeños. También propone equivalentes para las
+  órdenes de tu proyecto que no reconoce. Si la IA falla o no responde a
+  tiempo, se guarda la conversión normal y se explica el motivo.
 - **El exportador entiende el contexto del proyecto**: lee las rutas de las
   imágenes y su tamaño real en el PDF; el color y el grosor de las líneas de
   las tablas, el color de celdas y filas (`\cellcolor`, `\rowcolor`,

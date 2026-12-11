@@ -25,7 +25,7 @@ import './h-verbatim.js';
 import { CROP_ENVS } from './h-floats.js';
 import { parseBiblatexBbl } from './h-refs.js';
 import { COVER } from './h-structure.js';
-import { parseAux, parseContents } from './aux.js';
+import { parseAux, parseContents } from './aux-file.js';
 import { PdfIndex } from './measure.js';
 import { probePdf } from './pdf-probe.js';
 import { Macros } from './macros.js';

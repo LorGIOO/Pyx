@@ -3,7 +3,7 @@
 import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
 import { blocksText } from './h-tables.js';
-import { parseBbl } from './aux.js';
+import { parseBbl } from './aux-file.js';
 import { Src } from './reader.js';
 import { bibCheck } from './review-check.js';
 

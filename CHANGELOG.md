@@ -64,6 +64,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   las portadas con `\includepdf`; los índices propios (`\@starttoc`); y
   cálculos como `\fpeval`. Si redefines órdenes de estructura (`\section`,
   `\caption`…) se respeta su significado y el aspecto se mide en el PDF.
+- **Más estructuras y paquetes en Word**: celdas de tabla que solo tienen una
+  fórmula (se veían vacías), `\includepdf` con `pages={1,3-5}` y PDF en las
+  carpetas de `\graphicspath`, `siunitx` con `output-decimal-marker={,}` y
+  columnas `S`, `\cref` en el idioma de `cleveref` y con `\crefname`,
+  `\makecell`/`\thead`/`\shortstack` con sus saltos de línea, notas de
+  `threeparttable`, `subfiles` (cada subarchivo aporta solo su cuerpo),
+  `adjustbox`, `wrapfigure` y títulos o rótulos que repiten palabras del texto.
 - **Corrector sin conexión con un solo archivo, `diccionario.txt`**: tus
   palabras, las reglas de gramática en español e inglés (las de Pyx y las
   tuyas) y los avisos desactivados. Configuración → Comprobación del lenguaje →
@@ -77,6 +84,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   de cálculo, IA, actualizaciones) y en JavaScript (compilador, visor PDF,
   celdas, kernel de Python, puente LaTeX, sesiones compartidas,
   Configuración). La app hace lo mismo; el código es más fácil de mantener.
+
+### Corregido
+
+- **Exportar a Word fallaba con «S.destroy is not a function»** y, por el
+  mismo motivo, la portada incluida con `\includepdf` no salía.
 
 ## [2.7.1] — 2026-12-10
 

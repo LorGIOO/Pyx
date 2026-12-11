@@ -35,6 +35,7 @@ export const state = createMutable({
   // Libraries the open document imports that its Python lacks (status bar).
   missingModules: [],
   mcpActivity: '', // what a connected AI is doing right now (mcp/tools.js)
+  exportStatus: '', // «Exportando a Word…»: the step the Word export is on (export/word.js)
   kernelStatus: 'idle', // idle | starting | ready | busy | error
   // What «Buscar actualizaciones» is doing / found ('' before it is used).
   updateStatus: '',

@@ -12,6 +12,7 @@ import {
   tblAddRow, tblAddCol, tblDelRow, tblDelCol, tblHline, tblAlign, tblFormat,
 } from '../../../../editor/commands.js';
 import { compileActive, cancelCompile } from '../../../../compile/compiler.js';
+import { saveActiveAsWord } from '../../../stores/docStore.js';
 import { rerender } from '../../../../pdf/preview.js';
 import { comboOf } from '../../../stores/keysStore.js';
 import { openTableWizard, openFigureWizard } from '../../Wizards.jsx';
@@ -125,6 +126,10 @@ export default function HomeTab() {
             title={`${t('Registro de la compilación (errores, avisos y tiempos). Recompilar desde cero', 'Compile log (errors, warnings and timings). Recompile from scratch')}: ${comboOf('compile.fresh') || 'Ctrl+Alt+Shift+B'}`}
             onClick={() => (state.logVisible = !state.logVisible)} />
         </div>
+        <RibbonButton icon={icons.word} label={state.exportStatus ? t('Exportando…', 'Exporting…') : 'Word'} disabled={!hasDoc() || !!state.exportStatus}
+          busy={!!state.exportStatus}
+          title={t('Guardar como Word (.docx): el documento compilado, con su formato, índices, fórmulas, tablas y referencias', 'Save as Word (.docx): the compiled document, with its formatting, contents, equations, tables and references')}
+          onClick={() => saveActiveAsWord()} />
       </RibbonGroup>
 
       <RibbonGroup id="format" icon={icons.bold} label={t('Formato', 'Format')}>

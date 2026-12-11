@@ -204,6 +204,7 @@ if (viewerBoot) {
     // 2.6: a shortcut for everything (keysStore.js), and the palette for the rest
     'app.palette': () => { import('./solid/stores/keysStore.js').then((m) => m.setPaletteOpen(true)); },
     'file.saveAs': () => { import('./solid/stores/docStore.js').then((m) => m.saveActiveAs()); },
+    'file.word': () => { import('./solid/stores/docStore.js').then((m) => m.saveActiveAsWord()); },
     'file.saveAll': () => {
       import('./solid/stores/docStore.js').then((m) => {
         for (const d of state.documents) if (!d.kind && d.modified && d.path) m.saveDocument(d, { interactive: false });

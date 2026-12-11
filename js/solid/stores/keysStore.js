@@ -16,6 +16,7 @@ export const KEY_ACTIONS = [
   { id: 'file.save', group: 'Archivo', label: 'Guardar', en: 'Save', def: 'Ctrl+S' },
   { id: 'file.close', group: 'Archivo', label: 'Cerrar pestaña', en: 'Close tab', def: 'Ctrl+W' },
   { id: 'file.saveAs', group: 'Archivo', label: 'Guardar como…', en: 'Save as…', def: 'Ctrl+Shift+S' },
+  { id: 'file.word', group: 'Archivo', label: 'Guardar como Word (.docx)…', en: 'Save as Word (.docx)…', def: '' },
   { id: 'file.saveAll', group: 'Archivo', label: 'Guardar todo', en: 'Save all', def: 'Ctrl+Alt+S' },
   { id: 'file.openFolder', group: 'Archivo', label: 'Abrir carpeta de proyecto', en: 'Open project folder', def: 'Ctrl+Alt+O' },
   { id: 'file.compare', group: 'Archivo', label: 'Comparar versiones', en: 'Compare versions', def: '' },

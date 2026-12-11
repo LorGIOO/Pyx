@@ -141,11 +141,15 @@ export async function openInsertableDialog() {
 export async function saveFileDialog(defaultName, pltxOnly = false) {
   if (!isTauri()) return null;
   // Documents with Python cells are .pltx only — don't offer a .tex option.
+  // Word is always offered: it is an export (the compiled document), the
+  // source stays as it is.
+  const word = { name: t('Documento de Word', 'Word document'), extensions: ['docx'] };
   const filters = pltxOnly
-    ? [{ name: t('Documento Pyx', 'Pyx document'), extensions: ['pltx'] }]
+    ? [{ name: t('Documento Pyx', 'Pyx document'), extensions: ['pltx'] }, word]
     : [
         { name: t('Documento Pyx', 'Pyx document'), extensions: ['pltx'] },
         { name: 'LaTeX', extensions: ['tex'] },
+        word,
       ];
   return dialog.save({ defaultPath: defaultName, filters });
 }
@@ -275,6 +279,10 @@ export async function writeBinaryFile(path, bytes) {
   if (!isTauri()) return notDesktop('Guardar archivo');
   // Raw body (not a JSON array of numbers); the path rides in a header.
   return tauriInvoke('write_bytes', bytes, { headers: { path: encodeURIComponent(path) } });
+}
+export async function saveWordDialog(defaultName) {
+  if (!isTauri()) return null;
+  return dialog.save({ defaultPath: defaultName, filters: [{ name: t('Documento de Word', 'Word document'), extensions: ['docx'] }] });
 }
 export async function savePdfDialog(defaultName) {
   if (!isTauri()) return null;

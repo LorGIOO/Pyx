@@ -10,6 +10,7 @@ import {
 import {
   openFileDialog,
   saveFileDialog,
+  saveWordDialog,
   readBinaryFile,
   writeTextFile,
   writeBinaryFile,
@@ -566,6 +567,11 @@ async function writeAs(doc) {
   // When it has cells the dialog only offers .pltx (no .tex option).
   const path = await saveFileDialog(defName, cells);
   if (!path) return false;
+  // Word: an export of the compiled document; the source keeps its own file
+  if (/\.docx$/i.test(path)) {
+    const { exportActiveToWord } = await import('../../export/word.js');
+    return exportActiveToWord(path);
+  }
   const content = getDocContent(doc.id);
   try {
     await writeSource(path, content, doc);
@@ -581,6 +587,17 @@ async function writeAs(doc) {
 
 export function saveActive() {
   return saveDocument(activeDoc(), { compile: true });
+}
+
+/** The active document as Word (.docx): asks where, compiles if needed, exports. */
+export async function saveActiveAsWord() {
+  const doc = activeDoc();
+  if (!doc || doc.kind) return false;
+  const name = (doc.fileName || 'documento').replace(/\.[^.]*$/, '') + '.docx';
+  const path = await saveWordDialog(name);
+  if (!path) return false;
+  const { exportActiveToWord } = await import('../../export/word.js');
+  return exportActiveToWord(/\.docx$/i.test(path) ? path : `${path}.docx`);
 }
 
 export function saveActiveAs() {

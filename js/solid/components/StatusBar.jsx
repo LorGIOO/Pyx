@@ -147,6 +147,10 @@ export default function StatusBar() {
         </button>
       </Show>
 
+      <Show when={state.exportStatus}>
+        <div class="status-item status-export">{state.exportStatus}</div>
+      </Show>
+
       <div class="status-spacer"></div>
       <Show when={state.update}>
         <button class="status-item status-update" type="button" disabled={state.updateBusy || state.updateDownloading}

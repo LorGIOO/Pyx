@@ -82,6 +82,8 @@ export const icons = {
 
   /* ---- compile / PDF (codicon: run, file-pdf, zoom-in, zoom-out) ---- */
   compile: svg('<path d="M9 1.5H3.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.2z"/><path d="M9 1.5v3.7h3.5"/><path d="M6.4 8.3v3.6L9.6 10z"/>'),
+  // a page with a W: the Word export
+  word: svg('<path d="M9 1.5H3.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.2z"/><path d="M9 1.5v3.7h3.5"/><path d="m4.8 8.2.9 4 1.3-3.2 1.3 3.2.9-4"/>'),
   pdf: svg('<path d="M9 1.5H3.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.2z"/><path d="M9 1.5v3.7h3.5"/><path d="M5.6 12.2V8.5h1.6a1.2 1.2 0 0 1 0 2.4H5.6"/>'),
   zoomIn: svg('<circle cx="6.8" cy="6.8" r="4.4"/><path d="m10.1 10.1 4.4 4.4M6.8 4.7v4.2M4.7 6.8h4.2"/>'),
   zoomOut: svg('<circle cx="6.8" cy="6.8" r="4.4"/><path d="m10.1 10.1 4.4 4.4M4.7 6.8h4.2"/>'),

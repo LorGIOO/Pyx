@@ -197,10 +197,14 @@ handle({
   linebreak(src) { src.readOpt(); if (this.par) this.put({ t: 'br' }); },
   noindent() { if (this.par && !this.par.runs.length) { this.par.pPr.ind = { ...(this.par.pPr.ind || {}), firstLine: 0 }; } else this.pending.noIndent = true; },
   indent() { if (!this.par) { this.openPar(); this.par.pPr.ind = { ...(this.par.pPr.ind || {}), firstLine: this.para.indent || this.bodySize * 1.5 }; } },
-  newpage() { this.endPar(); this.pending.pageBreak = true; },
-  clearpage() { this.endPar(); this.pending.pageBreak = true; },
-  cleardoublepage() { this.endPar(); this.pending.pageBreak = true; },
-  pagebreak(src) { src.readOpt(); this.endPar(); this.pending.pageBreak = true; },
+  newpage() { this.pageEnd(); },
+  clearpage() { this.pageEnd(); },
+  cleardoublepage() { this.pageEnd(); },
+  pagebreak(src) { src.readOpt(); this.pageEnd(); },
+  // invisible matter that still fills a page: \newpage\null\newpage is a blank page
+  null() { if (!this.par) this.ghostInk = true; },
+  mbox(src) { const a = src.readArg(); if (!a.trim()) { if (!this.par) this.ghostInk = true; return; } this.run(a, {}); },
+  hbox(src) { const a = src.readArg(); if (!a.trim()) { if (!this.par) this.ghostInk = true; return; } this.run(a, {}); },
   columnbreak() { this.put({ t: 'col' }); },
   vspace(src) {
     src.readStar();
@@ -421,6 +425,29 @@ Object.assign(Converter.prototype, {
     }
     if (this.samples) (this.samples.footnote ||= []).push(this.plain(body));
   },
+  /** \newpage and kin: the next block starts a page. A page that holds only
+   *  invisible matter (\null, \mbox{}) stays as a blank page, as in LaTeX. */
+  pageEnd() {
+    this.endPar();
+    if (this.pending.pageBreak && this.ghostInk && this.cont.length === 1) {
+      // its own page break, as a character: Word and LibreOffice both keep it
+      const blocks = this.container.blocks;
+      const prev = blocks.filter((b) => b.t !== 'p' || b.runs.length).at(-1);
+      const ended = prev && prev.t === 'p' && prev.runs.at(-1)?.t === 'br' && prev.runs.at(-1).page;
+      if (ended) this.pending.pageBreak = false;
+      const p = this.openPar('Normal');
+      p.keep = true;
+      p.runs.push({ t: 'br', page: true });
+      this.endPar();
+      this.par = null;
+      this.ghostInk = false;
+      this.pending.pageBreak = false;
+      return;
+    }
+    this.ghostInk = false;
+    this.pending.pageBreak = true;
+  },
+
   includeFile(name) {
     let text = this.resolveInput(name);
     if (text == null) { this.warn(`No se pudo leer \\input{${name}}`); return; }

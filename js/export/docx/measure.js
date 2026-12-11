@@ -126,6 +126,8 @@ export class PdfIndex {
       bottom, align: outer ? 'outside' : ['center', 'left', 'right'][align],
       y: median(use.map((h) => h.l.y)), size: it.size, family: it.font.family, roman,
       firstPage: use.some((h) => h.page === 1),
+      // what each page prints: page → "3" / "iv"
+      pages: Object.fromEntries(use.map((h) => [h.page, h.num])),
     };
   }
 

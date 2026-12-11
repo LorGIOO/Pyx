@@ -188,6 +188,8 @@ Object.assign(Converter.prototype, {
     if (!sub) this.capCount[isTable ? 'table' : 'figure'] = (this.capCount[isTable ? 'table' : 'figure'] || 0) + 1;
     const p = this.openPar(sub ? 'SubCaption' : isTable ? 'TableCaption' : 'Caption');
     p.pPr.keepNext = isTable;
+    // a caption under a table: the table's last row holds on to it
+    { const bs = this.container.blocks; const prev = bs[bs.indexOf(p) - 1]; if (prev && prev.t === 'table' && prev.keep) prev.keepLast = true; }
     // bookmarks: the list of figures/tables points here, a \label names the number
     if (!sub) {
       const id = this.bmId++;

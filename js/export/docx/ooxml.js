@@ -18,6 +18,61 @@ const hex = (c) => String(c || '000000').replace('#', '').toUpperCase();
 const NS = 'xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" mc:Ignorable="w14"';
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
+/* ---------- simple maths as text ---------- */
+const MATH_TEXT_FONT = 'Cambria Math';
+/** OMML made only of runs, sub/superscripts and brackets → Word text runs in
+ *  the maths' look (letters in italics, digits and \mathrm upright, real sub-
+ *  and superscripts). Anything richer (fractions, roots, matrices) → null, and
+ *  it stays a Word equation. */
+export function ommlAsRuns(xml, f = {}) {
+  let s = String(xml || '').replace(/^\s*<m:oMath>|<\/m:oMath>\s*$/g, '');
+  const out = [];
+  const unesc = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  const run = (text, upright, va) => {
+    // Word's maths: Latin and Greek letters in italics unless upright (\mathrm, \text, operators)
+    for (const part of String(text).split(/([A-Za-z\u0370-\u03FF]+)/)) {
+      if (!part) continue;
+      const it = !upright && /^[A-Za-z\u0370-\u03FF]/.test(part);
+      out.push(textRun(part, { ...(f || {}), font: MATH_TEXT_FONT, i: it, ...(va ? { va } : {}) }));
+    }
+  };
+  // one level: m:r … m:r, or a script whose parts are only runs
+  const runsOf = (frag, va) => {
+    let rest = frag.trim();
+    while (rest) {
+      const m = /^<m:r>(?:<m:rPr>([\s\S]*?)<\/m:rPr>)?(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<m:t[^>]*>([\s\S]*?)<\/m:t><\/m:r>/.exec(rest);
+      if (!m) return false;
+      run(unesc(m[2]), /m:sty m:val="p"|<m:nor\/>/.test(m[1] || ''), va);
+      rest = rest.slice(m[0].length).trim();
+    }
+    return true;
+  };
+  const part = (tag, body) => { const m = new RegExp(`<m:${tag}>([\\s\\S]*?)<\\/m:${tag}>`).exec(body); return m ? m[1] : null; };
+  while ((s = s.trim())) {
+    let m;
+    if ((m = /^<m:r>[\s\S]*?<\/m:r>/.exec(s))) { if (!runsOf(m[0])) return null; }
+    else if ((m = /^<m:(sSub|sSup|sSubSup)>([\s\S]*?)<\/m:\1>/.exec(s))) {
+      const body = m[2].replace(/^<m:s\w+Pr>[\s\S]*?<\/m:s\w+Pr>/, '');
+      const e = part('e', body), sub = part('sub', body), sup = part('sup', body);
+      if (e == null || /<m:(?!r>|rPr>|t[ >]|sty|nor)/.test(e + (sub || '') + (sup || ''))) return null;
+      if (!runsOf(e)) return null;
+      if (sub != null && !runsOf(sub, 'subscript')) return null;
+      if (sup != null && !runsOf(sup, 'superscript')) return null;
+    } else if ((m = /^<m:d>([\s\S]*?)<\/m:d>/.exec(s))) {
+      const pr = /<m:dPr>([\s\S]*?)<\/m:dPr>/.exec(m[1]);
+      const beg = pr && /<m:begChr m:val="([^"]*)"/.exec(pr[1]), end = pr && /<m:endChr m:val="([^"]*)"/.exec(pr[1]);
+      const inner = m[1].replace(/<m:dPr>[\s\S]*?<\/m:dPr>/, '');
+      const es = [...inner.matchAll(/<m:e>([\s\S]*?)<\/m:e>/g)];
+      if (es.length !== 1 || /<m:(?!r>|rPr>|t[ >]|sty|nor)/.test(es[0][1])) return null;
+      run(beg ? unesc(beg[1]) : '(', true);
+      if (!runsOf(es[0][1])) return null;
+      run(end ? unesc(end[1]) : ')', true);
+    } else return null;
+    s = s.slice(m[0].length);
+  }
+  return out.length ? out.join('') : null;
+}
+
 /* ---------- run properties ---------- */
 export function rPr(f = {}) {
   if (!f) return '';
@@ -47,7 +102,7 @@ export function rPr(f = {}) {
 /* ---------- paragraph properties ---------- */
 function border(side, b) {
   if (!b) return '';
-  return `<w:${side} w:val="${b.val || 'single'}" w:sz="${Math.max(2, Math.round((b.width || 0.4) * 8))}" w:space="${Math.round(b.space || 1)}" w:color="${hex(b.color)}"/>`;
+  return `<w:${side} w:val="${b.val || 'single'}" w:sz="${Math.max(2, Math.round((b.width || 0.4) * 8))}" w:space="${Math.round(b.space ?? 1)}" w:color="${hex(b.color)}"/>`;
 }
 
 export function pPr(style, p = {}, runsXml = '') {
@@ -56,6 +111,7 @@ export function pPr(style, p = {}, runsXml = '') {
   if (p.keepNext) x.push('<w:keepNext/>');
   if (p.keepLines) x.push('<w:keepLines/>');
   if (p.pageBreakBefore) x.push('<w:pageBreakBefore/>');
+  else if (p.pageBreakBefore === false && p.sectStart) x.push('<w:pageBreakBefore w:val="0"/>');
   if (p.numPr) x.push(`<w:numPr><w:ilvl w:val="${p.numPr.ilvl}"/><w:numId w:val="${p.numPr.numId}"/></w:numPr>`);
   if (p.border) x.push(`<w:pBdr>${['top', 'left', 'bottom', 'right'].map((s) => border(s, p.border[s])).join('')}</w:pBdr>`);
   if (p.shd) x.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex(p.shd)}"/>`);
@@ -97,7 +153,14 @@ export function runsXml(runs, ctx) {
   for (const r of runs) {
     switch (r.t) {
       case 'text': out += textRun(r.text, r.f); break;
-      case 'math': out += r.xml; break;
+      case 'math': {
+        // in a table cell, simple maths (numbers, letters, scripts, units) is
+        // written as text in the maths' typeface: Word shows it everywhere,
+        // where an equation in a cell can come out blank
+        const t = ctx && ctx.inCell ? ommlAsRuns(r.xml, r.f) : null;
+        out += t ?? r.xml;
+        break;
+      }
       case 'tab': out += `<w:r>${rPr(r.f)}<w:tab/></w:r>`; break;
       case 'br': out += r.page ? '<w:r><w:br w:type="page"/></w:r>' : '<w:r><w:br/></w:r>'; break;
       case 'page': out += '<w:r><w:br w:type="page"/></w:r>'; break;
@@ -143,7 +206,7 @@ export function blocksXml(blocks, ctx) {
           // in a table cell the maths is inline, as $…$ is in LaTeX (Word does
           // not show a display equation there): an invisible character keeps
           // it in the line, so the cell's own alignment applies
-          runs += '<w:r><w:t xml:space="preserve">\u200B</w:t></w:r>';
+          if (!rs.every((r) => ommlAsRuns(r.xml) != null)) runs += '<w:r><w:t xml:space="preserve">\u200B</w:t></w:r>';
         } else {
           const jc = { right: 'right', center: 'center' }[b.pPr.jc] || 'left';
           runs = `<m:oMathPara><m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>${rs.map((r) => r.xml).join('')}</m:oMathPara>`;
@@ -158,7 +221,7 @@ export function blocksXml(blocks, ctx) {
 
 function cellBorders(bd) {
   if (!bd) return '';
-  const s = ['top', 'left', 'bottom', 'right'].map((k) => (bd[k] ? border(k, bd[k]) : bd[k] === null ? `<w:${k} w:val="nil"/>` : '')).join('');
+  const s = ['top', 'left', 'bottom', 'right'].map((k) => (bd[k] ? border(k, { ...bd[k], space: 0 }) : bd[k] === null ? `<w:${k} w:val="nil"/>` : '')).join('');
   return s ? `<w:tcBorders>${s}</w:tcBorders>` : '';
 }
 
@@ -203,7 +266,10 @@ function tableXml(t, ctx) {
     : '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
   const pad = t.padding ?? 3;
   let out = `<w:tbl><w:tblPr><w:tblStyle w:val="LaTeXTable"/>${tblW}${t.jc ? `<w:jc w:val="${t.jc}"/>` : ''}${borders}<w:tblLayout w:type="${widths && widths.every((w) => w) ? 'fixed' : 'autofit'}"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(pad)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(pad)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${grid}`;
-  for (const row of t.rows) {
+  t.rows.forEach((row, ri) => {
+    // a table kept on one page: every row holds on to the next (and the last
+    // to its caption below, when there is one)
+    const hold = t.keep && (ri < t.rows.length - 1 || t.keepLast);
     out += `<w:tr><w:trPr>${row.header ? '<w:tblHeader/>' : ''}<w:cantSplit/>${row.height ? `<w:trHeight w:val="${tw(row.height)}"/>` : ''}</w:trPr>`;
     let col = 0;
     for (const c of row.cells) {
@@ -211,11 +277,13 @@ function tableXml(t, ctx) {
       const w = widths ? widths.slice(col, col + span).reduce((s, x) => s + (x || 0), 0) : 0;
       col += span;
       const tcPr = `<w:tcPr>${w ? `<w:tcW w:w="${tw(w)}" w:type="dxa"/>` : '<w:tcW w:w="0" w:type="auto"/>'}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${c.vmerge ? `<w:vMerge${c.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${cellBorders(c.borders)}${c.shd ? `<w:shd w:val="clear" w:color="auto" w:fill="${hex(c.shd)}"/>` : ''}${c.noWrap ? '<w:noWrap/>' : ''}<w:vAlign w:val="${c.vAlign || 'center'}"/></w:tcPr>`;
-      const inner = blocksXml(c.blocks && c.blocks.length ? c.blocks : [{ t: 'p', style: 'TableText', runs: [] }], { ...ctx, inCell: true });
+      let bs = c.blocks && c.blocks.length ? c.blocks : [{ t: 'p', style: 'TableText', runs: [] }];
+      if (hold) bs = bs.map((b) => (b.t === 'p' ? { ...b, pPr: { ...(b.pPr || {}), keepNext: true } } : b));
+      const inner = blocksXml(bs, { ...ctx, inCell: true });
       out += `<w:tc>${tcPr}${inner}</w:tc>`;
     }
     out += '</w:tr>';
-  }
+  });
   return out + '</w:tbl>';
 }
 
@@ -272,7 +340,8 @@ function footnotesXml(notes, ctx) {
 
 function footerXml(pn) {
   const jc = pn.align === 'outside' ? 'right' : pn.align;
-  const fmt = pn.roman ? ' \\* roman' : '';
+  // the number's form (1, i) is the section's own (w:pgNumType)
+  const fmt = '';
   return `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/><w:jc w:val="${jc}"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE${fmt} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
 }
 const emptyFooter = () => `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr></w:p></w:ftr>`;
@@ -290,15 +359,22 @@ function headerXml(h, ctx) {
 }
 const emptyHeader = () => `${HEAD}<w:hdr ${NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>`;
 
-function sectPr(g, ctx) {
-  const titlePg = !!((ctx.footer && ctx.footer.firstEmpty) || (ctx.header && ctx.header.firstEmpty));
+/** A section's page setup. `sec` (when the PDF numbers its pages in parts:
+ *  none on the cover and contents, 1, 2… from the text, i, ii… before it):
+ *  { numbered, roman, start, first } */
+function sectPr(g, ctx, sec = null) {
+  const first = !sec || sec.first;
+  const titlePg = first && !!((ctx.footer && ctx.footer.firstEmpty && !sec) || (ctx.header && ctx.header.firstEmpty));
+  const ftr = sec && !sec.numbered ? 'rIdFtr2' : 'rIdFtr1';
   let ref = '';
   if (ctx.header) ref += `<w:headerReference w:type="default" r:id="rIdHdr1"/>${titlePg ? `<w:headerReference w:type="first" r:id="${ctx.header.firstEmpty ? 'rIdHdr2' : 'rIdHdr1'}"/>` : ''}`;
-  if (ctx.footer) ref += `<w:footerReference w:type="default" r:id="rIdFtr1"/>${titlePg ? `<w:footerReference w:type="first" r:id="${ctx.footer.firstEmpty ? 'rIdFtr2' : 'rIdFtr1'}"/>` : ''}`;
+  if (ctx.footer) ref += `<w:footerReference w:type="default" r:id="${ftr}"/>${titlePg ? `<w:footerReference w:type="first" r:id="${(ctx.footer.firstEmpty && !sec) ? 'rIdFtr2' : ftr}"/>` : ''}`;
+  const roman = sec ? sec.roman : ctx.footer && ctx.footer.roman;
+  const pg = roman || (sec && sec.numbered && sec.start != null) ? `<w:pgNumType${roman ? ' w:fmt="lowerRoman"' : ''}${sec && sec.numbered && sec.start != null ? ` w:start="${sec.start}"` : ''}/>` : '';
   const headerDist = ctx.header ? Math.max(6, ctx.header.dist) : Math.min(g.top * 0.5, 36);
   const footerDist = ctx.footer ? Math.max(0, ctx.footer.dist) : 36;
   const cols = g.cols ? `<w:cols w:num="${g.cols.count}" w:space="${tw(g.cols.gap)}"/>` : '<w:cols w:space="720"/>';
-  return `<w:sectPr>${ref}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(headerDist)}" w:footer="${tw(footerDist)}" w:gutter="0"/>${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  return `<w:sectPr>${ref}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(headerDist)}" w:footer="${tw(footerDist)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
 }
 
 const CT = {
@@ -313,14 +389,35 @@ const CT = {
 export function buildDocx(doc) {
   (doc.embedFonts || []).forEach((f, i) => { if (!f.key) f.key = `{${['8A3C1F20', '5B7D', '4E21', '9C6A', `0F1E2D3C4B${String(10 + i).padStart(2, '0')}`].join('-')}}`; });
   const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size };
-  let body = blocksXml(doc.body, ctx);
+  // sections where the PDF's page numbering changes: each ends on its last
+  // paragraph (a new page), and the next one starts without another break
+  let body = '';
+  const secs = (doc.sections || []).filter((x) => x.at > 0 && x.at < doc.body.length).sort((a, b) => a.at - b.at);
+  const g0 = { ...doc.geometry, cols: doc.columns };
+  if (secs.length && doc.sections[0]) {
+    const all = [{ ...doc.sections[0], at: 0, first: true }, ...secs];
+    all.forEach((sec, k) => {
+      const chunk = doc.body.slice(sec.at, k + 1 < all.length ? all[k + 1].at : doc.body.length);
+      if (k > 0 && chunk[0] && chunk[0].t === 'p') chunk[0] = { ...chunk[0], pPr: { ...(chunk[0].pPr || {}), pageBreakBefore: false, sectStart: true } };
+      if (k + 1 < all.length) {
+        const sp = sectPr(g0, ctx, sec);
+        // on a paragraph of its own (1 pt high), so that refreshing a field
+        // (the contents) never takes the section's end with it
+        chunk.push({ t: 'p', style: 'Normal', pPr: { sectPr: sp, spacing: { before: 0, after: 0, line: 1, rule: 'exact' }, rPr: '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>' }, runs: [] });
+        body += blocksXml(chunk, ctx);
+      } else {
+        body += blocksXml(chunk, ctx);
+        ctx.lastSection = sec;
+      }
+    });
+  } else body = blocksXml(doc.body, ctx);
   // every maths run in the document's maths font (text inside maths keeps the text font)
   const mf = doc.settings && doc.settings.mathFont;
   if (mf) {
     const wr = `<w:rPr><w:rFonts w:ascii="${esc(mf)}" w:hAnsi="${esc(mf)}"/></w:rPr>`;
     body = body.replace(/<m:r>(<m:rPr>(?:(?!<\/m:rPr>).)*<\/m:rPr>)?(?=<m:t)/g, (m, pr) => (pr && pr.includes('<m:nor/>') ? m : `<m:r>${pr || ''}${wr}`));
   }
-  const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr({ ...doc.geometry, cols: doc.columns }, ctx)}</w:body></w:document>`;
+  const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr(g0, ctx, ctx.lastSection || null)}</w:body></w:document>`;
   const rels = [
     '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
     '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>',

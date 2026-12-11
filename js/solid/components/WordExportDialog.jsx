@@ -142,7 +142,7 @@ function Dialog() {
               <span class="wz-label">{tr('Ayuda de IA', 'AI help')}</span>
               <input type="checkbox" checked={!!general.wordAi && aiReady()} disabled={!aiReady()} onChange={(e) => setGeneral({ wordAi: e.target.checked })} />
               <span class="wz-hint">{aiReady()
-                ? tr(`opcional: ${chatName()} revisa que fórmulas, tablas y bibliografía queden bien en Word y propone equivalentes para las órdenes que el conversor no conoce`, `optional: ${chatName()} checks that formulas, tables and bibliography come out right in Word and suggests equivalents for the commands the converter does not know`)
+                ? tr(`opcional: Pyx compara cada fórmula, tabla y entrada de bibliografía con el PDF compilado; ${chatName()} corrige lo que no coincide (hasta dos rondas, y solo se queda lo que Word muestra mejor) y propone equivalentes para las órdenes que el conversor no conoce`, `optional: Pyx compares each formula, table and bibliography entry with the compiled PDF; ${chatName()} fixes what does not match (up to two rounds, keeping only what Word then shows better) and suggests equivalents for the commands the converter does not know`)
                 : tr('opcional: elige un modelo en el chat de IA (local o de un proveedor) para activarla', 'optional: choose a model in the AI chat (local or a provider) to turn it on')}</span>
             </div>
           </Show>

@@ -8,6 +8,7 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import '../pdf/preview.js'; // sets pdf.js's worker, as the viewer uses it
 import { destroyPdf } from '../pdf/pdf-release.js';
+import { reviewFaults } from './docx/review-check.js';
 import { state, activeDoc } from '../core/state.js';
 import { readTextFile, readBinaryFile, writeBinaryFile, writeTextFile, pathExists, messageDialog, compileLatex } from '../core/platform.js';
 import { joinPath } from '../core/paths.js';
@@ -204,35 +205,52 @@ async function askModel(system, user, signal) {
   return text;
 }
 
-/** The optional AI review: each formula, table and bibliography entry with
- *  what Word will show for it; the model answers corrected LaTeX only where
- *  the Word version is wrong. The answer is a map the converter reads (a
- *  correction it cannot convert is ignored and the original stays). */
-export async function aiReview(review, { signal } = {}) {
-  const items = [];
-  const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
-  // formulas: the doubtful ones first (nothing shown, LaTeX left in the text), then display ones
-  const seen = new Set();
-  const maths = review.math.filter((m) => { if (seen.has(m.tex)) return false; seen.add(m.tex); return true; });
-  const bad = (m) => !m.shown || /\\[A-Za-z]/.test(m.shown) || /[{}]/.test(m.shown);
-  const pick = [...maths.filter(bad), ...maths.filter((m) => !bad(m) && m.display), ...maths.filter((m) => !bad(m) && !m.display && /\\(frac|sqrt|sum|int|left|begin|exp|ln|log|lim|overline|hat|vec|mathbb|operatorname)/.test(m.tex))].slice(0, 60);
-  pick.forEach((m, k) => items.push({ id: `M${k + 1}`, key: `m\u0000${m.tex}`, text: `M${k + 1} fórmula${m.display ? ' destacada' : ''}\n  LaTeX: ${clip(m.tex, 600)}\n  Word: ${m.shown == null ? '(no se pudo convertir)' : clip(m.shown, 400)}` }));
-  review.tables.slice(0, 15).forEach((tb, k) => {
-    const grid = tb.grid ? tb.grid.map((r) => `| ${r.join(' | ')} |`).join('\n    ') : '(no se pudo convertir)';
-    items.push({ id: `T${k + 1}`, key: `t\u0000${tb.body}`, text: `T${k + 1} tabla (columnas: ${tb.spec})\n  LaTeX:\n${clip(tb.body, 2500)}\n  Word (filas y celdas):\n    ${clip(grid, 2500)}` });
+/** The AI review, «the export's eyes»: the items the code could not get
+ *  right, each with what the compiled PDF prints (the reference), its LaTeX,
+ *  what Word shows and the faults found. The model answers equivalent LaTeX
+ *  for the ones it can fix; `tried` holds earlier attempts that did not work
+ *  (key → { latex, shown }) so it does not repeat them. Answers { key: latex }
+ *  or null. */
+export async function aiReview(review, { signal, tried = {} } = {}) {
+  const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? `${s.slice(0, n)}…` : s; };
+  const bad = [...reviewFaults(review).values()].filter((x) => x.score > 0);
+  const pick = [...bad.filter((x) => x.kind === 'T').slice(0, 15), ...bad.filter((x) => x.kind === 'M').slice(0, 40), ...bad.filter((x) => x.kind === 'B').slice(0, 30)];
+  if (!pick.length) return null;
+  const n = { M: 0, T: 0, B: 0 };
+  const items = pick.map((x) => {
+    const id = `${x.kind}${++n[x.kind]}`;
+    const what = x.kind === 'M' ? `fórmula${x.display ? ' destacada' : ''}` : x.kind === 'T' ? `tabla (columnas: ${x.spec})` : 'entrada de bibliografía';
+    const word = x.kind === 'T'
+      ? (x.grid ? x.grid.map((r) => `| ${r.join(' | ')} |`).join('\n    ') : '(no se pudo convertir)')
+      : (x.shown == null ? '(no se pudo convertir)' : x.shown);
+    const lines = [`### ${id} ${what}`];
+    if (x.pdf) lines.push(`PDF (correcto):\n    ${clip(x.pdf, 1500).replace(/\n/g, '\n    ')}`);
+    lines.push(`LaTeX:\n    ${clip(x.body, x.kind === 'T' ? 2500 : 700).trim().replace(/\n/g, '\n    ')}`);
+    lines.push(`Word:\n    ${clip(word, 2000)}`);
+    lines.push(`Fallos: ${x.miss.join('; ')}`);
+    const prev = tried[x.key];
+    if (prev) lines.push(`Ya se probó este LaTeX y no sirvió (Word mostró «${clip(prev.shown ?? '', 300)}»):\n    ${clip(prev.latex, 800)}`);
+    return { id, key: x.key, text: lines.join('\n') };
   });
-  review.bib.slice(0, 50).forEach((b, k) => items.push({ id: `B${k + 1}`, key: `b\u0000${b.tex}`, text: `B${k + 1} bibliografía\n  LaTeX: ${clip(b.tex.trim(), 700)}\n  Word: ${clip(b.shown || '', 500)}` }));
-  if (!items.length) return null;
-  const system = 'Revisas la conversión de un documento LaTeX a Word. Para cada elemento ves su LaTeX y lo que Word mostrará (fórmulas en texto lineal; tablas como filas | celdas |). Busca SOLO errores reales: símbolos o partes que faltan o sobran, LaTeX crudo visible, funciones sin su argumento, fracciones o exponentes mal agrupados, filas o celdas descolocadas, columnas que no cuadran, referencias bibliográficas con caracteres escapados, campos repetidos o formato roto. Si un elemento está bien, no lo menciones. Para cada uno mal, da LaTeX corregido que produzca exactamente lo mismo que el original al compilarse, usando solo órdenes estándar (en fórmulas: el contenido sin $ ni \\[ ; en tablas: el cuerpo del tabular, sin \\begin ni \\end; en bibliografía: la entrada completa tal como empieza). No cambies el contenido ni los números. Responde SOLO con un bloque por elemento corregido, así (sin JSON ni explicaciones):\n### M1\n<LaTeX corregido>\n### T2\n<LaTeX corregido>\nSi todo está bien, responde OK.';
+  const system = [
+    'Eres los ojos de una exportación de LaTeX a Word. El PDF compilado es la referencia: Word debe mostrar lo mismo.',
+    'Cada elemento trae lo que imprime el PDF (si se encontró), su LaTeX, lo que sale en Word y los fallos que vio el programa.',
+    'Para cada elemento escribe un LaTeX equivalente, con órdenes estándar (amsmath, tabular, \\multicolumn, \\textbf…), que el conversor entienda y que dé lo que imprime el PDF.',
+    'Reglas: no cambies textos, números ni unidades; quita las macros propias sustituyéndolas por lo que producen; fórmula = solo su contenido, sin $ ni \\[ ; tabla = solo el cuerpo del tabular, sin \\begin ni \\end, una fila por línea terminada en \\\\ ; bibliografía = la entrada completa tal como empieza.',
+    'Responde SOLO así, un bloque por elemento que sepas corregir, sin explicaciones ni ```:',
+    '### T1', '<LaTeX>', '### M3', '<LaTeX>',
+    'Si no sabes corregir uno, no lo pongas.',
+  ].join('\n');
   const answer = await askModel(system, items.map((i) => i.text).join('\n\n'), signal);
   // «### M1» then the corrected LaTeX, up to the next block (fences dropped)
   const byId = new Map(items.map((i) => [i.id, i.key]));
   const out = {};
-  const parts = String(answer || '').split(/^\s*#{2,}\s*([MTB]\d+)\s*:?\s*$/m);
+  const parts = String(answer || '').split(/^\s*#{2,}\s*([MTB]\d+)\b[^\n]*$/m);
   for (let k = 1; k + 1 < parts.length; k += 2) {
     const key = byId.get(parts[k]);
-    const latex = parts[k + 1].replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?\s*```\s*$/, '').trim();
-    if (key && latex && latex !== 'OK') out[key] = latex;
+    let latex = parts[k + 1].replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?\s*```\s*$/, '').trim();
+    if (key && key.startsWith('m')) latex = latex.replace(/^\$+|\$+$/g, '').replace(/^\\\[|\\\]$/g, '').trim();
+    if (key && latex && latex !== 'OK' && latex !== key.slice(2)) out[key] = latex;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -291,7 +309,8 @@ export async function exportActiveToWord(target, opts = {}) {
     if (ai) {
       // the AI's two helps — neither stops the export: what fails is a note
       const aiNote = (what, e) => `${what}: ${aiErrorText(e)}`;
-      let defs = '', fixes = null;
+      let defs = '';
+      const unknown0 = (res.unknown || []).length;
       if (res.unknown && res.unknown.length) {
         stop();
         say(t(`consultando a la IA (${res.unknown.length} órdenes desconocidas)…`, `asking the AI (${res.unknown.length} unknown commands)…`), 0.62);
@@ -300,25 +319,65 @@ export async function exportActiveToWord(target, opts = {}) {
           res.warnings = [...(res.warnings || []), aiNote(t('La IA no pudo ayudar con las órdenes desconocidas', 'The AI could not help with the unknown commands'), e)];
         }
       }
-      if (res.review) {
+      // the review: the code checks each formula, table and bibliography entry
+      // against the PDF; the AI sees only what is wrong, and each of its
+      // corrections is checked again and kept only if Word then matches better
+      let fixes = {}, kept = 0, rounds = 0, applied = null;
+      const tried = {};
+      let faults = reviewFaults(res.review);
+      const wrong = () => [...faults.values()].filter((x) => x.score > 0);
+      const nWrong0 = wrong().length;
+      for (let round = 0; round < 2 && res.review && wrong().length; round++) {
         stop();
-        say(t('la IA revisa fórmulas, tablas y bibliografía…', 'the AI reviews formulas, tables and bibliography…'), 0.68);
-        try { fixes = await withTimeout(aiReview(res.review, { signal }), 300000); } catch (e) {
+        say(t(`la IA revisa ${wrong().length} elementos que no coinciden con el PDF (ronda ${round + 1})…`, `the AI reviews ${wrong().length} items that do not match the PDF (round ${round + 1})…`), 0.66 + round * 0.1);
+        let got = null;
+        try { got = await withTimeout(aiReview(res.review, { signal, tried }), 300000); } catch (e) {
           if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { cancelled: true });
           res.warnings = [...(res.warnings || []), aiNote(t('La IA no pudo revisar el documento', 'The AI could not review the document'), e)];
+          break;
+        }
+        if (!got) break;
+        rounds++;
+        const trial = { ...fixes, ...got };
+        say(t('comprobando con el PDF lo que corrigió la IA…', 'checking the AI corrections against the PDF…'), 0.7 + round * 0.1);
+        const again = await run(defs, 0.7 + round * 0.1, 0.08, true, trial).catch((e) => { if (e && e.cancelled) throw e; return null; });
+        if (!again) break;
+        const now = reviewFaults(again.review);
+        // a correction stays only when its item has fewer faults than before
+        const drop = [];
+        for (const [key, latex] of Object.entries(got)) {
+          const before = faults.get(key), after = now.get(key);
+          if (!before || !after || after.score >= before.score) { drop.push(key); tried[key] = { latex, shown: after ? (after.shown ?? (after.grid || []).map((r) => r.join(' | ')).join(' / ')) : null }; }
+        }
+        for (const k of drop) delete trial[k];
+        fixes = trial;
+        kept = Object.keys(fixes).length;
+        if (drop.length) {
+          // the result without the corrections that did not help
+          const clean = kept ? await run(defs, 0.7 + round * 0.1, 0.08, true, fixes).catch((e) => { if (e && e.cancelled) throw e; return null; }) : null;
+          if (clean) { res = { ...clean, warnings: [...(clean.warnings || [])] }; faults = reviewFaults(clean.review); applied = fixes; }
+          else if (!kept) { faults = reviewFaults(res.review); }
+        } else { res = { ...again, warnings: [...(again.warnings || [])] }; faults = now; applied = fixes; }
+      }
+      const nFix = applied ? Object.keys(applied).length : 0;
+      if (defs && !applied) {
+        say(t('aplicando lo que propuso la IA…', 'applying what the AI suggested…'), 0.88);
+        const again = await run(defs, 0.88, 0.08, true, null).catch((e) => { if (e && e.cancelled) throw e; return null; });
+        if (again) { res = { ...again, warnings: [...(again.warnings || [])] }; faults = reviewFaults(again.review); }
+        else res.warnings = [...(res.warnings || []), t('Lo que propuso la IA no se pudo aplicar: se guarda la conversión sin ella.', 'What the AI suggested could not be applied: the conversion is saved without it.')];
+      }
+      const notes = [];
+      if (defs) { const helped = unknown0 - (res.unknown || []).length; notes.push(t(`La IA ayudó con ${Math.max(0, helped)} de ${unknown0} órdenes.`, `The AI helped with ${Math.max(0, helped)} of ${unknown0} commands.`)); }
+      if (nWrong0 === 0) notes.push(t('Comprobado con el PDF: fórmulas, tablas y bibliografía coinciden.', 'Checked against the PDF: formulas, tables and bibliography match.'));
+      else {
+        if (rounds) notes.push(t(`La IA corrigió ${nFix} de ${nWrong0} elementos que no coincidían con el PDF (cada corrección comprobada).`, `The AI fixed ${nFix} of ${nWrong0} items that did not match the PDF (each fix checked).`));
+        const left = wrong();
+        if (left.length) {
+          const name = (x) => (x.kind === 'M' ? t('fórmula', 'formula') : x.kind === 'T' ? t('tabla', 'table') : t('bibliografía', 'bibliography')) + ` «${String(x.body).replace(/\s+/g, ' ').trim().slice(0, 50)}»: ${x.miss[0]}`;
+          notes.push(t(`Siguen sin coincidir con el PDF ${left.length}: `, `Still different from the PDF, ${left.length}: `) + left.slice(0, 4).map(name).join(' · ') + (left.length > 4 ? ' …' : ''));
         }
       }
-      const nFix = fixes ? Object.keys(fixes).length : 0;
-      if (defs || nFix) {
-        say(t('aplicando lo que propuso la IA…', 'applying what the AI suggested…'), 0.75);
-        const again = await run(defs, 0.75, 0.2, false, fixes).catch((e) => { if (e && e.cancelled) throw e; return null; });
-        if (again) {
-          const notes = [];
-          if (defs) { const helped = res.unknown.length - (again.unknown || []).length; notes.push(t(`La IA ayudó con ${Math.max(0, helped)} de ${res.unknown.length} órdenes.`, `The AI helped with ${Math.max(0, helped)} of ${res.unknown.length} commands.`)); }
-          if (nFix) notes.push(t(`La IA corrigió ${nFix} elementos (fórmulas, tablas o bibliografía).`, `The AI corrected ${nFix} items (formulas, tables or bibliography).`));
-          res = { ...again, warnings: [...(again.warnings || []), ...notes] };
-        } else res.warnings = [...(res.warnings || []), t('Lo que propuso la IA no se pudo aplicar: se guarda la conversión sin ella.', 'What the AI suggested could not be applied: the conversion is saved without it.')];
-      }
+      res.warnings = [...(res.warnings || []), ...notes];
     }
     stop();
     say(t('guardando…', 'saving…'), 0.97);

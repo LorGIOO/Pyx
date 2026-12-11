@@ -3,6 +3,7 @@
 import { Converter } from './convert.js';
 import { env } from './h-text.js';
 import { Src, splitRows, splitCells } from './reader.js';
+import { tableCheck, alnum } from './review-check.js';
 
 const RULES = { hline: 0.4, toprule: 0.8, midrule: 0.5, bottomrule: 0.8, cline: 0.4, cmidrule: 0.5, specialrule: 0.8, hhline: 0.4, Xhline: 0.8, firsthline: 0.4, lasthline: 0.4 };
 
@@ -71,9 +72,31 @@ Object.assign(Converter.prototype, {
     if (this.review && this.finalPass) {
       const tb = this.container.blocks.slice(n0).find((b) => b.t === 'table');
       const grid = tb ? tb.rows.map((r) => r.cells.filter((c) => c.vmerge !== 'continue').map((c) => blocksText(c.blocks))) : null;
-      this.review.tables.push({ body: orig, spec: specText, grid });
+      const chk = tableCheck(this.pdf, grid, alnum(orig.replace(/\\[A-Za-z]+/g, '')).length > 0);
+      this.review.tables.push({ body: orig, spec: specText, grid, pdf: chk.pdf, miss: chk.miss });
     }
   },
+  /** The table's side on the PDF page: 'center' | 'right' | 'left' | undefined. */
+  tableSide(rows) {
+    const pdf = this.pdf;
+    const { left, right } = pdf.geometry;
+    const mid = (left + right) / 2;
+    const votes = [];
+    for (const r of rows.slice(0, 3)) {
+      const parts = r.cells.map((c) => blocksText(c.blocks).trim()).filter((t) => t.length);
+      if (!parts.length || parts.join('').replace(/\s/g, '').length < 3) continue;
+      const hit = pdf.find(parts.join(' '), { move: false, accept: (h) => h.at <= 1 });
+      if (!hit) continue;
+      const l = hit.line, c = (l.x0 + l.x1) / 2;
+      if (Math.abs(c - mid) < 12 && l.x0 > left + 8) votes.push('center');
+      else if (Math.abs(l.x1 - right) < 4 && l.x0 > left + 30) votes.push('right');
+      else if (Math.abs(l.x0 - left) < 30) votes.push('left');
+    }
+    if (!votes.length) return undefined;
+    const best = ['center', 'right', 'left'].map((k) => [k, votes.filter((v) => v === k).length]).sort((a, b) => b[1] - a[1])[0];
+    return best[1] ? best[0] : undefined;
+  },
+
   tableOf(specText, body, width, name) {
     const spec = parseSpec(specText, this);
     const align = this.top.align;
@@ -215,8 +238,13 @@ Object.assign(Converter.prototype, {
       while (col < ncol) { cells.push({ blocks: [], span: 1, vmerge: down[col] > 0 ? 'continue' : null }); if (down[col] > 0) down[col]--; col++; }
       out.push({ cells, header: header !== null && out.length < header });
     }
-    const jc = align === 'center' ? 'center' : align === 'right' ? 'right' : undefined;
-    this.addBlock({ t: 'table', rows: out, cols: allKnown ? cols : null, widthPct: !allKnown && W ? (W / this.geom.textWidth) * 100 : null, jc: jc || (this.floatKind ? 'center' : undefined), padding: pad });
+    let jc = align === 'center' ? 'center' : align === 'right' ? 'right' : undefined;
+    // where the PDF put it, when the source does not say (a macro, an
+    // environment of the document's own, \hfill…): its first rows' lines
+    if (!jc && this.pdf) jc = this.tableSide(out);
+    // a table that is not a long one stays on one page, as LaTeX keeps it
+    const keep = !/longtable|longtabu|longtblr|xltabular|supertabular/.test(name || '') && out.length <= 30;
+    this.addBlock({ t: 'table', rows: out, cols: allKnown ? cols : null, widthPct: !allKnown && W ? (W / this.geom.textWidth) * 100 : null, jc: jc || (this.floatKind ? 'center' : undefined), padding: pad, keep });
     if (this.floatKind) { const bl = this.container.blocks; void bl; }
     this.pending.noIndent = true;
   },
@@ -229,8 +257,9 @@ export function blocksText(bs) {
     if (!x) return;
     if (Array.isArray(x)) { x.forEach(walk); return; }
     if (x.t === 'text') out.push(x.text);
-    else if (x.t === 'math') out.push(String(x.xml).replace(/<m:t[^>]*>([^<]*)<\/m:t>/g, '$1').replace(/<[^>]+>/g, ''));
-    else if (x.t === 'tab') out.push(' ');
+    // the maths read out, its parts apart (a fraction's numerator and denominator, a script)
+    else if (x.t === 'math') out.push(String(x.xml).replace(/<\/m:(num|den|sub|sup|deg)>/g, ' ').replace(/<m:t[^>]*>([^<]*)<\/m:t>/g, '$1').replace(/<[^>]+>/g, ''));
+    else if (x.t === 'tab' || x.t === 'br') out.push(' ');
     if (x.runs) walk(x.runs);
     if (x.t === 'table') x.rows.forEach((r) => r.cells.forEach((c) => walk(c.blocks)));
   };

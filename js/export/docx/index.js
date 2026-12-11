@@ -135,6 +135,66 @@ async function runningHeader(pdf, conv, io) {
 }
 
 /** pdfpages' pages= option ("-", "1,3-5", "{}" blank) → page numbers. */
+const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+function fromRoman(r) {
+  let n = 0;
+  const s = String(r).toLowerCase();
+  for (let k = 0; k < s.length; k++) { const a = ROMAN[s[k]], b = ROMAN[s[k + 1]] || 0; n += a < b ? -a : a; }
+  return n;
+}
+
+/** Where the PDF's page numbering changes, as Word sections: the pages before
+ *  the first number (cover, contents) without one, and each run of numbers
+ *  (i, ii… then 1, 2…, or a restart at 1) from its own first page.
+ *  → [{ at: block index, numbered, roman, start }] (the first at 0) or null */
+export function pageSections(pdf, pn, body, geom) {
+  if (!pdf || !pn || !pn.pages) return null;
+  const nums = Object.entries(pn.pages).map(([p, t]) => ({ page: +p, roman: /^[ivxlcdm]+$/i.test(t), val: /^\d+$/.test(t) ? +t : fromRoman(t) })).sort((a, b) => a.page - b.page);
+  if (!nums.length) return null;
+  // runs of numbers that follow on from each other (unnumbered pages in between allowed)
+  const runs = [];
+  for (const n of nums) {
+    const r = runs[runs.length - 1];
+    if (r && r.roman === n.roman && n.val - r.lastVal === n.page - r.lastPage) { r.lastVal = n.val; r.lastPage = n.page; continue; }
+    runs.push({ page: n.page, roman: n.roman, start: n.val - 0, lastVal: n.val, lastPage: n.page });
+  }
+  const secs = [];
+  const firstRun = runs[0];
+  // the run's numbers count from its first page: a run whose first number is
+  // seen later (a chapter opening without one) starts that many pages before
+  for (const r of runs) r.start = r.lastVal - (r.lastPage - r.page);
+  if (firstRun.page > 1) secs.push({ page: 1, numbered: false });
+  else if (runs.length === 1 && firstRun.start === 1 && !firstRun.roman) return null;
+  for (const r of runs) secs.push({ page: r.page, numbered: true, roman: r.roman, start: r.start });
+  // a run that starts where the previous one's pages would have reached is the same section
+  if (secs.length < 2) return null;
+  // each section's first page → the first block of the Word document showing its text
+  const sq = (t) => String(t).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const plain = body.map((b) => sq(b.t === 'p' ? (b.runs || []).map((r) => (r.t === 'text' ? r.text : r.t === 'math' ? String(r.xml).replace(/<[^>]+>/g, '') : r.t === 'link' && r.runs ? r.runs.map((x) => x.text || '').join('') : '')).join('') : b.t === 'table' ? JSON.stringify(b).replace(/"(?:[^"\\]|\\.)*":/g, '').replace(/[^\p{L}\p{N}.,]/gu, '') : ''));
+  const isToc = (b) => b.t === 'p' && /^TOC/.test(b.style || '');
+  let from = 0;
+  const out = [];
+  for (const sec of secs) {
+    if (sec.page === 1) { out.push({ ...sec, at: 0 }); continue; }
+    let at = -1;
+    for (let pg = sec.page; pg <= Math.min(sec.page + 2, pdf.pages.length) && at < 0; pg++) {
+      const page = pdf.pages[pg - 1];
+      const lines = (page ? page.lines : []).filter((l) => l.y > geom.top - 4 && l.y < geom.h - geom.bottom + 2 && !/^\s*([0-9]+|[ivxlcdm]+)\s*$/i.test(l.text) && sq(l.text).length >= 4);
+      for (const l of lines.slice(0, 4)) {
+        const key = sq(l.text).slice(0, 16);
+        for (let k = from; k < body.length; k++) if (!isToc(body[k]) && plain[k].includes(key)) { at = k; break; }
+        if (at >= 0) break;
+      }
+    }
+    if (at <= from && out.length) continue;
+    if (at < 0) continue;
+    // start at the page break that opens it, when there is one just before
+    out.push({ ...sec, at });
+    from = at + 1;
+  }
+  return out.length > 1 ? out : null;
+}
+
 export function pageList(spec, n) {
   const out = [];
   for (const part of String(spec || '1').split(',')) {
@@ -695,11 +755,16 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     align: pn.align, roman: pn.roman, dist: Math.max(12, geom.h - pn.y - pn.size * 0.3), firstEmpty: !pn.firstPage,
   } : null;
   const header = pdf ? await runningHeader(pdf, conv, io).catch(() => null) : null;
+  // the page numbering in parts, as the PDF prints it (no number on the cover
+  // and contents, 1 where the text starts, i, ii… before it)
+  const sections = footer ? pageSections(pdf, pn, conv.body, geom) : null;
   const fonts = unique([bodyFamily, faces.mono, faces.sans, ...styles.list.map((s) => s.f?.font).filter(Boolean)]);
-  // the maths in the PDF's own typeface: Latin Modern Math (TeX's look) travels
-  // inside the .docx, so Word shows it even where it is not installed
+  // the maths: Cambria Math, Word's own math font, which every Word has and
+  // draws everywhere (an embedded math font is left blank by Word inside
+  // tables and numbered equations). On request, Latin Modern Math (TeX's
+  // look) travels inside the .docx instead.
   const pdfMath = pdf ? pdf.mathFamily() : null;
-  let mathFont = pdfMath || (/Latin Modern|CMU|Computer/.test(bodyFamily) ? 'Latin Modern Math' : 'Cambria Math');
+  let mathFont = options.mathFont === 'latex' ? (pdfMath || 'Latin Modern Math') : 'Cambria Math';
   const embedFonts = [];
   if (mathFont === 'Latin Modern Math' && io.fontBytes) {
     const b = await io.fontBytes('pyx-latin-modern-math.ttf').catch(() => null);
@@ -707,7 +772,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   }
   const pack = (body) => buildDocx({
     body, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
-    numbering: conv.numbering, geometry: geom, footer, header, columns: pdf && pdf.twoColumn,
+    numbering: conv.numbering, geometry: geom, footer, header, columns: pdf && pdf.twoColumn, sections,
     settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, autoHyphenation: true },
     meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts, embedFonts,
   });

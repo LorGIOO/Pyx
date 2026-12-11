@@ -5,6 +5,7 @@ import { latexToOmml } from './math.js';
 import { splitRows, splitCells } from './reader.js';
 import { esc } from './xml.js';
 import { siUnit } from './units.js';
+import { mathMiss } from './review-check.js';
 
 const SUPS = { '⁻': '-', '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
 const LEAD_OP = /^\s*(=|<|>|\+|-|\\(?:[lg]eq?|leqslant|geqslant|approx|equiv|sim|simeq|cong|neq?|to|rightarrow|Rightarrow|Longrightarrow|iff|cdot|times|pm|mp|propto|in|subset|subseteq|coloneqq|defeq)\b)/;
@@ -54,7 +55,12 @@ Object.assign(Converter.prototype, {
     // a reviewed version of this formula (the optional AI review), if any
     const fixed = this.fixes && this.fixes.get(`m\u0000${tex}`);
     const x = this.ommlOf(fixed || tex, display);
-    if (this.review && this.finalPass) this.review.math.push({ tex: String(tex), shown: x ? ommlText(x) : null, display });
+    if (this.review && this.finalPass) {
+      const shown = x ? ommlText(x) : null;
+      let miss;
+      try { miss = mathMiss(this.mathPrep(tex), shown); } catch { miss = []; }
+      this.review.math.push({ tex: String(tex), shown, display, miss });
+    }
     if (fixed && !x) return this.ommlOf(tex, display);
     return x;
   },

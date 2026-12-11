@@ -5,6 +5,7 @@ import { env } from './h-text.js';
 import { blocksText } from './h-tables.js';
 import { parseBbl } from './aux.js';
 import { Src } from './reader.js';
+import { bibCheck } from './review-check.js';
 
 const AUTONAME = {
   es: { figure: 'Figura', table: 'Cuadro', equation: 'Ecuación', section: 'sección', subsection: 'sección', subsubsection: 'sección', chapter: 'capítulo', item: 'punto', appendix: 'Apéndice', page: 'página', part: 'Parte', theorem: 'Teorema', footnote: 'nota', lstlisting: 'Listado' },
@@ -295,7 +296,9 @@ Object.assign(Converter.prototype, {
     if (this.review && this.finalPass) {
       const now = this.container.blocks.slice(n0);
       const runs = p0 ? p0.runs.slice(r0) : [];
-      this.review.bib.push({ tex, shown: blocksText([...now, { runs }, ...(this.par && this.par !== p0 ? [this.par] : [])]) });
+      const shown = blocksText([...now, { runs }, ...(this.par && this.par !== p0 ? [this.par] : [])]);
+      const chk = bibCheck(this.pdf, shown);
+      this.review.bib.push({ tex, shown, pdf: chk.pdf, miss: chk.miss });
     }
   },
 });

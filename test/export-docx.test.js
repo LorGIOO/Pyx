@@ -222,3 +222,42 @@ describe('Word: figuras, fórmulas y revisión', () => {
     expect(latexToOmml('\\exp\\!\\left(x\\right)')).toContain('m:func');
   });
 });
+
+describe('Word: comprobación con el PDF (la IA solo ve lo que falla)', () => {
+  // un PDF de mentira: unas líneas y un find por texto
+  const fakePdf = (texts) => {
+    const lines = texts.map((text, i) => ({ text, i, page: 1 }));
+    const sq = (s) => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+    return { lines, find: (t) => { const k = sq(t).slice(0, 30); const l = lines.find((x) => sq(x.text).includes(k)); return l ? { line: l, at: 0 } : null; } };
+  };
+  it('una fórmula que pierde cifras o deja LaTeX a la vista tiene fallos; una bien, ninguno', async () => {
+    const { mathMiss } = await import('../js/export/docx/review-check.js');
+    expect(mathMiss('\\rho_w = 16{,}3', 'ρ_(w)=16,3')).toEqual([]);
+    expect(mathMiss('a_{1}\\\\[2pt] b', 'a_(1) b')).toEqual([]);
+    expect(mathMiss('x = 24{,}45', 'x=24')).toEqual(['faltan las cifras 4 5']);
+    expect(mathMiss('x', null)).toEqual(['no se pudo convertir']);
+    expect(mathMiss('\\foo{x}', '\\foo x')[0]).toBe('LaTeX visible en Word');
+  });
+  it('una tabla con celdas vacías o con valores que el PDF no tiene se marca', async () => {
+    const { tableCheck } = await import('../js/export/docx/review-check.js');
+    const pdf = fakePdf(['Texto antes', 'Muestra D50 (mm) ρs', 'Nativa 0,25 2650', 'Préstamo 0,31 2,65·10 3', 'Tabla 4: Arenas']);
+    expect(tableCheck(pdf, [['Muestra', 'D50 (mm)', 'ρs'], ['Nativa', '0,25', '2650']], true).miss).toEqual([]);
+    expect(tableCheck(pdf, [['Muestra', 'D50 (mm)', 'ρs'], ['Nativa', '0,52', '2650']], true).miss.length).toBe(1);
+    expect(tableCheck(pdf, [['', ''], ['', '']], true).miss).toContain('todas las celdas salen vacías');
+    expect(tableCheck(null, null, true).miss.length).toBe(1);
+  });
+  it('reúne los fallos por elemento con su clave de corrección', async () => {
+    const { reviewFaults } = await import('../js/export/docx/review-check.js');
+    const f = reviewFaults({ math: [{ tex: 'a', shown: 'a', miss: [] }, { tex: 'b', shown: null, miss: ['no se pudo convertir'] }], tables: [], bib: [] });
+    expect([...f.values()].filter((x) => x.score > 0).map((x) => x.key)).toEqual(['m\u0000b']);
+  });
+  it('en una celda, la fórmula sencilla sale como texto con letra de fórmulas', async () => {
+    const { latexToOmml } = await import('../js/export/docx/math.js');
+    const { ommlAsRuns } = await import('../js/export/docx/ooxml.js');
+    const runs = ommlAsRuns(latexToOmml('D_{50}'), {});
+    expect(runs).toContain('Cambria Math');
+    expect(runs).toContain('w:val="subscript"');
+    expect(runs.replace(/<[^>]+>/g, '')).toBe('D50');
+    expect(ommlAsRuns(latexToOmml('\\frac{1}{2}'), {})).toBeNull();
+  });
+});

@@ -193,6 +193,18 @@ function drawing(r) {
 }
 
 /* ---------- blocks ---------- */
+/** A paragraph in an exactly spaced style that holds something taller than
+ *  a line of text (maths, an image, a larger letter) gets «at least» back,
+ *  as LaTeX opens the line for it: Word would clip it otherwise. */
+function tallLine(b, runs, ctx) {
+  const p = b.pPr || {};
+  const line = ctx && ctx.exact && ctx.exact[b.style || 'Normal'];
+  if (!line || (p.spacing && p.spacing.line != null)) return p;
+  const big = (ctx.bodySize || 10) * 1.15;
+  const tall = /<m:oMath|<w:drawing|<w:object|<w:pict/.test(runs) || [...runs.matchAll(/<w:sz w:val="(\d+)"/g)].some((m) => m[1] / 2 > big);
+  return tall ? { ...p, spacing: { ...(p.spacing || {}), line, rule: 'atLeast' } } : p;
+}
+
 export function blocksXml(blocks, ctx) {
   let out = '';
   for (const b of blocks) {
@@ -212,7 +224,7 @@ export function blocksXml(blocks, ctx) {
           runs = `<m:oMathPara><m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>${rs.map((r) => r.xml).join('')}</m:oMathPara>`;
         }
       }
-      out += `<w:p>${pPr(b.style, b.pPr || {})}${runs}</w:p>`;
+      out += `<w:p>${pPr(b.style, tallLine(b, runs, ctx))}${runs}</w:p>`;
     } else if (b.t === 'table') out += tableXml(b, ctx);
     else if (b.t === 'raw') out += b.xml;
   }
@@ -388,7 +400,7 @@ const CT = {
  */
 export function buildDocx(doc) {
   (doc.embedFonts || []).forEach((f, i) => { if (!f.key) f.key = `{${['8A3C1F20', '5B7D', '4E21', '9C6A', `0F1E2D3C4B${String(10 + i).padStart(2, '0')}`].join('-')}}`; });
-  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size };
+  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size, exact: doc.styles?.exact };
   // sections where the PDF's page numbering changes: each ends on its last
   // paragraph (a new page), and the next one starts without another break
   let body = '';

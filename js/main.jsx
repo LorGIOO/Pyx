@@ -102,7 +102,9 @@ if (viewerBoot) {
   if (general.liveCompile === false) state.liveCompile = false;
   // A linked notebook run in Jupyter, or a linked script saved from another
   // editor, is a change too — one nobody types here (link-watch.js).
-  startLinkWatch(() => scheduleLiveCompile());
+  // a workbook saved from Excel: compile even without compile-while-typing,
+  // so every \\celda says where its cell went (sheets/anchors.rs)
+  startLinkWatch(() => scheduleLiveCompile(), () => { if (state.liveCompile) scheduleLiveCompile(); else compileActive(false); });
   // When the detached viewer window closes, bring the in-app pane back with
   // the latest PDF (compiles were updating the auxiliary window meanwhile).
   onAppEvent('viewer:closed', () => {

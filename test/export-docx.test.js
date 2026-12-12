@@ -99,6 +99,73 @@ Texto con \textbf{negrita} y $E=mc^2$, ver la sección~\ref{sec:intro}.
   });
 });
 
+describe('exportador a Word: panel de estilos de Word', () => {
+  const styleOf = (xml, id) => (xml.match(new RegExp(`<w:style [^>]*w:styleId="${id}"[^>]*>.*?</w:style>`)) || [''])[0];
+  const run = async (tex) => {
+    const files = { '/w/doc.tex': tex };
+    const io = { readText: async (p) => files[p] ?? null, readBinary: async () => null };
+    const r = await exportDocx({ io, work: '/w', root: 'doc.tex', stem: 'doc', project: '/w' });
+    return unzip(r.bytes, 'word/styles.xml');
+  };
+
+  it('todos los títulos (1-6) y los estilos de texto están en el panel, con fuente y tamaño explícitos', async () => {
+    const xml = await run(String.raw`\documentclass[11pt]{article}
+\begin{document}
+\section{Solo una sección}
+Texto.
+\end{document}`);
+    for (const id of ['Normal', 'Heading1', 'Heading2', 'Heading3', 'Heading4', 'Heading5', 'Heading6', 'Title', 'Caption', 'FootnoteText', 'TOC1', 'Code', 'Quote', 'Strong', 'Emphasis', 'Bibliography']) {
+      expect(styleOf(xml, id), id).toBeTruthy();
+    }
+    // un id, un estilo
+    const ids = [...xml.matchAll(/w:styleId="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    // los de párrafo dicen su letra y su tamaño (lo que muestra «Modificar estilo»)
+    for (const id of ['Normal', 'Heading1', 'Heading6', 'Caption', 'Quote', 'TOC1']) {
+      expect(styleOf(xml, id), id).toMatch(/<w:rFonts w:ascii="[^"]+"/);
+      expect(styleOf(xml, id), id).toMatch(/<w:sz w:val="\d+"/);
+    }
+    // 11 pt de cuerpo: 22 medios puntos, y el interlineado al menos 1,2 veces la letra
+    const normal = styleOf(xml, 'Normal');
+    expect(normal).toContain('<w:sz w:val="22"/>');
+    const line = +normal.match(/w:line="(\d+)"/)[1] / 20;
+    expect(line).toBeGreaterThanOrEqual(11 * 1.2 - 0.1);
+    // \section a 1,44 veces el cuerpo, como LaTeX
+    expect(styleOf(xml, 'Heading1')).toMatch(/<w:sz w:val="3[12]"/);
+    // los títulos van en orden en el panel
+    expect(ids.indexOf('Heading1')).toBeLessThan(ids.indexOf('Heading2'));
+  });
+
+  it('el texto lleva el interlineado exacto de LaTeX y un párrafo con fórmula se abre (no se recorta)', async () => {
+    const files = { '/w/doc.tex': String.raw`\documentclass[11pt]{article}
+\begin{document}
+Texto normal sin nada más.
+
+Con una fracción $\frac{a}{b}$ dentro.
+\end{document}` };
+    const io = { readText: async (p) => files[p] ?? null, readBinary: async () => null };
+    const r = await exportDocx({ io, work: '/w', root: 'doc.tex', stem: 'doc', project: '/w' });
+    const st = unzip(r.bytes, 'word/styles.xml');
+    expect(styleOf(st, 'Normal')).toMatch(/w:lineRule="exact"/);
+    expect(styleOf(st, 'FootnoteText')).toContain('<w:sz w:val="18"/>'); // \footnotesize de 11 pt
+    const paras = unzip(r.bytes, 'word/document.xml').match(/<w:p>.*?<\/w:p>/g);
+    const plain = paras.find((p) => p.includes('Texto normal'));
+    const withMath = paras.find((p) => p.includes('<m:oMath'));
+    expect(plain).not.toContain('w:lineRule');
+    expect(withMath).toContain('w:lineRule="atLeast"');
+  });
+
+  it('una \\part en un artículo no duplica Heading1', async () => {
+    const xml = await run(String.raw`\documentclass{article}
+\begin{document}
+\part{Parte}
+\section{Sección}
+Texto.
+\end{document}`);
+    expect((xml.match(/w:styleId="Heading1"/g) || []).length).toBe(1);
+  });
+});
+
 describe('exportador a Word: estilos hechos a mano (cualquier .sty)', () => {
   const run = async (tex, extra = {}) => {
     const files = { '/w/doc.tex': tex, ...extra };

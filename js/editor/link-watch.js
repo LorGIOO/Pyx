@@ -155,15 +155,48 @@ export async function checkLinks() {
   }
 }
 
+/* The workbooks the last compile placed cells of (\hoja / \celda).
+ * Saved from Excel — rows or columns inserted or deleted, a block cut and
+ * pasted elsewhere — the document must say where each cell went right away
+ * (\celda{D44} → \celda{D43}), not at some later compile: so a change is a
+ * reason to compile even with compile-while-typing off. The compile follows
+ * the cells (sheets/anchors.rs) and rewrites every file of the project. */
+let sheetFiles = [];
+let sheetSeen = null;
+let onSheetChange = null;
+
+/** The workbooks of the compile that just ended. */
+export function setSheetWatch(paths) {
+  const list = [...new Set((paths || []).filter(Boolean))];
+  if (same(list, sheetFiles) && sheetSeen) return;
+  sheetFiles = list;
+  sheetSeen = null; // taken on the next tick: what the compile read
+}
+
+/** Look at the workbooks once. @returns {Promise<boolean>} one changed */
+export async function checkSheets() {
+  if (!sheetFiles.length || state.compiling) return false;
+  const list = sheetFiles;
+  const st = await stamps(list);
+  if (!st || list !== sheetFiles) return false;
+  if (!sheetSeen) { sheetSeen = st; return false; }
+  if (same(st, sheetSeen)) return false;
+  sheetSeen = st;
+  if (onSheetChange) onSheetChange();
+  return true;
+}
+
 /** Start watching (once, from the main window). `fn` — called when a compile
- *  would now give a different result. */
-export function startLinkWatch(fn) {
+ *  would now give a different result; `sheetFn` — when a workbook changed. */
+export function startLinkWatch(fn, sheetFn = fn) {
   onChange = fn;
+  onSheetChange = sheetFn;
   if (timer || typeof setInterval !== 'function') return;
   timer = setInterval(() => {
     // Minimized or in a hidden tab: nobody is looking at the PDF.
     if (typeof document !== 'undefined' && document.hidden) return;
     checkLinks();
+    checkSheets().catch(() => {});
   }, TICK_MS);
 }
 

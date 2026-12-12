@@ -44,6 +44,36 @@ function spacingOf(m, pitch, size) {
   return s;
 }
 
+/** Every paragraph style states its typeface and size outright (what it
+ *  inherits, resolved): Word's «Modify Style» then shows the real values,
+ *  not a blank that means «whatever the defaults say». */
+function explicitFonts(list, body) {
+  const by = new Map(list.map((s) => [s.id, s]));
+  const get = (s, k, seen = 0) => (s.f && s.f[k] != null ? s.f[k] : s.basedOn && by.has(s.basedOn) && seen < 9 ? get(by.get(s.basedOn), k, seen + 1) : undefined);
+  const out = list.map((s) => (s.type && s.type !== 'paragraph' ? null : { font: get(s, 'font') || body.family, size: get(s, 'size') || body.size }));
+  list.forEach((s, i) => { if (out[i]) s.f = { ...s.f, ...out[i] }; });
+}
+
+/** Text styles keep LaTeX's line pitch EXACTLY. «At least» lets Word fall
+ *  back on the font's own line height, and many TeX fonts carry a tall one
+ *  (Latin Modern: 1.42 em, so 15.6 pt lines for an 11 pt body that LaTeX
+ *  sets at 13.6). A paragraph holding maths, an image or a larger letter is
+ *  switched back to «at least» where it is written (ooxml.js), so nothing
+ *  is ever clipped. Returns {styleId: line} for every style that ends up
+ *  exact, its own or inherited. */
+const EXACT = /^(Normal|FootnoteText|Bibliography|Abstract|Caption|TableCaption|SubCaption|TOC\d|TableofFigures|TableText)$/;
+function exactLines(list) {
+  for (const s of list) {
+    const sp = s.p && s.p.spacing;
+    if (EXACT.test(s.id) && sp && sp.line && sp.line >= (s.f.size || 0) * 0.95) sp.rule = 'exact';
+  }
+  const by = new Map(list.map((s) => [s.id, s]));
+  const line = (s, n = 0) => (s.p && s.p.spacing && s.p.spacing.line != null ? (s.p.spacing.rule === 'exact' ? s.p.spacing.line : null) : s.basedOn && by.has(s.basedOn) && n < 9 ? line(by.get(s.basedOn), n + 1) : null);
+  const out = {};
+  for (const s of list) if (!s.type || s.type === 'paragraph') { const l = line(s); if (l) out[s.id] = l; }
+  return out;
+}
+
 export function buildStyles(conv, pdf) {
   const body = { family: conv.bodyFamily, size: conv.bodySize };
   const pitch = conv.para.pitch;
@@ -78,8 +108,25 @@ export function buildStyles(conv, pdf) {
     const opens = (kind === 'chapter' || kind === 'part') && (m.atTop || !conv.measured[`h:${kind}`]);
     if (opens && !conv.measured.chapterLabel) st.p.pageBreakBefore = true;
     if (opens && conv.measured.chapterLabel) conv.chapterLabelBreak = true;
+    // two kinds on one level (a \part in an article lands on Heading1 with
+    // \section): one style per id, the kind that truly sits there wins
+    const at = list.findIndex((x) => x.id === `Heading${lvl}`);
+    if (at >= 0) { if (lvl === LEVEL[kind] - (conv.hasParts ? -1 : conv.hasChapters ? 0 : 1) + 1) list.splice(at, 1); else continue; }
     add(`Heading${lvl}`, `heading ${lvl}`, { ...st, next: 'Normal', ui: 9 });
   }
+  // the levels this document does not use, too: Word's Styles pane then holds
+  // every heading, ready for whoever goes on writing in Word
+  for (let lvl = 1; lvl <= 6; lvl++) {
+    if (list.some((x) => x.id === `Heading${lvl}`)) continue;
+    const kind = Object.keys(LEVEL).find((k) => conv.wordLevel(k) === lvl && LEVEL[k] >= 0) || 'subparagraph';
+    const m = M(`h:${kind}`) || { family: body.family, size: Math.round(body.size * STD_SIZE[kind] * 10) / 10, bold: LEVEL[kind] < 4, before: pitch * 2.5, after: pitch * 1.5 };
+    const st = look(m, { p: { keepNext: true, keepLines: true, outline: lvl - 1 } });
+    if (LEVEL[kind] >= 4) st.p.spacing.after = 0;
+    add(`Heading${lvl}`, `heading ${lvl}`, { ...st, next: 'Normal', ui: 9 });
+  }
+  // in level order, as Word lists them
+  const hs = list.filter((x) => /^Heading\d$/.test(x.id)).sort((a, b) => a.id.localeCompare(b.id));
+  list.splice(1, list.length - 1, ...hs, ...list.slice(1).filter((x) => !/^Heading\d$/.test(x.id)));
   if (conv.measured.chapterLabel) add('ChapterLabel', 'Chapter Label', { ...look(M('chapterLabel'), { p: { keepNext: true, pageBreakBefore: !!conv.chapterLabelBreak } }), custom: true, next: 'Normal' });
 
   // title block
@@ -114,7 +161,9 @@ export function buildStyles(conv, pdf) {
   add('Figure', 'Figure', { p: { jc: 'center', keepNext: true, spacing: { before: pitch / 2, after: pitch / 4 }, ind: { firstLine: 0 } }, custom: true });
 
   // notes
-  const fsize = conv.styles?.footnote?.size || Math.round(body.size * 0.8 * 10) / 10;
+  // \footnotesize of the class (9 pt under an 11 pt body), scaled to the body
+  const fz = conv.sizes && conv.sizes.footnotesize ? conv.sizes.footnotesize * body.size / conv.sizes.normalsize : body.size * 0.8;
+  const fsize = conv.styles?.footnote?.size || Math.round(fz * 10) / 10;
   add('FootnoteText', 'footnote text', { f: { size: fsize }, p: { jc: 'both', spacing: { line: fsize * 1.2, rule: 'atLeast', after: 0 }, ind: { firstLine: 0 } }, ui: 99 });
   list.push({ id: 'FootnoteReference', name: 'footnote reference', type: 'character', f: { va: 'superscript' }, ui: 99 });
 
@@ -147,5 +196,8 @@ export function buildStyles(conv, pdf) {
   add('Footer', 'footer', { f: conv.pageNumberFont || {}, p: { jc: 'center', ind: { firstLine: 0 } }, ui: 99 });
   add('Header', 'header', { p: { jc: 'left', ind: { firstLine: 0 }, spacing: { before: 0, after: 0 } }, ui: 99 });
   list.push({ id: 'Hyperlink', name: 'Hyperlink', type: 'character', f: {}, ui: 99 });
-  return { body, lang: conv.wordLang, list };
+  list.push({ id: 'Strong', name: 'Strong', type: 'character', f: { b: true }, ui: 22 });
+  list.push({ id: 'Emphasis', name: 'Emphasis', type: 'character', f: { i: true }, ui: 20 });
+  explicitFonts(list, body);
+  return { body, lang: conv.wordLang, list, exact: exactLines(list) };
 }

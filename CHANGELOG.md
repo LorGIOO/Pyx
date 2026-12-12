@@ -2,6 +2,46 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.8.1] — 2026-12-12
+
+### Añadido
+
+- **`\celda` sigue a su celda siempre**: si borras o añades filas o columnas
+  en Excel, o cortas la celda y la pegas en otro sitio de la hoja, Pyx
+  encuentra dónde está ahora y **reescribe la referencia en tu código**
+  (`\celda{D44}` pasa a `\celda{D43}`), en todos los archivos del proyecto,
+  abiertos o no. Ya no hace falta revisar cada `\celda` a mano después de
+  cambiar el Excel. Pyx recuerda de cada celda su valor, el rótulo de su fila
+  y la cabecera de su columna, y la vuelve a encontrar aunque la hoja sea
+  grande y el cambio pequeño. Además, al **guardar el libro en Excel** el
+  documento se compila solo y las referencias se actualizan en el momento,
+  aunque no tengas activada la compilación al escribir.
+- **Guardar el PDF automáticamente**: nueva opción en *Configuración →
+  Compilación → El PDF*: «Guardar el PDF junto al documento al compilar».
+  Activada, cada compilación deja `documento.pdf` junto a tu `.pltx`/`.tex`;
+  desactivada (por defecto), todo sigue como antes: lo descargas desde el
+  visor.
+
+### Mejorado
+
+- **Word: todos los estilos en el panel de Estilos**: el `.docx` trae siempre
+  Título 1 a Título 6 (también los niveles que tu documento no usa), Strong,
+  Emphasis y el resto de estilos de texto, y cada estilo de párrafo dice su
+  **letra y su tamaño** de forma explícita, así que en Word puedes abrir
+  «Modificar estilo» y ver y cambiar los valores reales.
+- **Word: interlineado y tamaños como en el PDF**: el texto, las notas al pie,
+  los pies de figura, la bibliografía y los índices usan el **interlineado
+  exacto de LaTeX** (antes Word lo abría según la letra; con Latin Modern,
+  15,6 pt donde LaTeX pone 13,6 pt). Los párrafos con fórmulas, imágenes o
+  letra más grande se abren lo necesario, así que nada se recorta. Las notas
+  al pie usan el `\footnotesize` real de la clase (9 pt con cuerpo de 11 pt).
+  Comprobado con artículos, informes, libros, KOMA-Script y un trabajo real.
+
+### Corregido
+
+- Word: una `\part` y una `\section` en el mismo nivel ya no crean dos
+  estilos «Título 1».
+
 ## [2.8.0] — 2026-12-11
 
 ### Añadido

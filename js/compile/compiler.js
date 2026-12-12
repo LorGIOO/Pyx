@@ -5,7 +5,7 @@ import { state, activeDoc } from '../core/state.js';
 import { getDocContent, getViewOfDoc } from '../editor/setup.js';
 import {
   writeTextFile, readTextFile, readDir, pathExists, compileLatex, emitToWindow,
-  pltxRead, fileStamps, buildDirFor, createDir, compileCancel, readSources, sheetValues, sheetTrack, pltxWrite,
+  pltxRead, fileStamps, buildDirFor, createDir, compileCancel, readSources, sheetValues, sheetTrack, pltxWrite, copyFile,
 } from '../core/platform.js';
 import { sheetRequests, resolveSheets, gridTeX, requestKey, documentLocale, setLocaleHint } from './sheets.js';
 import { rewriteFile } from './sheet-anchors.js';
@@ -25,7 +25,7 @@ import {
   execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry,
   saveNotebookValues, notebookNote, nsHasRun, captureScope, scopeCurrent, takeLinkProblems,
 } from '../editor/cell-runner.js';
-import { setLinkWatch } from '../editor/link-watch.js';
+import { setLinkWatch, setSheetWatch } from '../editor/link-watch.js';
 import { executePlan } from '../editor/dep-plan.js';
 import { scopeExpressions, applyScopeTags, occurrencesOf, stripScopeTag } from './py-scope.js';
 import { setScopedValues, refreshGhostIn } from '../editor/py-ghost.js';
@@ -695,6 +695,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       ? (sheetRequests(files.get(rootPath).content).reqs[0]?.link
         || sheetRequests(files.get(rootPath).content).last)
       : null;
+    if (!use.usesSheets) setSheetWatch([]);
     if (use.usesSheets) {
       const base = dirOf(rootPath);
       const absOf = (p) => (/^([a-zA-Z]:[\\/]|[\\/])/.test(p) ? p : joinPath(base, p));
@@ -729,6 +730,9 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
           else if (m && m.error) problems += `\n[${baseName(file)}] \\celda{${r.ref}}: ${m.error}`;
         });
       }));
+      // from here on these workbooks are watched: saved from Excel, the
+      // document follows its cells without waiting for another compile
+      setSheetWatch([...groups.keys()].map((g) => g.split('\u0000')[0]));
       const anchorFailed = new Set(); // groups whose files could not be rewritten
       if (moved.size) {
         const byPath = new Map();
@@ -1093,6 +1097,17 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // TeXstudio-style: pdf_path is only set when THIS run wrote a PDF, so show
     // it even if TeX recovered from errors — they stay listed in the log panel.
     if (res.pdf_path) {
+      // Settings → Compile → «Save the PDF next to the document»: a copy with
+      // the main document's name, in its folder (never over the document)
+      if (general.autoSavePdf) {
+        const dest = rootPath.replace(/\.(pltx|tex)$/i, '') + '.pdf';
+        if (!samePath(dest, res.pdf_path) && !samePath(dest, rootPath)) {
+          copyFile(res.pdf_path, dest).catch((e) => {
+            // usually the PDF is open in a reader that locks it (Acrobat)
+            state.lastLog = `${state.lastLog || ''}\n${t(`Aviso: no se pudo guardar el PDF en ${dest} (¿está abierto en otro programa?): ${String((e && e.message) || e)}`, `Warning: could not save the PDF to ${dest} (is it open in another program?): ${String((e && e.message) || e)}`)}`;
+          });
+        }
+      }
       C.lastPdfPath = res.pdf_path;
       state.lastPdfPath = res.pdf_path; // forward search reads this
       // Hosting: the collaborators get it too, whatever this window shows.

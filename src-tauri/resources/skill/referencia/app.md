@@ -56,7 +56,11 @@ Proyecto/
 **Carpeta de trabajo**: `%LOCALAPPDATA%\Pyx\build\<nombre>-<huella>\` (en Linux `~/.cache/Pyx`,
 en macOS `~/Library/Caches/Pyx`). Ahí están el PDF, el `.log`, el `.aux`, el SyncTeX, los
 `.build.tex` y `pyx-mapas.json`. Se empaqueta dentro del `.pltx` al guardar. Para exportar el
-PDF hay una acción explícita (copia).
+PDF hay una acción explícita (copia: «Guardar una copia del PDF» del visor). **2.8.1**: con
+*Configuración → Compilación → El PDF → «Guardar el PDF junto al documento al compilar»*
+(`autoSavePdf`, apagado por defecto) cada compilación copia el PDF junto al documento principal
+con su nombre (`Informe.pltx` → `Informe.pdf`); si está bloqueado por otro programa, solo avisa
+en el registro.
 
 ### Modos
 

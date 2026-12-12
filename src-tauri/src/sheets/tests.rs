@@ -198,3 +198,69 @@ fn track_follows_a_column_inserted_in_the_file() {
     assert!(again[0].moved.is_none());
     let _ = std::fs::remove_file(photos_file(&proj, &path));
 }
+
+fn csv_rows(rows: &[Vec<String>]) -> String {
+    rows.iter().map(|r| r.join(";")).collect::<Vec<_>>().join("\n") + "\n"
+}
+
+/// A sheet like a real one: a header row and `n` rows «Elemento i;v;w».
+fn sheet(n: usize, skip: Option<usize>) -> Vec<Vec<String>> {
+    let mut v = vec![vec!["Nombre".into(), "Valor".into(), "Peso".into()]];
+    for i in 1..=n {
+        if Some(i) == skip {
+            continue;
+        }
+        v.push(vec![format!("Elemento {i}"), format!("{},5", i * 7), format!("{}", i * 3 + 1)]);
+    }
+    v
+}
+
+fn track_case(name: &str, before: &str, after: &str, refs: &[&str]) -> Vec<Track> {
+    let p = tmp(name);
+    std::fs::write(&p, before).unwrap();
+    let path = p.to_string_lossy().to_string();
+    let proj = format!("proj-{name}-{}", std::process::id());
+    let refs: Vec<String> = refs.iter().map(|s| s.to_string()).collect();
+    track(&proj, &path, None, &refs, true).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::fs::write(&p, after).unwrap();
+    let t = track(&proj, &path, None, &refs, false).unwrap();
+    let _ = std::fs::remove_file(photos_file(&proj, &path));
+    t
+}
+
+#[test]
+fn a_cell_follows_a_row_deleted_above_it() {
+    // \celda{B44} with row 10 deleted: B43
+    let t = track_case("borrar.csv", &csv_rows(&sheet(60, None)), &csv_rows(&sheet(60, Some(9))), &["B44", "C5"]);
+    assert_eq!(t[0].moved.as_deref(), Some("B43"));
+    assert!(t[1].moved.is_none() && t[1].error.is_empty());
+}
+
+#[test]
+fn a_cell_follows_a_small_change_in_a_large_sheet() {
+    // 900 rows; one deleted and one inserted lower down: the sheet keeps its
+    // size and almost every cell its place, but the cell between them moved
+    let mut after = sheet(900, Some(20));
+    after.insert(60, vec!["Nueva".into(), "1,1".into(), "2".into()]);
+    let t = track_case("grande.csv", &csv_rows(&sheet(900, None)), &csv_rows(&after), &["B40", "B800"]);
+    assert_eq!(t[0].moved.as_deref(), Some("B39"));
+    assert!(t[1].moved.is_none());
+}
+
+#[test]
+fn a_cell_cut_and_pasted_elsewhere_is_found_again() {
+    // the block «Total» moved from E2:F3 to H10:I11
+    let before = "Nombre;Valor;;;Concepto;Importe\nA;1;;;Total;123,45\nB;2;;;IVA;21\n";
+    let after = "Nombre;Valor\nA;1\nB;2\n;;\n;;\n;;\n;;\n;;\n;;\n;;;;;;;Concepto;Importe\n;;;;;;;Total;123,45\n;;;;;;;IVA;21\n";
+    let t = track_case("mover.csv", before, after, &["F2", "$F$3", "B2"]);
+    assert_eq!(t[0].moved.as_deref(), Some("I11"));
+    assert_eq!(t[1].moved.as_deref(), Some("$I$12"));
+    assert!(t[2].moved.is_none());
+}
+
+#[test]
+fn a_value_edited_in_place_does_not_move_its_cell() {
+    let t = track_case("editar.csv", &csv_rows(&sheet(30, None)), &csv_rows(&sheet(30, None)).replace("70,5", "99,9"), &["B11"]);
+    assert!(t[0].moved.is_none() && t[0].error.is_empty());
+}

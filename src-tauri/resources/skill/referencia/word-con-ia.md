@@ -61,6 +61,12 @@ No conviertas nada hasta haber leído el proyecto entero. Haz un inventario:
 
 - **Estilos, no formato suelto**: Título 1/2/3 numerados como en el PDF, Normal con la fuente,
   tamaño, interlineado y sangría medidos, Descripción para rótulos, TDC 1…n para el índice.
+  Define **todos** los estilos (Título 1–6 aunque no se usen, Strong, Emphasis…) con fuente y
+  tamaño **explícitos** en cada uno, para que la persona los vea y cambie en el panel de Estilos.
+- **Interlineado exacto** (`w:lineRule="exact"`) con el de LaTeX en el texto: con «al menos»
+  Word abre la línea según la fuente (Latin Modern: 15,6 pt a 11 pt, LaTeX 13,6 pt). En párrafos
+  con fórmulas o imágenes, «al menos» para que no se recorten. Comprueba tamaños e interlineado
+  midiendo el PDF original y el Word renderizado.
 - **Índices** como campos de Word (`TOC \o "1-3" \h`, `TOC \c "Tabla"`), que se actualizan con F9.
 - **Referencias**: marcadores en cada etiqueta y campos `REF`/`PAGEREF`; rótulos con `SEQ` y el
   nombre que imprime el PDF («Tabla», «Cuadro», «Figura»). Nunca «??».

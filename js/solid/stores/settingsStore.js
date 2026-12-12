@@ -220,6 +220,8 @@ export const GENERAL_SECTIONS = {
     defaultEngine: '',
     // Ctrl+S also compiles and brings the viewer up (docStore.js).
     compileOnSave: true,
+    // every compile also copies the PDF next to the main document (compiler.js)
+    autoSavePdf: false,
     // \FloatBarrier before every section heading: figures and tables stay
     // in the section they were written in (latex-bridge.js safetyPreamble).
     floatBarrier: true,

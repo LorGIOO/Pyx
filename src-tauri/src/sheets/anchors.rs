@@ -45,6 +45,119 @@ pub(crate) struct Photo {
 pub(crate) struct Photos {
     pub(crate) stamp: String,
     pub(crate) sheets: HashMap<String, Photo>,
+    /// What each placed cell is, beyond its address («Hoja1!D44» → mark):
+    /// the cell is found again by it when the rows and columns alone cannot
+    /// say where it went (cut and pasted elsewhere, the sheet rearranged).
+    #[serde(default)]
+    pub(crate) marks: HashMap<String, Mark>,
+}
+
+/// A placed cell, as it was at the last look: its value, the label of its
+/// row (the nearest text to its left) and the header of its column (the
+/// nearest text above), and whether its value was the only one like it.
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone, Debug, PartialEq)]
+pub(crate) struct Mark {
+    pub(crate) h: Option<u64>,
+    pub(crate) rl: Option<u64>,
+    pub(crate) ch: Option<u64>,
+    pub(crate) uniq: bool,
+}
+
+/// A text that names a row or a column (not a number).
+fn label_hash(v: &Value) -> Option<u64> {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() || t.replace([',', '.', ' ', '-', '+', '%'], "").chars().all(|c| c.is_ascii_digit()) {
+                None
+            } else {
+                Some(fnv(t.to_lowercase().as_bytes()))
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn row_label(g: &Grid, r: u32, c: u32) -> Option<u64> {
+    (1..c).rev().find_map(|cc| g.get(&(r, cc)).and_then(label_hash))
+}
+
+pub(crate) fn col_header(g: &Grid, r: u32, c: u32) -> Option<u64> {
+    (1..r).rev().find_map(|rr| g.get(&(rr, c)).and_then(label_hash))
+}
+
+pub(crate) fn mark_of(g: &Grid, r: u32, c: u32) -> Mark {
+    let h = g.get(&(r, c)).and_then(value_hash);
+    let uniq = h.is_some_and(|h| g.values().filter(|v| value_hash(v) == Some(h)).count() == 1);
+    Mark { h, rl: row_label(g, r, c), ch: col_header(g, r, c), uniq }
+}
+
+/// Where the cell `mark` describes is in `g`, starting from `guess` (where
+/// the rows and columns say it went; None if they say it was deleted).
+/// Order: its value still there → there; its row label and column header
+/// still there (the value was edited) → there; the same value elsewhere with
+/// the same labels, or a value that was and is unique → there; the crossing
+/// of the row with its label and the column with its header → there.
+pub(crate) fn refind(g: &Grid, mark: &Mark, guess: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    let labels_ok = |r: u32, c: u32| {
+        let a = mark.rl.is_none() || row_label(g, r, c) == mark.rl;
+        let b = mark.ch.is_none() || col_header(g, r, c) == mark.ch;
+        a && b && (mark.rl.is_some() || mark.ch.is_some())
+    };
+    if let Some((r, c)) = guess {
+        let here = g.get(&(r, c)).and_then(value_hash);
+        if mark.h.is_some() && here == mark.h {
+            return guess;
+        }
+        if labels_ok(r, c) {
+            return guess;
+        }
+    }
+    if let Some(h) = mark.h {
+        let mut same: Vec<(u32, u32)> = g.iter().filter(|(_, v)| value_hash(v) == Some(h)).map(|(k, _)| *k).collect();
+        same.sort_unstable();
+        let labelled: Vec<(u32, u32)> = same.iter().copied().filter(|&(r, c)| labels_ok(r, c)).collect();
+        if labelled.len() == 1 {
+            return Some(labelled[0]);
+        }
+        if mark.uniq && same.len() == 1 {
+            return Some(same[0]);
+        }
+    }
+    if let (Some(rl), Some(ch)) = (mark.rl, mark.ch) {
+        let mut rows: Vec<u32> = g.iter().filter(|(_, v)| label_hash(v) == Some(rl)).map(|((r, _), _)| *r).collect();
+        let mut cols: Vec<u32> = g.iter().filter(|(_, v)| label_hash(v) == Some(ch)).map(|((_, c), _)| *c).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        cols.sort_unstable();
+        cols.dedup();
+        if rows.len() == 1 && cols.len() == 1 {
+            let (r, c) = (rows[0], cols[0]);
+            if row_label(g, r, c) == Some(rl) && col_header(g, r, c) == Some(ch) {
+                return Some((r, c));
+            }
+        }
+    }
+    guess
+}
+
+fn mark_key(sheet: &str, r: &str) -> String {
+    let cells = r.rsplit('!').next().unwrap_or(r);
+    format!("{}!{}", sheet.to_lowercase(), cells.replace('$', "").trim().to_uppercase())
+}
+
+/// The address `r` (as written: sheet prefix and `$` kept) pointing at (row, col).
+fn readdress(r: &str, row: u32, col: u32) -> String {
+    let (prefix, cell) = match r.rfind('!') {
+        Some(i) => (&r[..=i], &r[i + 1..]),
+        None => ("", r),
+    };
+    let p = cell.trim();
+    let dcol = p.starts_with('$');
+    let body = p.trim_start_matches('$');
+    let letters: String = body.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let drow = body[letters.len()..].starts_with('$');
+    format!("{prefix}{}{}{}{}", if dcol { "$" } else { "" }, col_letters(col), if drow { "$" } else { "" }, row)
 }
 
 pub(crate) fn photo_of(grid: &Grid) -> Photo {
@@ -356,19 +469,42 @@ pub fn track(project: &str, path: &str, sheet: Option<String>, refs: &[String], 
             out.push(Track::default());
             continue;
         };
-        if photos.stamp != now && !shifts.contains_key(&name) {
+        if photos.stamp == now {
+            out.push(Track::default());
+            continue;
+        }
+        if !shifts.contains_key(&name) {
             let sh = match (photos.sheets.get(&name), book.sheets.get(&name)) {
                 (Some(old), Some(grid)) => shift_between(old, &photo_of(grid)),
                 _ => None,
             };
             shifts.insert(name.clone(), sh);
         }
-        out.push(match shifts.get(&name).and_then(|s| s.as_ref()) {
-            Some(sh) => match moved_ref(r.trim(), sh) {
-                Ok(m) => Track { moved: m, error: String::new() },
-                Err(e) => Track { moved: None, error: e },
-            },
-            None => Track::default(),
+        let by_shift = match shifts.get(&name).and_then(|s| s.as_ref()) {
+            Some(sh) => moved_ref(r.trim(), sh),
+            None => Ok(None),
+        };
+        // a single cell with a mark: checked (and found again) by what it is
+        let single = !r.contains(':');
+        let mark = photos.marks.get(&mark_key(&name, r));
+        let grid = book.sheets.get(&name);
+        if let (true, Some(mark), Some(grid)) = (single, mark, grid) {
+            let here = cell_pos(r.rsplit('!').next().unwrap_or(r).trim().replace('$', "").as_str());
+            let guess = match &by_shift {
+                Ok(Some(m)) => cell_pos(m.rsplit('!').next().unwrap_or(m).replace('$', "").as_str()),
+                Ok(None) => here,
+                Err(_) => None,
+            };
+            match refind(grid, mark, guess) {
+                Some((nr, nc)) if Some((nr, nc)) != here => out.push(Track { moved: Some(readdress(r.trim(), nr, nc)), error: String::new() }),
+                Some(_) => out.push(Track::default()),
+                None => out.push(Track { moved: None, error: by_shift.err().unwrap_or_default() }),
+            }
+            continue;
+        }
+        out.push(match by_shift {
+            Ok(m) => Track { moved: m, error: String::new() },
+            Err(e) => Track { moved: None, error: e },
         });
     }
     if commit {
@@ -377,6 +513,28 @@ pub fn track(project: &str, path: &str, sheet: Option<String>, refs: &[String], 
         names.sort();
         names.dedup();
         let mut changed = photos.stamp != now;
+        // the marks of the cells the document places now (and none of the
+        // addresses of those sheets it no longer places)
+        let placed: std::collections::HashSet<String> = refs.iter().filter_map(|r| sheet_of(r).map(|n| mark_key(&n, r))).collect();
+        let sheets_here: std::collections::HashSet<String> = refs.iter().filter_map(|r| sheet_of(r).map(|n| format!("{}!", n.to_lowercase()))).collect();
+        let before = photos.marks.len();
+        photos.marks.retain(|k, _| placed.contains(k) || !sheets_here.iter().any(|p| k.starts_with(p.as_str())));
+        if photos.marks.len() != before {
+            changed = true;
+        }
+        for r in refs {
+            let Some(name) = sheet_of(r) else { continue };
+            if r.contains(':') {
+                continue;
+            }
+            let (Some(g), Some((row, col))) = (book.sheets.get(&name), cell_pos(r.rsplit('!').next().unwrap_or(r).trim().replace('$', "").as_str())) else { continue };
+            let m = mark_of(g, row, col);
+            let k = mark_key(&name, r);
+            if photos.marks.get(&k) != Some(&m) {
+                photos.marks.insert(k, m);
+                changed = true;
+            }
+        }
         for n in names {
             if let Some(g) = book.sheets.get(&n) {
                 if changed || !photos.sheets.contains_key(&n) {

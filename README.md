@@ -64,7 +64,7 @@ Celdas de Python como en Jupyter, con su salida debajo: tablas de pandas, gráfi
 
 **Llevar al PDF**
 
-`\py{}` escribe un valor, `\pyif{}` elige un texto. `tabletex()` y `figtex()` convierten una tabla o una gráfica en LaTeX. Las celdas `%%render` de handcalcs muestran el desarrollo del cálculo. `\hoja{}` y `\celda{}` (o `\sheet{}` y `\cell{}`) colocan celdas de Excel o CSV, sin Python y tal como se ven en Excel: sus decimales, miles, fechas y unidades. Si insertas filas o columnas en Excel, la referencia sigue a su celda. Una celda vacía o con error no escribe nada y el editor te avisa.
+`\py{}` escribe un valor, `\pyif{}` elige un texto. `tabletex()` y `figtex()` convierten una tabla o una gráfica en LaTeX. Las celdas `%%render` de handcalcs muestran el desarrollo del cálculo. `\hoja{}` y `\celda{}` (o `\sheet{}` y `\cell{}`) colocan celdas de Excel o CSV, sin Python y tal como se ven en Excel: sus decimales, miles, fechas y unidades. Si insertas o borras filas o columnas en Excel, o cortas y pegas la celda en otro sitio, Pyx la encuentra y reescribe la referencia en tu código en cuanto guardas el libro. Una celda vacía o con error no escribe nada y el editor te avisa.
 
 </td></tr>
 <tr><td valign="top">
@@ -109,7 +109,7 @@ Si no tienes Python o LaTeX, Pyx los prepara en su carpeta con un clic, sin toca
 
 **Guardar como Word**
 
-Un botón convierte el documento a `.docx` sin plantillas: toma del PDF página, márgenes, fuentes, colores, numeración de páginas y páginas en blanco. Conserva estilos, índices que se actualizan, referencias vivas, ecuaciones editables de Word (también en tablas), tablas centradas con líneas continuas, figuras TikZ a alta resolución y la bibliografía.
+Un botón convierte el documento a `.docx` sin plantillas: toma del PDF página, márgenes, fuentes, colores, numeración de páginas y páginas en blanco. Todos los estilos quedan en el panel de Estilos de Word con su letra y su tamaño, y el interlineado es el exacto de LaTeX. Conserva índices que se actualizan, referencias vivas, ecuaciones editables de Word (también en tablas), tablas centradas con líneas continuas, figuras TikZ a alta resolución y la bibliografía.
 
 </td><td valign="top">
 

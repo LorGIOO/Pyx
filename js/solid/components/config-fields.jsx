@@ -427,6 +427,12 @@ export const FIELDS = () => [
       'Off, saving only saves; compile with "Compile & view" or, if enabled, as you type.'],
   },
   {
+    cat: 'compile', sec: ['El PDF', 'The PDF'], key: 'autoSavePdf', type: 'check',
+    label: 'Guardar el PDF junto al documento al compilar', en: 'Save the PDF next to the document on every compile',
+    hint: ['Activado, cada compilación que da un PDF lo copia en la carpeta del documento principal con su mismo nombre («Informe.pltx» → «Informe.pdf»), siempre al día. Desactivado (como hasta ahora), el PDF vive en la carpeta de trabajo de Pyx y lo guardas tú cuando quieras con «Guardar una copia del PDF» del visor.',
+      'On, every compile that gives a PDF copies it into the main document\'s folder with the same name («Report.pltx» → «Report.pdf»), always up to date. Off (as before), the PDF lives in Pyx\'s working folder and you save it whenever you want with the viewer\'s «Save a copy of the PDF».'],
+  },
+  {
     cat: 'compile', sec: ['Figuras y tablas', 'Figures and tables'], key: 'floatBarrier', type: 'check',
     label: 'Las figuras y tablas no pasan de su apartado', en: 'Figures and tables never drift past their section',
     hint: ['LaTeX coloca cada figura donde mejor le cabe, y una que no entra en la página puede acabar DESPUÉS del título del apartado siguiente (el texto «se adelanta» a la imagen). Con esto activado, antes de cada \\section, \\subsection y \\subsubsection se colocan todas las figuras y tablas pendientes (paquete placeins, \\FloatBarrier), de modo que el orden del PDF es el del documento. Desactívalo si prefieres el comportamiento estándar de LaTeX.',

@@ -1,0 +1,80 @@
+name: App en Windows
+
+# Construye el instalador, lo instala en un Windows limpio y maneja la app de
+# verdad (test/e2e/windows-app.mjs). Se lanza a mano, antes de publicar:
+# Actions → App en Windows → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      guion:
+        description: 'Otro guion en lugar del del repositorio (gzip + base64).'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # El instalador solo se vuelve a construir si cambia el código de la app.
+      - name: Instalador ya construido
+        id: hecho
+        uses: actions/cache@v5
+        with:
+          path: src-tauri/target/release/bundle/nsis
+          key: nsis-${{ hashFiles('js/**', 'styles/**', 'public/**', 'index.html', 'package-lock.json', 'src-tauri/src/**', 'src-tauri/python/**', 'src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json') }}
+
+      - name: Configurar Rust
+        if: steps.hecho.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Caché de Rust
+        if: steps.hecho.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Construir el instalador
+        if: steps.hecho.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npx tauri build --bundles nsis
+
+      - name: LaTeX (TinyTeX)
+        id: tex
+        uses: actions/cache@v5
+        with:
+          path: C:\TinyTeX
+          key: tinytex-1
+
+      - name: Instalar TinyTeX
+        if: steps.tex.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/rstudio/tinytex-releases/releases/download/daily/TinyTeX-1.zip -OutFile $env:TEMP\t.zip
+          Expand-Archive $env:TEMP\t.zip C:\
+          $tl = (Get-ChildItem C:\TinyTeX\bin -Directory | Select-Object -First 1).FullName
+          & "$tl\tlmgr.bat" install babel-spanish hyphen-spanish collection-latexrecommended collection-xetex collection-pictures siunitx multirow makecell tabularray todonotes placeins titlesec tcolorbox enumitem float subfiles cleveref lastpage adjustbox biblatex biber csquotes synctex fancyhdr
+
+      - name: Probar la app
+        shell: bash
+        env:
+          GUION: ${{ inputs.guion }}
+        run: |
+          powershell -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force" || true
+          src-tauri/target/release/bundle/nsis/*-setup.exe //S
+          mkdir -p "$RUNNER_TEMP/prueba" && cd "$RUNNER_TEMP/prueba"
+          cp "$GITHUB_WORKSPACE/test/e2e/windows-app.mjs" . 2>/dev/null || true
+          if [ -n "$GUION" ]; then printf %s "$GUION" | base64 -d | gzip -d > windows-app.mjs; fi
+          npm init -y >/dev/null && npm i playwright-core >/dev/null
+          node windows-app.mjs

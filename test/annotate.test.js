@@ -91,3 +91,47 @@ describe('anotaciones: editar, borrar por partes y variantes', () => {
     expect(paths.filter((p) => p.fill).length).toBe(2);
   });
 });
+
+import { noteBox, onNoteIcon, moveMark, markTexts } from '../js/pdf/annot-geom.js';
+import { annotatedPdf } from '../js/pdf/annot-export.js';
+import { PDFDocument, PDFName } from 'pdf-lib';
+
+describe('comentarios del PDF', () => {
+  const page = { pw: 595, ph: 842 };
+  it('la tarjeta no se sale de la página en ningún sitio', () => {
+    for (const str of ['Sí', 'una frase bastante larga para que ocupe varias líneas '.repeat(6)]) {
+      for (const x of [9, 300, 586]) for (const y of [9, 400, 833]) {
+        const [bx, by, w, h] = noteBox({ t: 'note', x, y, str, at: 1, ...page });
+        expect(bx).toBeGreaterThanOrEqual(4);
+        expect(by).toBeGreaterThanOrEqual(4);
+        expect(bx + w).toBeLessThanOrEqual(591);
+        expect(by + h).toBeLessThanOrEqual(838);
+      }
+    }
+  });
+  it('sobre un texto: se resalta, lleva su icono y se encuentra por los dos', () => {
+    const a = { t: 'mark', k: 'hl', c: '#ffd400', rects: [[100, 100, 80, 12]], txt: 'viga', str: 'Revisar', closed: true, ...page };
+    expect(markPaths(a).map((p) => p.ink)).toEqual([true, false]);
+    expect(onNoteIcon(a, 181, 98)).toBe(true);
+    expect(hitTest(a, 181, 98, 0)).toBe(true);
+    expect(hitTest(a, 220, 104, 0)).toBe(false); // folded: its card is not there
+    expect(hitTest({ ...a, closed: undefined }, 220, 104, 0)).toBe(true);
+    expect(markTexts(a)).toEqual([]);
+    moveMark(a, 5, 0);
+    expect(a.free).toBe(true);
+  });
+  it('en la copia del PDF van como comentarios que leen otros lectores', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([595, 842]);
+    const mark = { t: 'mark', k: 'hl', c: '#ffd400', rects: [[100, 100, 80, 12]], txt: 'viga', str: 'Revisar €', by: 'Ana', at: 1e12, closed: true, done: true, re: [{ str: 'Hecho', at: 1e12 }] };
+    const note = { t: 'note', c: '#e23b3b', x: 50, y: 50, str: 'Al margen' };
+    const out = await PDFDocument.load(await annotatedPdf(await doc.save(), { marks: { 1: [mark, note] }, sizes: { 1: { w: 595, h: 842 } } }));
+    const list = out.getPage(0).node.Annots().asArray().map((ref) => out.context.lookup(ref));
+    const get = (d, k) => d.lookup(PDFName.of(k));
+    expect(list.map((d) => String(get(d, 'Subtype')))).toEqual(['/Highlight', '/Text', '/Text', '/Text']);
+    expect(get(list[0], 'Contents').decodeText()).toBe('Revisar €');
+    expect(get(list[0], 'T').decodeText()).toBe('Ana');
+    expect(get(list[0], 'QuadPoints').asArray().map(Number)).toEqual([100, 742, 180, 742, 100, 730, 180, 730]);
+    expect(String(list[1].get(PDFName.of('IRT')))).toBe(String(out.getPage(0).node.Annots().get(0)));
+  });
+});

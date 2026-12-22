@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Banco de pruebas del visor de PDF en un navegador real (lo usa
-     test/visual/viewer-shift.mjs con Playwright). No forma parte de la app. -->
+     test/visual/*.mjs con Playwright). No forma parte de la app. -->
 <html><head><meta charset="utf-8"><title>viewer lab</title>
 <link rel="stylesheet" href="/styles/styles.css">
 <style>html,body{margin:0;height:100%} #pane{position:absolute;inset:0;width:900px;height:700px}</style>
@@ -9,22 +9,30 @@
 <script type="module">
   import * as V from '/js/pdf/preview.js';
   import { PDFDocument, StandardFonts } from 'pdf-lib';
+  import * as A from '/js/pdf/annotate.js';
+  import * as S from '/js/solid/stores/previewStore.js';
   import { general } from '/js/solid/stores/settingsStore.js';
   V.setPreviewContainer(document.getElementById('pane'));
   // A report: A4 pages, and one A3 landscape plan in the middle.
-  async function makePdf(pages, tag) {
+  // `shift`: its text that much further down, as after writing above it.
+  async function makePdf(pages, tag, shift = 0) {
     const d = await PDFDocument.create();
     const f = await d.embedFont(StandardFonts.Helvetica);
+    // A white picture: what night mode must not touch.
+    const dot = Object.assign(document.createElement('canvas'), { width: 40, height: 40 });
+    Object.assign(dot.getContext('2d'), { fillStyle: '#fff' }).fillRect(0, 0, 40, 40);
+    const picture = await d.embedPng(dot.toDataURL());
     pages.forEach(([w, h], i) => {
       const p = d.addPage([w, h]);
-      p.drawText(`${tag} pagina ${i + 1}`, { x: 60, y: h - 80, size: 24, font: f });
+      p.drawText(`${tag} pagina ${i + 1}`, { x: 60, y: h - 80 - shift, size: 24, font: f });
       p.drawRectangle({ x: 40, y: 40, width: w - 80, height: h - 80, borderWidth: 2 });
+      p.drawImage(picture, { x: 60, y: 120, width: 120, height: 80 });
     });
     return d.save();
   }
   window.lab = {
-    V, general,
-    async load(spec, tag) { const b = await makePdf(spec, tag); await V.loadPdfBytes(b, 'informe.pdf'); },
+    V, A, S, general,
+    async load(spec, tag, shift) { const b = await makePdf(spec, tag, shift); await V.loadPdfBytes(b, 'informe.pdf'); },
     firstPageLeft() {
       const pane = document.getElementById('pane');
       const w = pane.querySelector('.pdf-page, [data-page], .pdf-sizer > div');

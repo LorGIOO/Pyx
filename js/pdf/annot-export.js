@@ -1,12 +1,13 @@
 // "Guardar una copia del PDF con las anotaciones": the review marks drawn INTO
 // a copy of the PDF, as real page content — any viewer shows them, and they
-// print.
+// print. Comments go in as PDF comments too, so a reader such as Acrobat lists
+// them with their author and date.
 //
 // The marks come from the same description the screen uses (annot-geom.js
 // markPaths / markTexts), so the copy shows what was drawn. pdf-lib is loaded
 // only when an export is asked for.
 
-import { markPaths, markTexts } from './annot-geom.js';
+import { markPaths, markTexts, isComment, bbox } from './annot-geom.js';
 
 const hex = (c) => {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(c || ''));
@@ -61,7 +62,7 @@ function wrap(font, str, size, width) {
 export async function annotatedPdf(bytes, data) {
   const {
     PDFDocument, StandardFonts, rgb, BlendMode, LineCapStyle,
-    pushGraphicsState, popGraphicsState, concatTransformationMatrix,
+    pushGraphicsState, popGraphicsState, concatTransformationMatrix, PDFHexString, PDFString,
   } = await import('pdf-lib');
   const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -112,6 +113,7 @@ export async function annotatedPdf(bytes, data) {
           const [r, g, b] = hex(t.box);
           const w = Math.max(...lines.map((l) => font.widthOfTextAtSize(l, size)), 20) + 8;
           const h = lines.length * lh + 5;
+          t.y = Math.max(4, Math.min(t.y, (vh - h) / sy - 2)); // never past the foot
           page.drawRectangle({
             x: (t.x - 3) * sx, y: vh - (t.y - 2) * sy - h, width: w, height: h,
             color: rgb(1 - (1 - r) * 0.16, 1 - (1 - g) * 0.16, 1 - (1 - b) * 0.16),
@@ -127,6 +129,37 @@ export async function annotatedPdf(bytes, data) {
       }
     }
     page.pushOperators(popGraphicsState());
+
+    // View point (points, y down) → page point, by the same matrix.
+    const at = (x, y) => { const X = x * sx, Y = vh - y * sy; return [m[0] * X + m[2] * Y + m[4], m[1] * X + m[3] * Y + m[5]]; };
+    const rectOf = (x0, y0, x1, y1) => {
+      const [a, b] = [at(x0, y0), at(x1, y1)];
+      return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    };
+    for (const a of marks.filter((x) => isComment(x) && x.str)) {
+      const rect = rectOf(...bbox({ ...a, closed: true }));
+      const when = PDFString.fromDate(new Date(a.at || Date.now()));
+      const add = (dict) => {
+        // The drawing is already on the page: an empty appearance, so that no
+        // reader paints its own on top.
+        const look = pdf.context.register(pdf.context.stream('', { Type: 'XObject', Subtype: 'Form', BBox: rect }));
+        const ref = pdf.context.register(pdf.context.obj({
+          Type: 'Annot', Rect: rect, C: hex(a.c), F: 4, P: page.ref, AP: { N: look }, ...dict,
+        }));
+        page.node.addAnnot(ref);
+        return ref;
+      };
+      const text = (str, by, date) => ({ Contents: PDFHexString.fromText(str), T: PDFHexString.fromText(by || 'Pyx'), M: date });
+      const main = add({
+        ...text(a.str, a.by, when),
+        ...(a.rects ? {
+          Subtype: { hl: 'Highlight', ul: 'Underline', st: 'StrikeOut' }[a.k],
+          QuadPoints: a.rects.flatMap(([x, y, w, h]) => [at(x, y), at(x + w, y), at(x, y + h), at(x + w, y + h)].flat()),
+        } : { Subtype: 'Text', Name: 'Comment' }),
+      });
+      for (const r of a.re || []) add({ ...text(r.str, r.by, PDFString.fromDate(new Date(r.at))), Subtype: 'Text', IRT: main });
+      if (a.done) add({ ...text('Completed', a.by, when), Subtype: 'Text', IRT: main, StateModel: PDFString.of('Review'), State: PDFString.of('Completed') });
+    }
   }
   return pdf.save();
 }

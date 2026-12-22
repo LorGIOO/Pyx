@@ -10,7 +10,7 @@ import {
   annotBarOpen, setAnnotBarOpen, annotTool, setAnnotTool, annotColor, setAnnotColor,
   annotWidth, setAnnotWidth, annotLineKind, setAnnotLineKind, annotHeads, setAnnotHeads,
   annotDash, setAnnotDash, annotRound, setAnnotRound, annotEraser, setAnnotEraser,
-  annotFont, setAnnotFont, annotSel,
+  annotFont, setAnnotFont, annotSel, commentsOpen,
 } from '../stores/previewStore.js';
 import {
   undo, redo, clearPage, clearAll, correctionsText, TEXT_TOOLS, applyStyle, hasAnnotations,
@@ -22,6 +22,7 @@ import {
 } from '../../core/platform.js';
 import { icons as ICO } from './ribbon/icons.js';
 import PdfOutline from './PdfOutline.jsx';
+import PdfComments from './PdfComments.jsx';
 import { createAnchoredPopup } from './createAnchoredPopup.js';
 import { t as tr } from '../../core/i18n.js';
 import { general, setGeneral } from '../stores/settingsStore.js';
@@ -105,7 +106,7 @@ const ANNOT_TOOLS = [
   { id: 'rect', icon: 'rect', title: () => tr('Recuadro (Mayús: cuadrado)', 'Rectangle (Shift: square)') },
   { id: 'ellipse', icon: 'ellipse', title: () => tr('Elipse (Mayús: círculo)', 'Ellipse (Shift: circle)') },
   { id: 'tbox', icon: 'tbox', title: () => tr('Cuadro de texto: clic donde va y escribe; doble clic con «Seleccionar» lo vuelve a editar', 'Text box: click where it goes and type; double-click with “Select” to edit it again') },
-  { id: 'note', icon: 'note', title: () => tr('Comentario: clic donde va; se escribe en la página (Ctrl+Intro termina). Un clic en su icono lo pliega y deja solo el icono; otro lo abre', 'Comment: click where it goes; you type on the page (Ctrl+Enter finishes). A click on its icon folds it to just the icon; another opens it') },
+  { id: 'note', icon: 'note', title: () => tr('Comentario: selecciona el texto al que se refiere (queda resaltado) o haz clic en un punto, y escribe (Ctrl+Intro termina). Queda su icono: al pasar por encima se lee, un clic lo deja abierto y otro lo pliega', 'Comment: select the text it is about (it gets highlighted) or click a spot, and type (Ctrl+Enter finishes). Its icon stays: hover to read it, click to keep it open, click again to fold it') },
   { id: 'eraser', icon: 'eraser', title: () => tr('Borrador: la marca entera o solo la parte que toca', 'Eraser: the whole mark or only the part it touches') },
   { id: 'laser', icon: 'laser', title: () => tr('Láser: señala con un trazo que se desvanece solo (no se guarda)', 'Laser: point with a stroke that fades by itself (not saved)') },
 ];
@@ -220,6 +221,7 @@ function AnnotBar() {
         {(t) => (
           <button class={`pv-btn${annotTool() === t.id ? ' active' : ''}`} title={withKey(t.title(), `annot.${t.id}`)}
             innerHTML={ic[t.icon]}
+            onMouseDown={(e) => e.preventDefault() /* the selection to mark stays */}
             onClick={() => runAction(`annot.${t.id}`)}></button>
         )}
       </For>
@@ -512,6 +514,8 @@ export default function PreviewPane() {
         <Btn icon={ic.draw} title={tr('Anotar / dibujar sobre el PDF', 'Annotate / draw on the PDF')} active={annotBarOpen()}
           disabled={!hasPdf()}
           cmd="annot.bar" />
+        <Btn icon={ic.note} title={tr('Comentarios: la lista, y mostrarlos u ocultarlos en las páginas', 'Comments: the list, and showing or hiding them on the pages')} active={commentsOpen()}
+          disabled={!hasPdf()} cmd="pdf.comments" />
         {/* \todo notes (todonotes): on a wider page, or hidden. Recompiles. */}
         <Btn icon={ic.todo} title={general.todoNotes === 'hidden'
           ? tr('Notas \\todo ocultas — pulsa para mostrarlas en una página más ancha', '\\todo notes hidden — click to show them on a wider page')
@@ -619,6 +623,7 @@ export default function PreviewPane() {
           </div>
         </Show>
         <div class={`preview-scroll tool-${tool()}${invert() ? ' pdf-invert' : ''}${annotTool() ? ` annot-active annot-tool-${annotTool()}` : ''}${TEXT_TOOLS.has(annotTool()) ? ' annot-text' : ''}`} ref={scrollRef}></div>
+        <Show when={commentsOpen() && hasPdf()}><PdfComments /></Show>
         <Show when={instruments().length && hasPdf()}><Rulers /></Show>
       </div>
     </>

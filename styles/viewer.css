@@ -300,7 +300,6 @@
 .preview-scroll.annot-active.annot-text .pdf-textlayer { pointer-events: none; }
 .preview-scroll.annot-active.annot-text .pdf-textlayer > span { cursor: text; }
 .preview-scroll.annot-tool-select .pdf-annotlayer { cursor: default; }
-.preview-scroll.annot-tool-note .pdf-annotlayer { cursor: copy; }
 .preview-scroll.annot-tool-tbox .pdf-annotlayer { cursor: text; }
 /* Pen, marker, eraser and laser: no cross-hair. Their pointer is a circle the
    exact size of the tip (annotate.js showBrush), so what you see is what the
@@ -399,40 +398,78 @@
   overflow: hidden;
   resize: none;
 }
-/* A comment's icon is a button at all times: a click folds the comment down
-   to it or shows its text again (annotate.js toggleNote). */
-.annot-note-icon { pointer-events: auto; cursor: pointer; stroke: rgba(0, 0, 0, 0.25); stroke-width: 0.5; }
-.annot-note-icon.closed { stroke: rgba(0, 0, 0, 0.55); stroke-width: 0.8; }
+/* Comments, in the manner of the classic Acrobat pop-ups: a small icon, and a
+   pale card with a title strip. The icon is a button at all times: a click
+   folds the card or keeps it open; folded, it shows on hover. */
+.annot-note-icon { pointer-events: auto; cursor: pointer; stroke: rgba(0, 0, 0, 0.35); stroke-width: 0.5; }
+.annot-note foreignObject { overflow: visible; pointer-events: none; }
+.annot-note foreignObject.closed { visibility: hidden; }
+.annot-note:hover foreignObject.closed { visibility: visible; }
+/* The one pointed at, here or in the list. */
+.annot-focus .annot-note-icon { stroke: var(--theme-accent, #2f7fe0); stroke-width: 1.4; }
+.pdf-annotink .annot-focus path { fill-opacity: 0.75; }
 .annot-note-box {
   box-sizing: border-box;
-  display: inline-block;
   max-width: 190px;
-  padding: 3px 6px 4px;
   font-family: 'Segoe UI', system-ui, sans-serif;
   line-height: 1.3;
   color: #1d1d1f;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: color-mix(in srgb, var(--note) 16%, #fff);
-  border-left: 2.5px solid var(--note);
-  border-radius: 3px;
-  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.25);
+  background: color-mix(in srgb, var(--note) 12%, #fff);
+  border: 0.5px solid color-mix(in srgb, var(--note) 60%, #555);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
+.annot-note-head { padding: 1px 5px; font-size: 0.82em; background: color-mix(in srgb, var(--note) 38%, #fff); }
+.annot-note-text { padding: 3px 5px 4px; }
+.annot-note-reply { margin: 0 5px 3px; padding-left: 5px; border-left: 1px solid color-mix(in srgb, var(--note) 60%, #555); }
+.preview-scroll.annot-tool-note .pdf-page { cursor: copy; }
 .annot-note-editor {
   position: absolute;
   z-index: 6;
+  box-sizing: border-box;
   width: 230px;
   min-height: 64px;
+  max-height: 100%;
   padding: 6px 8px;
   font: 12px/1.35 'Segoe UI', system-ui, sans-serif;
   color: #1d1d1f;
   background: color-mix(in srgb, var(--note) 12%, #fff);
-  border: 1px solid var(--note);
-  border-left-width: 3px;
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  border: 1px solid color-mix(in srgb, var(--note) 60%, #555);
+  border-top: 8px solid color-mix(in srgb, var(--note) 45%, #fff);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
   outline: none;
-  resize: both;
+  resize: none;
+}
+
+/* The list of comments beside the pages (PdfComments.jsx) */
+.pdfc-pane {
+  width: 250px; flex-shrink: 0; overflow: auto; padding-bottom: 8px;
+  background: var(--theme-surface); border-left: 1px solid var(--theme-border);
+  font-size: 12px; color: var(--theme-text);
+}
+.pdfc-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; padding-right: 4px; background: var(--theme-surface); border-bottom: 1px solid var(--theme-border); }
+.pdfc-bar .pdfo-title { flex: 1; padding: 7px 10px; }
+.pdfc-page { padding: 8px 10px 3px; font-size: 11px; color: var(--theme-text-secondary); }
+.pdfc { padding: 6px 10px 6px 9px; border-left: 3px solid var(--note); border-bottom: 1px solid var(--theme-border); cursor: default; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pdfc:hover, .pdfc.current { background: var(--theme-hover); }
+.pdfc.done > :is(.pdfc-text, .pdfc-quote, .pdfc-reply) { opacity: 0.55; }
+.pdfc.done > .pdfc-text::after { content: ' ✓'; }
+.pdfc-head { font-size: 11px; color: var(--theme-text-secondary); }
+.pdfc-quote {
+  margin: 2px 0; padding: 0 3px; font-size: 11px;
+  background: color-mix(in srgb, var(--note) 25%, transparent);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pdfc-reply { margin: 4px 0 0 8px; padding-left: 6px; border-left: 1px solid var(--theme-border); }
+.pdfc-acts { display: none; gap: 10px; margin-top: 4px; }
+.pdfc:is(:hover, .current, :focus-within) > .pdfc-acts { display: flex; }
+.pdfc-acts button { padding: 0; border: none; background: none; font: inherit; font-size: 11px; color: var(--theme-accent); cursor: pointer; }
+.pdfc-acts button:hover { text-decoration: underline; }
+.pdfc textarea {
+  box-sizing: border-box; width: 100%; margin-top: 4px; padding: 4px 6px; resize: vertical;
+  font: inherit; color: var(--theme-text); background: var(--theme-ribbon-input-bg);
+  border: 1px solid var(--theme-accent); outline: none;
 }
 
 .pdf-annotbar {

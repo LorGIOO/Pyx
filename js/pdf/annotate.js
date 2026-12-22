@@ -16,24 +16,25 @@
 import {
   getScale, annotTool, annotColor, annotWidth, annotLineKind, annotHeads, annotDash, annotRound, annotEraser, annotFont,
   setAnnotColor, setAnnotWidth, setAnnotLineKind, setAnnotHeads, setAnnotDash, setAnnotRound, setAnnotFont,
-  setAnnotSel,
+  setAnnotSel, commentsHidden, setCommentsHidden, commentFocus, setCommentFocus, bumpAnnots,
 } from '../solid/stores/previewStore.js';
 import {
   r2, markPaths, bbox, hitTest, moveMark, handlesOf, applyHandle, snapAngle, eraseAt, headsOf, mergeLineRects,
-  noteWidth, noteHeight, tboxHeight, NOTE_FONT, onNoteIcon,
+  tboxHeight, NOTE_FONT, onNoteIcon,
+  isComment, noteBox, noteHeader,
 } from './annot-geom.js';
+import { collab } from '../solid/stores/collabStore.js';
 import { t } from '../core/i18n.js';
+import { STROKE_TOOLS, tipSize, showBrush, hideBrush, showGauge, strokePx } from './annot-pointer.js';
+import { findText, toPoints } from './annot-anchor.js';
 import { instruments, rulerSnapStart, rulerStroke, rulerReading, lineText, formatLength } from './rulers-core.js';
 
 export { mergeLineRects, smoothPath, hitTest, bbox } from './annot-geom.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
-/** Tools that act on a text selection instead of drawing. */
-export const TEXT_TOOLS = new Set(['texthl', 'underline', 'strike']);
-/** Tools whose pointer is a circle the size of their tip. */
-const BRUSH_TOOLS = new Set(['pen', 'highlight', 'eraser', 'laser']);
-/** Tools whose stroke can follow a ruler, and is measured. */
-const STROKE_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow']);
+/** Tools that act on a text selection instead of drawing. (A comment can also
+ *  go on a bare spot of the page: see markupFromSelection.) */
+export const TEXT_TOOLS = new Set(['texthl', 'underline', 'strike', 'note']);
 
 let store = {};            // pageNumber -> [annotation]
 let docKey = null;         // localStorage key for the current PDF
@@ -46,28 +47,44 @@ const inks = new Map();
 const isInk = (a) => a.t === 'highlight' || (a.t === 'mark' && a.k === 'hl');
 let selected = null;       // { n, a }: the mark picked with the select tool
 let editing = null;        // the text box being typed in (not drawn meanwhile)
+let savedAs = '{}';        // the store as last read or written: another window may change it
+let writing = false;       // a comment or a text box is open on the page
 let undoStack = [];
 let redoStack = [];
 
-/** Point a new PDF at the layer: load its saved annotations (or none). */
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/** Point a PDF at the layer: load its saved annotations (or none). A
+ *  recompile of the one on screen keeps what is in memory, with its undo and
+ *  the comment being written. */
 export function setAnnotDoc(path) {
-  docKey = path ? 'pyx-annot:' + path : null;
-  store = {};
-  if (docKey) {
-    try { store = JSON.parse(localStorage.getItem(docKey) || '{}') || {}; } catch (_) { store = {}; }
-  }
+  const key = path ? 'pyx-annot:' + path : null;
+  let saved = null;
+  try { saved = key && localStorage.getItem(key); } catch (_) { /* private mode */ }
   layers.clear();
   inks.clear();
   sizes.clear();
+  if (key === docKey && (writing || (saved || '{}') === savedAs)) return;
+  docKey = key;
+  savedAs = saved || '{}';
+  try { store = JSON.parse(saved || '{}') || {}; } catch (_) { store = {}; }
+  // Comments are told apart by their id; those of earlier versions had none.
+  const old = Object.values(store).flat().filter((a) => a.t === 'note' && !a.id);
+  for (const a of old) a.id = newId();
+  if (old.length) persist();
   setSelected(null);
+  setCommentFocus('');
   undoStack = [];
   redoStack = [];
+  bumpAnnots();
 }
 
 function persist() {
+  bumpAnnots();
   if (!docKey) return;
   try {
-    if (Object.keys(store).length) localStorage.setItem(docKey, JSON.stringify(store));
+    savedAs = JSON.stringify(store);
+    if (savedAs !== '{}') localStorage.setItem(docKey, savedAs);
     else localStorage.removeItem(docKey);
   } catch (_) { /* quota / private mode */ }
 }
@@ -206,9 +223,12 @@ function el(tag, attrs, parent) {
   return e;
 }
 
-function renderAnnot(a) {
+/** Draw a mark: its highlight (`ink`), or everything else of it. */
+function renderAnnot(a, ink) {
   const g = el('g', {});
+  if (a.id && a.id === commentFocus()) g.classList.add('annot-focus');
   for (const p of markPaths(a)) {
+    if (p.ink !== ink) continue;
     el('path', {
       d: p.d,
       fill: p.fill || 'none',
@@ -221,28 +241,31 @@ function renderAnnot(a) {
       'stroke-dasharray': p.dash ? p.dash.join(' ') : null,
     }, g);
   }
-  if (a.t === 'note') {
-    g.setAttribute('class', 'annot-note');
+  if (isComment(a) && !ink) {
+    g.classList.add('annot-note');
     // The icon is a button: a click folds the comment down to it, another
     // brings the text back — also while just reading, with no tool in hand
     // (the layer itself lets the pointer through then; the icon does not).
-    const icon = g.firstChild;
-    if (icon) {
-      icon.setAttribute('class', `annot-note-icon${a.closed ? ' closed' : ''}`);
-      icon.addEventListener('click', (e) => {
-        if (annotTool()) return; // with a tool active the layer's own handlers decide
-        e.stopPropagation();
-        toggleNote(a);
-      });
-      if (a.closed && a.str) el('title', {}, icon).textContent = a.str;
-    }
-    if (a.str && !a.closed) {
-      const fo = el('foreignObject', { x: a.x + 10, y: a.y - 6, width: noteWidth(a) + 4, height: noteHeight(a) + 4 }, g);
+    // Folded, the text shows while the pointer is on the icon.
+    const icon = g.lastChild;
+    icon.setAttribute('class', `annot-note-icon${a.closed ? ' closed' : ''}`);
+    icon.addEventListener('click', (e) => {
+      if (annotTool()) return; // with a tool active the layer's own handlers decide
+      e.stopPropagation();
+      focusComment(a.id);
+      toggleNote(a);
+    });
+    if (a.str) {
+      const [x, y, w, h] = noteBox(a);
+      const fo = el('foreignObject', { x, y, width: w, height: h, class: a.closed ? 'closed' : null }, g);
       const box = document.createElement('div');
       box.className = 'annot-note-box';
       box.style.setProperty('--note', a.c);
       box.style.fontSize = NOTE_FONT + 'px';
-      box.textContent = a.str;
+      const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; box.appendChild(d); };
+      line('annot-note-head', noteHeader(a) || t('Comentario', 'Comment'));
+      line('annot-note-text', a.str);
+      for (const r of a.re || []) line('annot-note-reply', r.str);
       fo.appendChild(box);
     }
   } else if (a.t === 'tbox') {
@@ -269,13 +292,22 @@ function pxPerPt(svg, W) {
 }
 const HANDLE_PX = 8;
 
+/** The marks of a page that are on show (comments can be hidden). */
+const visible = (n) => (store[n] || []).filter((a) => !commentsHidden() || !isComment(a));
+
 function redraw(n, svg) {
   svg = svg || layers.get(n);
   if (!svg) return;
-  const all = store[n] || [];
+  const all = visible(n);
   const ink = inks.get(n);
-  if (ink) ink.replaceChildren(...all.filter(isInk).map(renderAnnot));
-  svg.replaceChildren(...all.filter((a) => !ink || !isInk(a)).map(renderAnnot));
+  if (ink) ink.replaceChildren(...all.filter(isInk).map((a) => renderAnnot(a, true)));
+  svg.replaceChildren(...all.filter((a) => !isInk(a) || isComment(a)).map((a) => renderAnnot(a, false)));
+  // The cards' height was an estimate: with the real one, still on the page.
+  for (const fo of svg.querySelectorAll('.annot-note foreignObject')) {
+    const h = fo.firstChild.offsetHeight;
+    if (h > +fo.getAttribute('height')) fo.setAttribute('height', h);
+    fo.setAttribute('y', Math.max(4, Math.min(+fo.getAttribute('y'), sizeOf(n).h - h - 4)));
+  }
   if (selected && selected.n === n && all.includes(selected.a)) {
     const a = selected.a;
     const k = pxPerPt(svg, sizeOf(n).w);
@@ -301,24 +333,55 @@ function redraw(n, svg) {
 function redrawAll() { for (const n of layers.keys()) redraw(n); }
 const sizeOf = (n) => sizes.get(n) || sizes.values().next().value || { w: 612, h: 792 };
 
-/* ---------- comments folded to their icon ---------- */
-function pageOf(a) {
-  for (const n of Object.keys(store)) if (store[n].includes(a)) return +n;
-  return null;
+/* ---------- comments: a note on the page, or a mark on text that carries one ---------- */
+/** Every comment of the document, [{ n, a }], in reading order. */
+export function comments() {
+  const top = (a) => (a.rects ? a.rects[0][1] : a.y);
+  return annotatedPages().flatMap((n) => store[n].filter((a) => isComment(a) && a.str)
+    .sort((a, b) => top(a) - top(b)).map((a) => ({ n, a })));
 }
+/** Change a comment: `patch` onto it (undefined takes a key away). */
+export function editComment(id, patch) {
+  for (const { n, a } of comments()) {
+    if (a.id !== id) continue;
+    snapshot();
+    for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete a[k]; else a[k] = v; }
+    persist();
+    redraw(n);
+  }
+}
+export function deleteComment(id) {
+  const hit = comments().find((c) => c.a.id === id);
+  if (!hit) return;
+  snapshot();
+  removeMark(hit.n, hit.a);
+  if (selected && selected.a === hit.a) setSelected(null);
+  persist();
+  redraw(hit.n);
+}
+/** What a comment written now is signed with. */
+export const signature = () => (collab.name ? { at: Date.now(), by: collab.name } : { at: Date.now() });
+/** Point at a comment, on the page and in the panel. */
+export function focusComment(id) {
+  if (commentFocus() === id) return;
+  setCommentFocus(id);
+  redrawAll();
+}
+export function hideComments(hide) {
+  setCommentsHidden(hide);
+  if (hide && selected && isComment(selected.a)) setSelected(null);
+  redrawAll();
+}
+/** Tell a comment how big its page is: its card stays inside. */
+function sizeNote(a, w, h) { a.pw = w; a.ph = h; }
 /** Fold a comment down to its icon, or show its text again. */
 function toggleNote(a) {
-  const n = pageOf(a);
-  if (n == null || !a.str) return;
-  snapshot();
-  if (a.closed) delete a.closed; else a.closed = true;
-  persist();
-  redraw(n);
+  if (a.str) editComment(a.id, { closed: a.closed ? undefined : true });
 }
 /** Every comment of the document at once: fold them all while any is open,
  *  otherwise open them all. Returns 'closed' | 'open' | null (no comments). */
 export function toggleAllNotes() {
-  const notes = Object.values(store).flat().filter((a) => a.t === 'note' && a.str);
+  const notes = comments().map((c) => c.a);
   if (!notes.length) return null;
   const close = notes.some((a) => !a.closed);
   snapshot();
@@ -329,6 +392,7 @@ export function toggleAllNotes() {
 }
 
 /* ---------- comments and text boxes, written in place ---------- */
+let justWritten = false;
 function editText(n, a, content, isNew) {
   const { w, h } = sizeOf(n);
   const svg = layers.get(n);
@@ -351,12 +415,19 @@ function editText(n, a, content, isNew) {
     editing = a;
     redraw(n);
   } else {
-    ta.style.left = `${((a.x + 10) / w) * 100}%`;
-    ta.style.top = `${((a.y - 6) / h) * 100}%`;
+    const [x, y] = noteBox(a);
+    ta.style.left = `min(${(x / w) * 100}%, calc(100% - 236px))`;
+    ta.style.top = `${(y / h) * 100}%`;
     ta.style.setProperty('--note', a.c);
   }
   content.appendChild(ta);
-  const grow = () => { if (isBox) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; } };
+  writing = true;
+  const grow = () => {
+    ta.style.height = 'auto';
+    ta.style.height = ta.scrollHeight + 'px';
+    // A comment that grows at the foot of the page goes up, not out of it.
+    if (!isBox) ta.style.top = `${Math.max(2, Math.min(ta.offsetTop, content.clientHeight - ta.offsetHeight - 4))}px`;
+  };
   ta.addEventListener('input', grow);
   let done = false;
   // keep = commit what was typed (an emptied one goes); otherwise cancel.
@@ -367,13 +438,20 @@ function editText(n, a, content, isNew) {
     const str = ta.value.replace(/\s+$/, '');
     ta.remove();
     editing = null;
+    writing = false;
     const changed = keep && str !== (a.str || '');
-    if (keep && str) a.str = str;
-    else if (isNew || keep) removeMark(n, a);
+    if (keep && str) {
+      a.str = str;
+      if (!isBox) Object.assign(a, a.at ? {} : signature(), a.id ? {} : { id: newId() });
+      if (isNew && !isBox) a.closed = true; // out of the way: only its icon, and the text on hover
+    } else if (a.t === 'mark' && !isNew) {
+      if (keep) for (const key of ['str', 're', 'done', 'closed', 'at', 'by', 'id']) delete a[key]; // the highlight stays
+    } else if (isNew || keep) removeMark(n, a);
     if (!changed && !(keep && !str && !isNew)) undoStack.pop();
     if (selected && selected.a === a && !(store[n] || []).includes(a)) setSelected(null);
     persist();
     redraw(n);
+    if (!isBox && a.str) focusComment(a.id);
   };
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation(); // the editor's and the app's shortcuts stay out of it
@@ -381,7 +459,13 @@ function editText(n, a, content, isNew) {
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finish(true);
   });
   ta.addEventListener('pointerdown', (e) => e.stopPropagation());
-  ta.addEventListener('blur', () => finish(true));
+  ta.addEventListener('blur', () => {
+    if (done) return;
+    finish(true);
+    // The click that ended it is not one more comment.
+    justWritten = true;
+    setTimeout(() => { justWritten = false; }, 400);
+  });
   // preventScroll: the browser would otherwise scroll the viewer to bring
   // the editor fully into view — the page jumping under the click.
   requestAnimationFrame(() => { ta.focus({ preventScroll: true }); grow(); });
@@ -389,12 +473,15 @@ function editText(n, a, content, isNew) {
 
 /* ---------- text markup from the selection ---------- */
 /** With highlight / underline / strike-through active, turn the text the user
- *  just selected into that mark (one per page it spans). True if it did. */
-export function markupFromSelection() {
+ *  just selected into that mark (one per page it spans); with the comment
+ *  tool, highlight it and write the comment on it. `click`: the mouse event
+ *  of a plain click, which leaves a comment on that spot instead. True if it
+ *  made something. */
+export function markupFromSelection(click) {
   const tool = annotTool();
   if (!TEXT_TOOLS.has(tool)) return false;
   const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return !!click && tool === 'note' && noteAt(click);
   const range = sel.getRangeAt(0);
   const pages = [...document.querySelectorAll('.pdf-page')].map((p) => ({ p, r: p.getBoundingClientRect() }));
   const byPage = new Map();
@@ -404,22 +491,90 @@ export function markupFromSelection() {
     const hit = pages.find(({ r: pr }) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom);
     if (!hit) continue;
     const n = +hit.p.dataset.page;
-    const { w, h } = sizeOf(n);
-    const kx = w / hit.r.width, ky = h / hit.r.height;
     if (!byPage.has(n)) byPage.set(n, []);
-    byPage.get(n).push([(r.left - hit.r.left) * kx, (r.top - hit.r.top) * ky, r.width * kx, r.height * ky]);
+    byPage.get(n).push(toPoints(r, hit.r, sizeOf(n)));
   }
   if (!byPage.size) return false;
   snapshot();
   const txt = sel.toString().replace(/\s+/g, ' ').trim().slice(0, 600);
-  const k = tool === 'texthl' ? 'hl' : tool === 'underline' ? 'ul' : 'st';
+  const k = tool === 'underline' ? 'ul' : tool === 'strike' ? 'st' : 'hl';
+  let first = null;
   for (const [n, rects] of byPage) {
-    (store[n] || (store[n] = [])).push({ t: 'mark', k, c: annotColor(), rects: mergeLineRects(rects), txt });
+    const a = { t: 'mark', k, c: annotColor(), rects: mergeLineRects(rects), txt };
+    // What comes just before it tells it from the same words elsewhere.
+    const found = findText(contentOf(n), a, sizeOf(n));
+    if (found) a.pre = found.pre;
+    (store[n] || (store[n] = [])).push(a);
+    first = first || { n, a };
     redraw(n);
   }
   persist();
   try { sel.removeAllRanges(); } catch (_) { /* nothing selected any more */ }
+  if (tool === 'note') {
+    const { n, a } = first;
+    a.str = '';
+    startComment(n, a);
+  }
   return true;
+}
+/** The page's box on screen: raster, text and marks (null: not mounted). */
+const contentOf = (n) => { const svg = layers.get(n); return svg && svg.parentNode; };
+
+function startComment(n, a) {
+  if (commentsHidden()) hideComments(false);
+  sizeNote(a, sizeOf(n).w, sizeOf(n).h);
+  redraw(n);
+  editText(n, a, contentOf(n), true);
+}
+/** The comment tool clicked at a spot: edit the comment there, or a new one. */
+function noteAt(e) {
+  const page = e.target.closest && e.target.closest('.pdf-page');
+  if (!page || justWritten || writing) return false;
+  const n = +page.dataset.page;
+  if (!contentOf(n)) return false;
+  const { w, h } = sizeOf(n);
+  const [x, y] = toPoints({ left: e.clientX, top: e.clientY, width: 0, height: 0 }, page.getBoundingClientRect(), { w, h }).map(r2);
+  const hit = topHit(n, x, y, 2);
+  snapshot();
+  if (hit && isComment(hit)) { editText(n, hit, contentOf(n), false); return true; }
+  // The whole icon on the page, also in a corner.
+  const inside = (v, max) => r2(Math.max(9, Math.min(max - 9, v)));
+  const a = { t: 'note', c: annotColor(), x: inside(x, w), y: inside(y, h), str: '' };
+  (store[n] || (store[n] = [])).push(a);
+  startComment(n, a);
+  return true;
+}
+
+/* ---------- marks on text follow it after a recompile ---------- */
+const lost = new WeakSet(); // marks whose words are not on their page any more
+/** The text of page `n` is on screen: take each mark made on text to where
+ *  its words are now, on this page or on the one next to it. */
+export function reanchor(n) {
+  const content = contentOf(n);
+  if (!content) return;
+  const onText = (m) => (store[m] || []).filter((a) => a.t === 'mark' && a.txt && a.txt.length < 600 && !a.free);
+  const place = (a, from, to) => {
+    const found = findText(contentOf(to), a, sizeOf(to), to - from);
+    if (!found) return false;
+    lost.delete(a);
+    const same = from === to && found.rects.length === a.rects.length
+      && found.rects.every((r, i) => r.every((v, j) => Math.abs(v - a.rects[i][j]) < 1.5));
+    if (same) return true;
+    a.rects = found.rects;
+    if (from !== to) {
+      removeMark(from, a);
+      (store[to] || (store[to] = [])).push(a);
+      redraw(from);
+    }
+    moved = true;
+    return true;
+  };
+  let moved = false;
+  for (const a of onText(n)) {
+    if (!place(a, n, n) && !place(a, n, n + 1) && !place(a, n, n - 1)) lost.add(a);
+  }
+  for (const m of [n - 1, n + 1]) for (const a of onText(m)) if (lost.has(a)) place(a, m, n);
+  if (moved) { persist(); redraw(n); redraw(n + 1); redraw(n - 1); }
 }
 
 /* ---------- the list of corrections ---------- */
@@ -437,7 +592,8 @@ export function correctionsText() {
   for (const n of annotatedPages()) {
     for (const a of store[n]) {
       const what = t(LABEL_ES, LABEL_EN)[a.t === 'mark' ? a.k : a.t] || a.t;
-      const body = a.t === 'mark' ? `: «${a.txt || ''}»` : a.str ? `: ${a.str.replace(/\s*\n\s*/g, ' / ')}` : '';
+      const said = [a.str, ...(a.re || []).map((r) => r.str)].filter(Boolean).join(' / ').replace(/\s*\n\s*/g, ' / ');
+      const body = [a.t === 'mark' && `«${a.txt || ''}»`, said].filter(Boolean).map((x) => `: ${x}`).join('');
       lines.push(`${t('Pág.', 'p.')} ${n} · ${what}${body}`);
     }
   }
@@ -478,67 +634,6 @@ if (typeof window !== 'undefined') {
   }, true);
 }
 
-/* ---------- the pointer: a circle the size of the tip ---------- */
-let brush = null;
-/** Diameter of the active tool's tip, in PDF points. */
-function tipSize(tool) {
-  if (tool === 'highlight') return annotWidth() * 5;
-  if (tool === 'eraser') return Math.max(5, annotWidth() * 4);
-  if (tool === 'laser') return 0; // fixed on screen, see showBrush
-  return annotWidth();
-}
-function showBrush(e, k) {
-  const tool = annotTool();
-  if (!BRUSH_TOOLS.has(tool)) { hideBrush(); return; }
-  if (!brush) {
-    brush = document.createElement('div');
-    brush.className = 'annot-brush';
-    document.body.appendChild(brush);
-  }
-  // Never smaller than 4px: a 1pt pen at 60% zoom would be an invisible dot.
-  const d = tool === 'laser' ? 10 : Math.max(4, tipSize(tool) * k);
-  brush.classList.toggle('laser', tool === 'laser');
-  brush.style.width = brush.style.height = `${d}px`;
-  brush.style.transform = `translate(${e.clientX - d / 2}px, ${e.clientY - d / 2}px)`;
-  brush.style.display = 'block';
-}
-function hideBrush() { if (brush) brush.style.display = 'none'; }
-
-/* ---------- what the stroke measures, beside the pointer ---------- */
-let gauge = null;
-let gaugeTimer = 0;
-/** Show `text` by the pointer; '' takes it away, after `linger` ms. */
-function showGauge(e, text, linger = 0) {
-  if (!text) {
-    if (gauge && !gaugeTimer) gaugeTimer = setTimeout(() => { gaugeTimer = 0; gauge.remove(); }, linger);
-    return;
-  }
-  clearTimeout(gaugeTimer);
-  gaugeTimer = 0;
-  if (!gauge) { gauge = document.createElement('div'); gauge.className = 'annot-gauge'; }
-  if (!gauge.isConnected) document.body.appendChild(gauge);
-  gauge.textContent = text;
-  gauge.style.transform = `translate(${e.clientX + 16}px, ${e.clientY - 30}px)`;
-}
-/** Length of a freehand stroke, in screen px. */
-function strokePx(pts) {
-  let d = 0;
-  for (let i = 2; i + 1 < pts.length; i += 2) d += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-  return d * getScale();
-}
-// The circle must never outlive its reason: the tool is put down (the bar is
-// closed with the pointer still over the page — the layer stops taking the
-// pointer then, so it never hears it leave) or the pointer is elsewhere.
-if (typeof window !== 'undefined') {
-  window.addEventListener('pointermove', (e) => {
-    if ((!brush || brush.style.display === 'none') && !(gauge && gauge.isConnected)) return;
-    const over = e.target && e.target.closest && e.target.closest('.pdf-annotlayer');
-    if (!over || !BRUSH_TOOLS.has(annotTool())) hideBrush();
-    if (!over || !STROKE_TOOLS.has(annotTool())) showGauge(e, '');
-  }, { capture: true, passive: true });
-  window.addEventListener('blur', hideBrush);
-}
-
 /* ---------- drawing ---------- */
 function newAnnot(tool, x, y) {
   const c = annotColor(), w = annotWidth();
@@ -555,7 +650,7 @@ function isEmpty(a) {
   return Math.abs(a.x1 - a.x0) < 2 && Math.abs(a.y1 - a.y0) < 2;
 }
 function topHit(n, x, y, tol) {
-  const arr = store[n] || [];
+  const arr = visible(n);
   for (let i = arr.length - 1; i >= 0; i--) if (hitTest(arr[i], x, y, tol)) return arr[i];
   return null;
 }
@@ -565,6 +660,7 @@ function topHit(n, x, y, tol) {
 export function buildAnnotLayer(n, content, w, h) {
   if (w && h) sizes.set(n, { w, h });
   const { w: W, h: H } = sizeOf(n);
+  for (const a of store[n] || []) if (isComment(a)) sizeNote(a, W, H);
   const ink = el('svg', { class: 'pdf-annotlayer pdf-annotink', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' });
   const svg = el('svg', { class: 'pdf-annotlayer', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' });
   // The laser's strokes live apart: they are never stored, and redrawing the
@@ -600,8 +696,9 @@ export function buildAnnotLayer(n, content, w, h) {
     const steps = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / Math.max(0.5, r / 2)));
     for (let i = 1; i <= steps; i++) {
       const px = from[0] + (x - from[0]) * (i / steps), py = from[1] + (y - from[1]) * (i / steps);
-      const next = eraseAt(store[n] || [], px, py, r, annotEraser() !== 'part');
+      const next = eraseAt(visible(n), px, py, r, annotEraser() !== 'part');
       if (!next) continue;
+      if (commentsHidden()) next.push(...(store[n] || []).filter(isComment)); // out of sight, out of reach
       if (next.length) store[n] = next; else delete store[n];
       erasing.erased = true;
     }
@@ -705,21 +802,20 @@ export function buildAnnotLayer(n, content, w, h) {
       const again = a && lastTap && lastTap.a === a && e.timeStamp - lastTap.t < 450;
       lastTap = a ? { t: e.timeStamp, a } : null;
       if (a) {
-        if (again && (a.t === 'note' || a.t === 'tbox')) { snapshot(); editText(n, a, content, false); return; }
+        if (isComment(a)) focusComment(a.id);
+        if (again && ['note', 'tbox', 'mark'].includes(a.t)) { snapshot(); editText(n, a, content, false); return; }
         snapshot();
         drag = { x, y, moved: false, icon: onNoteIcon(a, x, y) ? a : null };
         capture(e);
       }
       return;
     }
-    if (tool === 'note' || tool === 'tbox') {
+    if (tool === 'tbox') {
       const a = topHit(n, x, y, 3 / k);
       if (a && a.t === tool) { snapshot(); editText(n, a, content, false); return; }
       snapshot();
-      const mark = tool === 'note'
-        ? { t: 'note', c: annotColor(), x, y, str: '' }
-        // As wide as fits from the click to the right edge, up to 220 pt.
-        : { t: 'tbox', c: annotColor(), x, y, bw: r2(Math.max(40, Math.min(220, W - x - 6))), s: annotFont(), str: '' };
+      // As wide as fits from the click to the right edge, up to 220 pt.
+      const mark = { t: 'tbox', c: annotColor(), x, y, bw: r2(Math.max(40, Math.min(220, W - x - 6))), s: annotFont(), str: '' };
       (store[n] || (store[n] = [])).push(mark);
       redraw(n, svg);
       editText(n, mark, content, true);

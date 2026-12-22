@@ -38,6 +38,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   teclado*, con su combinación a la vista en la propia herramienta. El
   buscador de Configuración encuentra un atajo por el nombre de la
   herramienta o por la combinación, y la paleta de comandos las ofrece todas.
+- **Comentarios del visor como los del Acrobat clásico**: un icono pequeño y un
+  bocadillo discreto con su fecha. Al pasar por el icono se lee, un clic lo
+  deja abierto y otro lo pliega. **Nunca se sale de la página**, tampoco en los
+  márgenes ni en las esquinas.
+- **Comentar una selección**: con la herramienta «Comentario», el texto que
+  selecciones queda resaltado y el comentario, unido a él. Al recompilar, los
+  resaltados, subrayados, tachados y comentarios **siguen a sus palabras**
+  aunque el texto se haya movido, también a la página de al lado.
+- **Lista de comentarios** (`Alt+L`) junto al PDF: lleva a cada uno y permite
+  responder, editar, marcar como hecho o borrar. El ojo de la lista
+  (`Alt+V`) los oculta o los muestra en las páginas.
+- **La copia anotada del PDF lleva comentarios de verdad**: Acrobat y otros
+  lectores los muestran en su propia lista, con las respuestas.
 
 ### Mejorado
 
@@ -72,6 +85,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   instrumento. Ahora la numeración pasa de 1 en 1 a 2 en 2, 5 en 5… según el
   espacio.
 - **Pellizcar con dos dedos mientras dibujas** ya no deja una marca suelta.
+- **Anotaciones al recompilar**: ya no se pierde el deshacer ni el comentario
+  que se estaba escribiendo.
+- **Doble clic con una herramienta de texto del visor** selecciona la palabra;
+  antes abría la lupa.
 - **El modo noche del visor ya no cambia las imágenes**: las fotos, las capturas
   y las gráficas insertadas como imagen se ven con sus colores de siempre, con
   sus blancos, negros y grises; solo se oscurece la página. Una página
@@ -84,7 +101,6 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   como atajo y dejaba de poder teclearse.
 - **Paleta de comandos**: «Ejecutar la celda actual», «Ejecutar celda y
   avanzar» y «Nueva celda Python» no hacían nada desde la paleta.
-
 - **Los proyectos de ejemplo venían vacíos** en los instaladores publicados:
   estaban los datos, los cuadernos y los estilos, pero no los documentos
   `.pltx`. Ahora se instalan completos, en español y en inglés.

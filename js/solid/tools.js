@@ -17,6 +17,7 @@ import * as snippets from '../data/latex-snippets.js';
 import { compileActive, cancelCompile } from '../compile/compiler.js';
 import * as pdf from '../pdf/preview.js';
 import { toggleInstrument } from '../pdf/rulers-core.js';
+import { markupFromSelection, hideComments } from '../pdf/annotate.js';
 import * as docs from './stores/docStore.js';
 import { openProjectFolder } from './stores/projectStore.js';
 import * as viewer from './stores/previewStore.js';
@@ -49,6 +50,7 @@ const onPdf = (fn) => () => (viewer.hasPdf() ? fn() : false);
 const annotate = (tool) => onPdf(() => {
   viewer.setAnnotBarOpen(true);
   viewer.setAnnotTool(viewer.annotTool() === tool ? '' : tool);
+  markupFromSelection(); // text selected beforehand is marked at once
 });
 const instrument = (kind) => onPdf(() => { viewer.setAnnotBarOpen(true); toggleInstrument(kind); });
 
@@ -193,6 +195,8 @@ registerKeyHandlers({
   'pdf.max': toggle('viewerMaximized'),
   'pdf.detach': onPdf(detachViewer),
   'pdf.external': onPdf(openPdfOutside),
+  'pdf.comments': onPdf(() => { viewer.setCommentsOpen(!viewer.commentsOpen()); }),
+  'pdf.hideComments': onPdf(() => { hideComments(!viewer.commentsHidden()); }),
   'annot.bar': onPdf(() => {
     const open = !viewer.annotBarOpen();
     viewer.setAnnotBarOpen(open);

@@ -3,7 +3,7 @@
 import { getScale, setCurrentPage, annotTool, invert } from '../solid/stores/previewStore.js';
 import { V } from './viewer-state.js';
 import { alive, GONE, loadPdf } from './preview.js';
-import { buildAnnotLayer } from './annotate.js';
+import { buildAnnotLayer, reanchor } from './annotate.js';
 import { imagesToKeep, imageOverlay } from './dark-filter.js';
 import { currentVisiblePage } from './viewer-nav.js';
 import { restoreTopAnchor, buildLinkLayer, buildTextLayer } from './viewer-synctex.js';
@@ -358,6 +358,7 @@ function pageContent(doc, page, vp, { canvas, os }, n) {
     const ann = content.querySelectorAll(':scope > .pdf-annotlayer');
     if (ann.length) content.append(...ann);
     else { try { buildAnnotLayer(n, content, V.baseW[n - 1], V.baseH[n - 1]); } catch (_) {} }
+    reanchor(n);
   };
   return content;
 }

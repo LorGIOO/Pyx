@@ -5,6 +5,8 @@
 // `markTexts`) feeds BOTH the on-screen SVG and the exported PDF, so what is
 // saved is what was drawn.
 
+import { t } from '../core/i18n.js';
+
 export const r2 = (v) => Math.round(v * 100) / 100;
 
 /* ---------- paths ---------- */
@@ -147,7 +149,7 @@ export function markPaths(a) {
       }
       const yy = a.k === 'ul' ? y + h * 0.94 : y + h * 0.56;
       return { d: `M${r2(x)} ${r2(yy)} L${r2(x + w)} ${r2(yy)}`, stroke: a.c, fill: null, w: r2(Math.max(0.8, h * 0.08)), op: 1, dash: null, ink: false };
-    });
+    }).concat(isComment(a) ? noteIcon(a) : []);
   }
   if (a.t === 'rect') {
     return [{ ...base, d: rectPath(Math.min(a.x0, a.x1), Math.min(a.y0, a.y1), Math.abs(a.x1 - a.x0), Math.abs(a.y1 - a.y0), a.round ? 8 : 1.5) }];
@@ -182,22 +184,47 @@ export function markPaths(a) {
     out.unshift({ ...base, d });
     return out;
   }
-  if (a.t === 'note') {
-    return [{
-      d: `M${r2(a.x - 6)} ${r2(a.y - 6)} L${r2(a.x + 6)} ${r2(a.y - 6)} Q${r2(a.x + 7.5)} ${r2(a.y - 6)} ${r2(a.x + 7.5)} ${r2(a.y - 4.5)}`
-        + ` L${r2(a.x + 7.5)} ${r2(a.y + 2)} Q${r2(a.x + 7.5)} ${r2(a.y + 3.5)} ${r2(a.x + 6)} ${r2(a.y + 3.5)} L${r2(a.x - 0.5)} ${r2(a.y + 3.5)}`
-        + ` L${r2(a.x - 4)} ${r2(a.y + 6.5)} L${r2(a.x - 4)} ${r2(a.y + 3.5)} L${r2(a.x - 6)} ${r2(a.y + 3.5)}`
-        + ` Q${r2(a.x - 7.5)} ${r2(a.y + 3.5)} ${r2(a.x - 7.5)} ${r2(a.y + 2)} L${r2(a.x - 7.5)} ${r2(a.y - 4.5)} Q${r2(a.x - 7.5)} ${r2(a.y - 6)} ${r2(a.x - 6)} ${r2(a.y - 6)} Z`,
-      stroke: null, fill: a.c, w: 0, op: 1, dash: null, ink: false,
-    }];
-  }
+  if (a.t === 'note') return [noteIcon(a)];
   return [];
 }
 
+/* ---------- comments: a note on the page, or a mark on text that carries one ---------- */
 export const NOTE_FONT = 8.5; // points
-const noteLines = (a) => String(a.str || ' ').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 38)), 0);
-export const noteWidth = (a) => Math.min(190, Math.max(60, Math.max(...String(a.str || ' ').split('\n').map((l) => l.length)) * NOTE_FONT * 0.55 + 14));
-export const noteHeight = (a) => noteLines(a) * NOTE_FONT * 1.3 + 8;
+export const isComment = (a) => a.t === 'note' || (a.t === 'mark' && a.str != null);
+/** Its icon: { x, y, k }, centre and size. On text, a small one over the end
+ *  of the first line, clear of the words. */
+function noteSpot(a) {
+  if (a.t === 'note') return { x: a.x, y: a.y, k: 1 };
+  const [x, y, w] = a.rects[0];
+  return { x: x + w + 1, y: y - 1.5, k: 0.62 };
+}
+function noteIcon(a) {
+  const { x, y, k } = noteSpot(a);
+  const p = (dx, dy) => `${r2(x + dx * k)} ${r2(y + dy * k)}`;
+  return {
+    d: `M${p(-6, -6)} L${p(6, -6)} Q${p(7.5, -6)} ${p(7.5, -4.5)} L${p(7.5, 2)} Q${p(7.5, 3.5)} ${p(6, 3.5)} L${p(-0.5, 3.5)}`
+      + ` L${p(-4, 6.5)} L${p(-4, 3.5)} L${p(-6, 3.5)} Q${p(-7.5, 3.5)} ${p(-7.5, 2)} L${p(-7.5, -4.5)} Q${p(-7.5, -6)} ${p(-6, -6)} Z`,
+    stroke: null, fill: a.c, w: 0, op: 1, dash: null, ink: false,
+  };
+}
+/** Who wrote it and when. */
+export const noteHeader = (a) => [a.by, a.at && new Date(a.at).toLocaleString(t('es', 'en'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })]
+  .filter(Boolean).join(' · ');
+/** All it says, as text: the header, the comment, its replies. */
+export const noteText = (a) => [noteHeader(a), a.str, ...(a.re || []).map((r) => `> ${r.str}`)].filter(Boolean).join('\n');
+/** The card with its text: [x, y, w, h]. Beside the icon, or under it (over
+ *  it, at the foot) where the page, `pw`×`ph`, ends: never outside of it. */
+export function noteBox(a) {
+  const lines = (noteText(a) || ' ').split('\n');
+  const w = Math.min(190, Math.max(60, Math.max(...lines.map((l) => l.length)) * NOTE_FONT * 0.55 + 14));
+  const h = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 38)), 0) * NOTE_FONT * 1.3 + 8;
+  const { x, y, k } = noteSpot(a);
+  const { pw = Infinity, ph = Infinity } = a;
+  const aside = x + 10 * k + w <= pw - 4;
+  let top = y - 6 * k;
+  if (!aside) top = y + 9 * k + h <= ph - 4 ? y + 9 * k : y - 9 * k - h;
+  return [aside ? x + 10 * k : Math.max(4, pw - w - 4), Math.max(4, Math.min(top, ph - h - 4)), w, h];
+}
 /** Height of a text box, estimated from its text (the box wraps at `bw`). */
 export function tboxHeight(a) {
   const per = Math.max(1, Math.floor((a.bw - 4) / (a.s * 0.52)));
@@ -208,8 +235,10 @@ export function tboxHeight(a) {
 /** The mark's text, for the export: [{ str, x, y, size, color, width, box }]
  *  (`y` is the TOP of the first line; `box` = draw a tinted card behind). */
 export function markTexts(a) {
-  if (a.t === 'note' && a.str) {
-    return [{ str: a.str, x: a.x + 13, y: a.y - 4, size: NOTE_FONT, color: '#1d1d1f', width: noteWidth(a) - 6, box: a.c }];
+  // A folded comment is only its icon: its text goes in the PDF's own comment.
+  if (isComment(a) && a.str && !a.closed) {
+    const [x, y, w] = noteBox(a);
+    return [{ str: noteText(a), x: x + 3, y: y + 2, size: NOTE_FONT, color: '#1d1d1f', width: w - 6, box: a.c }];
   }
   if (a.t === 'tbox' && a.str) return [{ str: a.str, x: a.x + 2, y: a.y + 2, size: a.s, color: a.c, width: a.bw - 4, box: null }];
   if (a.t === 'text' && a.str) return [{ str: a.str, x: a.x, y: a.y - a.s, size: a.s, color: a.c, width: 9999, box: null }];
@@ -218,7 +247,11 @@ export function markTexts(a) {
 
 /** Is (x, y) on a comment's ICON (not on its text)? A click there folds the
  *  comment away or brings its text back. */
-export const onNoteIcon = (a, x, y) => a.t === 'note' && Math.abs(x - a.x) <= 8.5 && Math.abs(y - a.y) <= 7.5;
+export function onNoteIcon(a, x, y) {
+  if (!isComment(a)) return false;
+  const s = noteSpot(a);
+  return Math.abs(x - s.x) <= 8.5 * s.k && Math.abs(y - s.y) <= 7.5 * s.k;
+}
 
 /* ---------- selections of text ---------- */
 
@@ -267,7 +300,7 @@ export function bbox(a) {
   if (a.t === 'note') {
     // Folded (or still empty): only the icon is there to be hit.
     return a.closed || !a.str ? [a.x - 7.5, a.y - 6, a.x + 7.5, a.y + 6.5]
-      : [a.x - 7, a.y - 7, a.x + 7 + noteWidth(a), a.y + noteHeight(a)];
+      : (([x, y, w, h]) => [Math.min(a.x - 7, x), Math.min(a.y - 7, y), Math.max(a.x + 7, x + w), Math.max(a.y + 7, y + h)])(noteBox(a));
   }
   if (a.t === 'tbox') return [a.x, a.y, a.x + a.bw, a.y + tboxHeight(a)];
   if (a.t === 'text') return [a.x, a.y - a.s, a.x + a.str.length * a.s * 0.6, a.y + a.s * 0.3];
@@ -293,6 +326,10 @@ export function hitTest(a, x, y, tol) {
       if (distToSeg(x, y, a.pts[i], a.pts[i + 1], a.pts[i + 2], a.pts[i + 3]) <= tol + a.w / 2) return true;
     }
     return a.pts.length >= 2 && Math.hypot(x - a.pts[0], y - a.pts[1]) <= tol + a.w / 2;
+  }
+  if (a.rects && isComment(a)) {
+    const [bx, by, w, h] = noteBox(a);
+    if (onNoteIcon(a, x, y) || (a.str && !a.closed && x >= bx && x <= bx + w && y >= by && y <= by + h)) return true;
   }
   if (a.rects) return a.rects.some((r) => x >= r[0] - tol && x <= r[0] + r[2] + tol && y >= r[1] - tol && y <= r[1] + r[3] + tol);
   if (a.t === 'line' || a.t === 'arrow') {
@@ -322,7 +359,10 @@ export function moveMark(a, dx, dy) {
   // Rounded as it goes: a drag is hundreds of tiny steps, and their float
   // dust (379.99999999999994) would be saved with the mark.
   if (a.pts) for (let i = 0; i + 1 < a.pts.length; i += 2) { a.pts[i] = r2(a.pts[i] + dx); a.pts[i + 1] = r2(a.pts[i + 1] + dy); }
-  else if (a.rects) for (const r of a.rects) { r[0] = r2(r[0] + dx); r[1] = r2(r[1] + dy); }
+  else if (a.rects) {
+    for (const r of a.rects) { r[0] = r2(r[0] + dx); r[1] = r2(r[1] + dy); }
+    a.free = true; // put there by hand: it no longer follows its words
+  }
   else if ('x0' in a) {
     a.x0 = r2(a.x0 + dx); a.x1 = r2(a.x1 + dx); a.y0 = r2(a.y0 + dy); a.y1 = r2(a.y1 + dy);
     if (a.mx != null) a.mx = r2(a.mx + dx);

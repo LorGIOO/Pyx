@@ -141,6 +141,8 @@ export const KEY_ACTIONS = [
   { id: 'pdf.max', group: 'Visor', label: 'Ampliar el visor', en: 'Maximize the viewer', def: 'Alt+Z' },
   { id: 'pdf.detach', group: 'Visor', label: 'Sacar el visor a otra ventana', en: 'Move the viewer to its own window', def: 'Alt+Shift+W' },
   { id: 'pdf.external', group: 'Visor', label: 'Abrir el PDF en otra aplicación', en: 'Open the PDF in another application', def: 'Alt+X' },
+  { id: 'pdf.comments', group: 'Visor', label: 'Lista de comentarios', en: 'List of comments', def: 'Alt+L' },
+  { id: 'pdf.hideComments', group: 'Visor', label: 'Mostrar u ocultar los comentarios en las páginas', en: 'Show or hide the comments on the pages', def: 'Alt+V' },
   { id: 'annot.bar', group: 'Visor', label: 'Anotar: abrir o cerrar la barra', en: 'Annotate: open or close the bar', def: 'Alt+G' },
   { id: 'annot.select', group: 'Visor', label: 'Anotar: seleccionar y editar marcas', en: 'Annotate: select and edit marks', def: 'Alt+1' },
   { id: 'annot.texthl', group: 'Visor', label: 'Anotar: resaltar texto', en: 'Annotate: highlight text', def: 'Alt+2' },

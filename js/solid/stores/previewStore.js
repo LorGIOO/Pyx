@@ -81,6 +81,14 @@ export const [annotFont, setAnnotFont] = pref('font', 11, isNum(4, 96));
 // that mark's own options, and changing them changes the mark.
 export const [annotSel, setAnnotSel] = createSignal('');
 
+// Comments: the panel, whether they are on the pages, and the one pointed at.
+export const [commentsOpen, setCommentsOpen] = createSignal(false);
+export const [commentsHidden, setCommentsHidden] = createSignal(false);
+export const [commentFocus, setCommentFocus] = createSignal('');
+// Bumped with every change to the marks: what lists them reads this first.
+export const [annotRev, setAnnotRev] = createSignal(0);
+export const bumpAnnots = () => setAnnotRev((n) => n + 1);
+
 export const getScale = () => scale();
 export const getFitMode = () => fitMode();
 

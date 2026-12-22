@@ -158,10 +158,12 @@ export function attachEvents(el) {
     }
     if (e.button !== 0) return;
     const now = performance.now();
-    const isDbl = now - lastDownT < 400
+    // (Annotating, a double click selects a word to mark, as anywhere.)
+    const isDbl = !annotTool() && now - lastDownT < 400
       && Math.abs(e.clientX - lastDownX) < 6 && Math.abs(e.clientY - lastDownY) < 6;
     lastDownT = now; lastDownX = e.clientX; lastDownY = e.clientY;
-    const onPage = e.target.closest && e.target.closest('.pdf-page');
+    // (A comment's icon is a button: two quick clicks open it and fold it.)
+    const onPage = e.target.closest && !e.target.closest('.annot-note-icon') && e.target.closest('.pdf-page');
     if (onPage && (tool() === 'magnify' || isDbl)) {
       e.preventDefault();
       loupeUsedAt = now;
@@ -195,11 +197,12 @@ export function attachEvents(el) {
 
   // PDF → code selection sync (toggle in Configuración): selecting text in the
   // PDF selects the same word/phrase in the editor source (via SyncTeX + text).
-  el.addEventListener('mouseup', () => {
+  el.addEventListener('mouseup', (e) => {
     setTimeout(() => {
-      // With highlight / underline / strike-through active, a selection
-      // becomes that mark instead of being synced to the source.
-      if (markupFromSelection()) return;
+      // With highlight / underline / strike-through / comment active, a
+      // selection becomes that mark instead of being synced to the source.
+      const click = e.button === 0 && Math.hypot(e.clientX - lastDownX, e.clientY - lastDownY) < 5 ? e : null;
+      if (markupFromSelection(click)) return;
       if (general.selSyncPdfToCode) syncSelectionToCode();
     }, 0); // let the selection finalize
   });

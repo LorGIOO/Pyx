@@ -326,6 +326,20 @@
   border-color: rgba(255, 45, 45, 0.95);
   box-shadow: 0 0 6px 1px rgba(255, 45, 45, 0.7);
 }
+/* What the stroke measures (or the ruler reads), beside the pointer. */
+.annot-gauge {
+  position: fixed;
+  top: 0; left: 0;
+  z-index: 9001;
+  padding: 2px 8px;
+  border-radius: 10px;
+  pointer-events: none;
+  font: 600 11px/1.5 "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(20, 20, 24, 0.86);
+}
 /* The laser's trail: drawn, held a moment, then gone. Never stored. */
 .pdf-annotlaser { pointer-events: none !important; z-index: 5; }
 .annot-laser {

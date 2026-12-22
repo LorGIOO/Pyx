@@ -10,6 +10,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   abrir Pyx» deja elegir entre **continuar donde lo dejaste** (los documentos y
   la carpeta de la última vez) y **empezar de cero**. Antes la carpeta del
   proyecto volvía siempre, aunque la sesión estuviera desactivada.
+- **Lápiz y rotulador rectos con Mayús**: con Mayús pulsada el trazo sale
+  recto en cualquier dirección, y se clava en horizontal, vertical o 45° si
+  casi lo está. Se puede pulsar a mitad del trazo.
+- **Un clic con el lápiz o el rotulador deja un punto**; antes no hacía nada.
+- **Las reglas miden lo que trazas**: junto al puntero se ve la distancia y el
+  ángulo mientras dibujas, también en los arcos del transportador. Con Mayús,
+  el trazo empieza y acaba en rayas de la graduación.
+- **Marcas transversales con la regla**: empieza junto al borde y tira hacia
+  fuera; la marca sale perpendicular y en la raya más próxima. Al acercar el
+  lápiz a la regla se lee en qué medida caería.
 
 ### Corregido
 
@@ -18,6 +28,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   PDF del documento en el visor; solo cambia al pasar a otro proyecto. Además,
   guardarlos o compilarlos compila **el documento que los usa**, aunque sea a
   través de otros archivos, en vez de intentar componer el `.sty` o el `.bib`.
+- **Reglas al alejar el zoom**: los números se amontonaban y los grados de la
+  escuadra y del transportador se quedaban con el tamaño anterior, fuera del
+  instrumento. Ahora la numeración pasa de 1 en 1 a 2 en 2, 5 en 5… según el
+  espacio.
+- **Pellizcar con dos dedos mientras dibujas** ya no deja una marca suelta.
 
 ### Eliminado
 

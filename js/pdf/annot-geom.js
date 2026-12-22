@@ -332,10 +332,13 @@ export function moveMark(a, dx, dy) {
 
 /* ---------- editing a mark by its handles ---------- */
 
-/** (x, y) seen from (ox, oy), locked to the nearest multiple of 45°. */
-export function snapAngle(ox, oy, x, y) {
+/** (x, y) seen from (ox, oy), locked to the nearest multiple of 45° — or,
+ *  with `within` (degrees), only when it is already that close to one. */
+export function snapAngle(ox, oy, x, y, within = 45) {
   const dx = x - ox, dy = y - oy;
-  const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4), len = Math.hypot(dx, dy);
+  const own = Math.atan2(dy, dx);
+  const ang = Math.round(own / (Math.PI / 4)) * (Math.PI / 4), len = Math.hypot(dx, dy);
+  if (Math.abs(own - ang) > within * Math.PI / 180) return [x, y];
   return [ox + len * Math.cos(ang), oy + len * Math.sin(ang)];
 }
 

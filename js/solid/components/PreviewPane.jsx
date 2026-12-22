@@ -93,8 +93,8 @@ const ANNOT_TOOLS = [
   { id: 'texthl', icon: 'texthl', title: () => tr('Resaltar texto (selecciónalo)', 'Highlight text (select it)') },
   { id: 'underline', icon: 'underline', title: () => tr('Subrayar texto (selecciónalo)', 'Underline text (select it)') },
   { id: 'strike', icon: 'strike', title: () => tr('Tachar texto (selecciónalo)', 'Strike out text (select it)') },
-  { id: 'pen', icon: 'pen', title: () => tr('Lápiz (trazo libre suavizado)', 'Pen (smoothed freehand stroke)') },
-  { id: 'highlight', icon: 'marker', title: () => tr('Rotulador (resaltado a mano alzada)', 'Marker (freehand highlight)') },
+  { id: 'pen', icon: 'pen', title: () => tr('Lápiz: trazo libre suavizado (Mayús: línea recta; un clic: un punto)', 'Pen: smoothed freehand stroke (Shift: straight line; a click: a dot)') },
+  { id: 'highlight', icon: 'marker', title: () => tr('Rotulador: resaltado a mano alzada (Mayús: línea recta; un clic: un punto)', 'Marker: freehand highlight (Shift: straight line; a click: a dot)') },
   { id: 'line', icon: 'line', title: () => tr('Línea: recta, curva o en codo (Mayús: 0°/45°/90°)', 'Line: straight, curved or elbow (Shift: 0°/45°/90°)') },
   { id: 'arrow', icon: 'arrow', title: () => tr('Flecha: recta, curva o en codo, con una o dos puntas (Mayús: 0°/45°/90°)', 'Arrow: straight, curved or elbow, with one or two heads (Shift: 0°/45°/90°)') },
   { id: 'rect', icon: 'rect', title: () => tr('Recuadro (Mayús: cuadrado)', 'Rectangle (Shift: square)') },
@@ -200,7 +200,7 @@ function AnnotBar() {
       <div class="pv-sep"></div>
       {/* Drawing instruments: ruler, set square, protractor (rulers.jsx) */}
       <button class={`pv-btn${hasInstrument('ruler') ? ' active' : ''}`} innerHTML={ic.ruler}
-        title={tr('Regla: mide en unidades reales del papel y traza rectas con cualquier inclinación (empieza el trazo junto a su borde). Arrastra para moverla; el círculo o la rueda la giran; clic derecho la quita', 'Ruler: measures in the paper\'s real units and draws straight lines at any angle (start the stroke next to its edge). Drag to move it; the circle or the wheel turns it; right click removes it')}
+        title={tr('Regla: mide en unidades reales del papel y traza rectas con cualquier inclinación (empieza el trazo junto a su borde; Mayús lo ajusta a la graduación). Si tiras hacia fuera, hace una marca transversal en la raya más próxima. Arrastra para moverla; el círculo o la rueda la giran; clic derecho la quita', 'Ruler: measures in the paper\'s real units and draws straight lines at any angle (start the stroke next to its edge; Shift fits it to the scale). Pull outwards for a cross mark on the nearest line. Drag to move it; the circle or the wheel turns it; right click removes it')}
         onClick={() => toggleInstrument('ruler')}></button>
       <button class={`pv-btn${hasInstrument('setsquare') ? ' active' : ''}`} innerHTML={ic.setsquare}
         title={tr('Escuadra con transportador: tres bordes para trazar y los ángulos de 0 a 180°', 'Set square with protractor: three edges to draw along and the angles from 0 to 180°')}

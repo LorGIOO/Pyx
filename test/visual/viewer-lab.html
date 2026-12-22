@@ -32,6 +32,16 @@
     },
     scrollLeft() { return document.getElementById('pane').scrollLeft; },
   };
+  // ?ui: the whole viewer (toolbar, annotations, rulers), not only the pages.
+  if (location.search === '?ui') {
+    const { render } = await import('solid-js/web');
+    const { default: PreviewPane } = await import('/js/solid/components/PreviewPane.jsx');
+    const pane = document.getElementById('pane');
+    pane.removeAttribute('style');
+    pane.className = 'preview-pane';
+    pane.style.cssText = 'position:absolute;inset:0;width:auto;height:auto;display:flex;flex-direction:column';
+    render(PreviewPane, pane);
+  }
   window.labReady = true;
 </script>
 </body></html>

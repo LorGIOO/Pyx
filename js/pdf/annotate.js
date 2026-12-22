@@ -14,7 +14,7 @@
 // the PDF export reads too.
 
 import {
-  annotTool, annotColor, annotWidth, annotLineKind, annotHeads, annotDash, annotRound, annotEraser, annotFont,
+  getScale, annotTool, annotColor, annotWidth, annotLineKind, annotHeads, annotDash, annotRound, annotEraser, annotFont,
   setAnnotColor, setAnnotWidth, setAnnotLineKind, setAnnotHeads, setAnnotDash, setAnnotRound, setAnnotFont,
   setAnnotSel,
 } from '../solid/stores/previewStore.js';
@@ -23,7 +23,7 @@ import {
   noteWidth, noteHeight, tboxHeight, NOTE_FONT, onNoteIcon,
 } from './annot-geom.js';
 import { t } from '../core/i18n.js';
-import { rulerSnapStart, rulerSnap } from './rulers-core.js';
+import { instruments, rulerSnapStart, rulerStroke, rulerReading, lineText, formatLength } from './rulers-core.js';
 
 export { mergeLineRects, smoothPath, hitTest, bbox } from './annot-geom.js';
 
@@ -32,6 +32,8 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 export const TEXT_TOOLS = new Set(['texthl', 'underline', 'strike']);
 /** Tools whose pointer is a circle the size of their tip. */
 const BRUSH_TOOLS = new Set(['pen', 'highlight', 'eraser', 'laser']);
+/** Tools whose stroke can follow a ruler, and is measured. */
+const STROKE_TOOLS = new Set(['pen', 'highlight', 'line', 'arrow']);
 
 let store = {};            // pageNumber -> [annotation]
 let docKey = null;         // localStorage key for the current PDF
@@ -501,14 +503,38 @@ function showBrush(e, k) {
   brush.style.display = 'block';
 }
 function hideBrush() { if (brush) brush.style.display = 'none'; }
+
+/* ---------- what the stroke measures, beside the pointer ---------- */
+let gauge = null;
+let gaugeTimer = 0;
+/** Show `text` by the pointer; '' takes it away, after `linger` ms. */
+function showGauge(e, text, linger = 0) {
+  if (!text) {
+    if (gauge && !gaugeTimer) gaugeTimer = setTimeout(() => { gaugeTimer = 0; gauge.remove(); }, linger);
+    return;
+  }
+  clearTimeout(gaugeTimer);
+  gaugeTimer = 0;
+  if (!gauge) { gauge = document.createElement('div'); gauge.className = 'annot-gauge'; }
+  if (!gauge.isConnected) document.body.appendChild(gauge);
+  gauge.textContent = text;
+  gauge.style.transform = `translate(${e.clientX + 16}px, ${e.clientY - 30}px)`;
+}
+/** Length of a freehand stroke, in screen px. */
+function strokePx(pts) {
+  let d = 0;
+  for (let i = 2; i + 1 < pts.length; i += 2) d += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+  return d * getScale();
+}
 // The circle must never outlive its reason: the tool is put down (the bar is
 // closed with the pointer still over the page — the layer stops taking the
 // pointer then, so it never hears it leave) or the pointer is elsewhere.
 if (typeof window !== 'undefined') {
   window.addEventListener('pointermove', (e) => {
-    if (!brush || brush.style.display === 'none') return;
+    if ((!brush || brush.style.display === 'none') && !(gauge && gauge.isConnected)) return;
     const over = e.target && e.target.closest && e.target.closest('.pdf-annotlayer');
     if (!over || !BRUSH_TOOLS.has(annotTool())) hideBrush();
+    if (!over || !STROKE_TOOLS.has(annotTool())) showGauge(e, '');
   }, { capture: true, passive: true });
   window.addEventListener('blur', hideBrush);
 }
@@ -525,7 +551,7 @@ function newAnnot(tool, x, y) {
   return a;
 }
 function isEmpty(a) {
-  if (a.pts) return a.pts.length < 4;
+  if (a.pts) return false; // a click with the pen or the marker is a dot
   return Math.abs(a.x1 - a.x0) < 2 && Math.abs(a.y1 - a.y0) < 2;
 }
 function topHit(n, x, y, tol) {
@@ -548,19 +574,18 @@ export function buildAnnotLayer(n, content, w, h) {
   inks.set(n, ink);
   redraw(n, svg);
 
-  // A stroke that starts next to an edge of a ruler follows it (rulers.jsx).
-  let edge = null;
-  const toPt = (e) => {
+  const toPage = (cx, cy) => {
     const r = svg.getBoundingClientRect();
-    let cx = e.clientX, cy = e.clientY;
-    if (edge) [cx, cy] = rulerSnap(edge, cx, cy);
     return [
       Math.max(0, Math.min(W, ((cx - r.left) / r.width) * W)),
       Math.max(0, Math.min(H, ((cy - r.top) / r.height) * H)),
     ];
   };
+  const toPt = (e) => toPage(e.clientX, e.clientY);
   const scaleNow = () => pxPerPt(svg, W);
   let cur = null;      // the mark being drawn
+  let edge = null;     // the edge of a ruler it follows (rulers-core.js)
+  let bend = 0;        // Shift on a freehand stroke: how many of its numbers stay as drawn
   let drag = null;     // moving the selected mark, or one of its handles
   let erasing = null;  // { erased, x, y } during an eraser stroke
   let beam = null;     // { path, pts } while the laser is down
@@ -585,12 +610,68 @@ export function buildAnnotLayer(n, content, w, h) {
     redraw(n, svg);
   };
 
+  /** Take the mark being drawn to the pointer. */
+  const trace = (e) => {
+    const isLine = cur.t === 'line' || cur.t === 'arrow';
+    let text = '';
+    if (edge) {
+      const stroke = rulerStroke(edge, e.clientX, e.clientY, e.shiftKey);
+      const pts = stroke.pts.map((q) => toPage(...q).map(r2));
+      const [a, b] = [pts[0], pts[pts.length - 1]];
+      if (cur.pts) cur.pts = pts.flat();
+      else { [cur.x0, cur.y0] = a; [cur.x1, cur.y1] = b; }
+      // A straight line across the rim is a chord, not the arc.
+      text = edge.c && isLine ? lineText((b[0] - a[0]) * getScale(), (b[1] - a[1]) * getScale()) : stroke.text;
+    } else if (cur.pts) {
+      const [x, y] = toPt(e);
+      if (e.shiftKey) {
+        // Shift: straight from where it was pressed, at any angle, and dead
+        // level, upright or diagonal when it is nearly so.
+        if (!bend) bend = cur.pts.length;
+        const [px, py] = cur.pts.slice(bend - 2, bend);
+        const [ex, ey] = snapAngle(px, py, x, y, 4);
+        cur.pts.length = bend;
+        if (Math.hypot(ex - px, ey - py) >= 0.5) cur.pts.push(r2(ex), r2(ey));
+        text = lineText((ex - px) * getScale(), (ey - py) * getScale());
+      } else {
+        bend = 0;
+        // Points closer than half a point add nothing but weight.
+        const [px, py] = cur.pts.slice(-2);
+        if (Math.hypot(x - px, y - py) >= 0.5) cur.pts.push(r2(x), r2(y));
+        if (instruments().length) text = formatLength(strokePx(cur.pts));
+      }
+    } else {
+      // Shift: a horizontal / vertical / 45° line, or a square / circle.
+      let [ex, ey] = toPt(e);
+      const dx = ex - cur.x0, dy = ey - cur.y0;
+      if (e.shiftKey && isLine) [ex, ey] = snapAngle(cur.x0, cur.y0, ex, ey);
+      else if (e.shiftKey) {
+        const s = Math.max(Math.abs(dx), Math.abs(dy));
+        ex = cur.x0 + Math.sign(dx || 1) * s; ey = cur.y0 + Math.sign(dy || 1) * s;
+      }
+      cur.x1 = r2(ex);
+      cur.y1 = r2(ey);
+      // The chosen variant follows the pointer while the line is drawn.
+      if (isLine && annotLineKind() !== 'straight') setLineKind(cur, annotLineKind());
+      if (isLine && (e.shiftKey || instruments().length)) text = lineText((ex - cur.x0) * getScale(), (ey - cur.y0) * getScale());
+    }
+    showGauge(e, text);
+    redraw(n, svg);
+  };
+
   svg.addEventListener('pointerdown', (e) => {
     const tool = annotTool();
+    // A second finger is a pinch, not a stroke: the dot the first one left goes.
+    if (cur && !e.isPrimary) {
+      removeMark(n, cur);
+      undoStack.pop();
+      cur = null;
+      redraw(n, svg);
+    }
+    if (!e.isPrimary) return;
     if (!tool || TEXT_TOOLS.has(tool) || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    edge = ['pen', 'highlight', 'line', 'arrow'].includes(tool) ? rulerSnapStart(e.clientX, e.clientY) : null;
     const [x, y] = toPt(e);
     const k = scaleNow();
     if (tool === 'laser') {
@@ -646,14 +727,20 @@ export function buildAnnotLayer(n, content, w, h) {
     }
     snapshot();
     cur = newAnnot(tool, r2(x), r2(y));
+    edge = STROKE_TOOLS.has(tool) ? rulerSnapStart(e.clientX, e.clientY) : null;
+    bend = 0;
     (store[n] || (store[n] = [])).push(cur);
     capture(e);
-    redraw(n, svg);
+    trace(e);
   });
 
   svg.addEventListener('pointermove', (e) => {
     showBrush(e, scaleNow());
-    if (!cur && !drag && !erasing && !beam) return;
+    if (!cur && !drag && !erasing && !beam) {
+      // Next to a scale: the line a cross mark would land on.
+      if (instruments().length && STROKE_TOOLS.has(annotTool())) showGauge(e, rulerReading(e.clientX, e.clientY));
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const [x, y] = toPt(e);
@@ -673,31 +760,11 @@ export function buildAnnotLayer(n, content, w, h) {
       redraw(n, svg);
       return;
     }
-    if (cur.pts) {
-      // Points closer than half a point add nothing but weight.
-      const px = cur.pts[cur.pts.length - 2], py = cur.pts[cur.pts.length - 1];
-      if (Math.hypot(x - px, y - py) >= 0.5) cur.pts.push(r2(x), r2(y));
-    } else {
-      // Shift: a horizontal / vertical / 45° line, or a square / circle.
-      let ex = x, ey = y;
-      const isLine = cur.t === 'line' || cur.t === 'arrow';
-      if (e.shiftKey) {
-        if (isLine) [ex, ey] = snapAngle(cur.x0, cur.y0, x, y);
-        else {
-          const dx = x - cur.x0, dy = y - cur.y0, s = Math.max(Math.abs(dx), Math.abs(dy));
-          ex = cur.x0 + Math.sign(dx || 1) * s; ey = cur.y0 + Math.sign(dy || 1) * s;
-        }
-      }
-      cur.x1 = r2(ex);
-      cur.y1 = r2(ey);
-      // The chosen variant follows the pointer while the line is drawn.
-      if (isLine && annotLineKind() !== 'straight') setLineKind(cur, annotLineKind());
-    }
-    redraw(n, svg);
+    trace(e);
   });
 
   const end = (e) => {
-    edge = null;
+    showGauge(e, '', 1200);
     if (beam) {
       // It stays long enough to be pointed at, then fades by itself.
       const path = beam.path;
@@ -725,7 +792,7 @@ export function buildAnnotLayer(n, content, w, h) {
   };
   svg.addEventListener('pointerup', end);
   svg.addEventListener('pointercancel', end);
-  svg.addEventListener('pointerleave', hideBrush);
+  svg.addEventListener('pointerleave', (e) => { hideBrush(); if (!cur) showGauge(e, ''); });
 
   content.append(ink, svg, laser);
   return svg;

@@ -10,12 +10,14 @@
 //   · a click on the angle bubble puts it back at 0; right click closes it;
 //   · with the pen, the marker, the line or the arrow, a stroke that starts
 //     next to an edge follows that edge — straight lines along the ruler, at
-//     any angle — and one that starts on the protractor's rim draws an arc.
+//     any angle — and one that starts on the protractor's rim draws an arc;
+//     pulled away from the edge instead, it is a cross mark on the nearest
+//     line of the scale. What it measures is shown by the pointer.
 
 import { For, Show, onCleanup } from 'solid-js';
 import { t as tr } from '../core/i18n.js';
 import {
-  instruments, setInstruments, rulerUnit, formatAngle, UNITS, RULER_H, pxPerUnit, sizeOf, setOverlayEl,
+  instruments, setInstruments, rulerUnit, formatAngle, UNITS, RULER_H, ticksAlong, sizeOf, setOverlayEl,
   getOverlayEl,
 } from './rulers-core.js';
 
@@ -24,39 +26,38 @@ export {
 } from './rulers-core.js';
 
 /* ---------------- drawing ---------------- */
-function ticksAlong(len, unit, from = 0, dir = 1) {
-  // ticks along +x from `from`, for `len` px, of unit `unit`; y down from 0
-  const U = UNITS[unit] || UNITS.cm;
-  const ppu = pxPerUnit(unit);
-  let step = U.minor;
-  while (step * ppu < 4) step *= U.px ? 2 : 2; // never denser than 4 px
-  const out = [];
-  const n = Math.floor(len / (step * ppu));
-  for (let k = 0; k <= n; k++) {
-    const v = k * step;
-    const x = from + dir * v * ppu;
-    const isMajor = Math.abs(v / U.major - Math.round(v / U.major)) < 1e-6;
-    const isMid = !isMajor && Math.abs(v / U.mid - Math.round(v / U.mid)) < 1e-6;
-    out.push({ x, h: isMajor ? 14 : isMid ? 10 : 6, label: isMajor ? +(v).toFixed(3) : null });
-  }
-  return out;
-}
+/** The numbers and lines of a scale, from 0 along +x (`dir` -1: along -x);
+ *  `up`: the lines point up; `y`: where the numbers go. */
+const Scale = (p) => (
+  <For each={ticksAlong(p.len).slice(p.dir === -1 ? 1 : 0)}>
+    {(tk) => {
+      const x = tk.x * (p.dir || 1);
+      return (
+        <>
+          <line x1={x} y1={0} x2={x} y2={p.up ? -tk.h : tk.h} class="ri-tick" />
+          <Show when={p.both}><line x1={x} y1={RULER_H} x2={x} y2={RULER_H - tk.h} class="ri-tick" /></Show>
+          <Show when={tk.label != null}><text x={x} y={p.y} class="ri-num">{tk.label}</text></Show>
+        </>
+      );
+    }}
+  </For>
+);
+/** The degrees with a line on an arc of radius `r`: every one, or every 5
+ *  when they would touch. Each carries its radius: <For> redraws a line when
+ *  its object is new, and with bare numbers the arc kept the size of the zoom
+ *  it was first drawn at. */
+const degrees = (r, to) => {
+  const step = r * Math.PI / 180 >= 2.2 ? 1 : 5;
+  return Array.from({ length: Math.floor(to / step) + 1 }, (_, i) => ({ d: i * step, r }));
+};
 
 function Ruler(p) {
   const s = () => sizeOf('ruler');
   return (
     <g>
       <rect x={-12} y={0} width={s().L + 24} height={RULER_H} rx="3" class="ri-body" />
-      <For each={ticksAlong(s().L, rulerUnit())}>
-        {(tk) => (
-          <>
-            <line x1={tk.x} y1={0} x2={tk.x} y2={tk.h} class="ri-tick" />
-            <line x1={tk.x} y1={RULER_H} x2={tk.x} y2={RULER_H - tk.h} class="ri-tick" />
-            <Show when={tk.label != null}><text x={tk.x} y={26} class="ri-num">{tk.label}</text></Show>
-          </>
-        )}
-      </For>
-      <text x={s().L / 2} y={RULER_H - 18} class="ri-unit">{UNITS[rulerUnit()].label}</text>
+      <Scale len={s().L} y={26} both />
+      <text x={s().L / 4} y={RULER_H - 18} class="ri-unit">{UNITS[rulerUnit()].label}</text>
       {p.children}
     </g>
   );
@@ -65,21 +66,15 @@ function Ruler(p) {
 function SetSquare(p) {
   const s = () => sizeOf('setsquare');
   const arcR = () => s().R * 0.55;
-  const degTicks = () => Array.from({ length: 181 }, (_, d) => d);
   return (
     <g>
       <path d={`M${-s().R} 0 L${s().R} 0 L0 ${s().R} Z`} class="ri-body" />
       {/* the ruler on the long side, from the middle outwards */}
-      <For each={ticksAlong(s().R - 8, rulerUnit(), 0, 1)}>
-        {(tk) => <><line x1={tk.x} y1={0} x2={tk.x} y2={tk.h} class="ri-tick" /><Show when={tk.label != null}><text x={tk.x} y={24} class="ri-num">{tk.label}</text></Show></>}
-      </For>
-      <For each={ticksAlong(s().R - 8, rulerUnit(), 0, -1).slice(1)}>
-        {(tk) => <><line x1={tk.x} y1={0} x2={tk.x} y2={tk.h} class="ri-tick" /><Show when={tk.label != null}><text x={tk.x} y={24} class="ri-num">{tk.label}</text></Show></>}
-      </For>
+      <Scale len={s().R - 8} y={24} />
+      <Scale len={s().R - 8} y={24} dir={-1} />
       {/* the protractor inside */}
-      <For each={degTicks()}>
-        {(d) => {
-          const r = arcR();
+      <For each={degrees(arcR(), 180)}>
+        {({ d, r }) => {
           const a = d * Math.PI / 180;
           const len = d % 10 === 0 ? 10 : d % 5 === 0 ? 7 : 4;
           return (
@@ -87,7 +82,8 @@ function SetSquare(p) {
               <line x1={-r * Math.cos(a)} y1={r * Math.sin(a)} x2={-(r - len) * Math.cos(a)} y2={(r - len) * Math.sin(a)} class="ri-tick ri-deg" />
               <Show when={d % 30 === 0 && d > 0 && d < 180}>
                 <text x={-(r + 12) * Math.cos(a)} y={(r + 12) * Math.sin(a) + 4} class="ri-num ri-deg">{180 - d}</text>
-                <text x={-(r - 20) * Math.cos(a)} y={(r - 20) * Math.sin(a) + 4} class="ri-num ri-deg ri-small">{d}</text>
+                {/* the inner numbering only where it does not run into the scale */}
+                <Show when={r > 100}><text x={-(r - 20) * Math.cos(a)} y={(r - 20) * Math.sin(a) + 4} class="ri-num ri-deg ri-small">{d}</text></Show>
               </Show>
             </>
           );
@@ -104,24 +100,22 @@ function Protractor(p) {
   return (
     <g>
       <circle cx={0} cy={0} r={s().R} class="ri-body" />
-      <For each={Array.from({ length: 360 }, (_, d) => d)}>
-        {(d) => {
-          const r = s().R;
+      <For each={degrees(s().R, 359)}>
+        {({ d, r }) => {
           const a = d * Math.PI / 180;
           const len = d % 10 === 0 ? 12 : d % 5 === 0 ? 8 : 4;
           return (
             <>
               <line x1={r * Math.cos(a)} y1={-r * Math.sin(a)} x2={(r - len) * Math.cos(a)} y2={-(r - len) * Math.sin(a)} class="ri-tick ri-deg" />
-              <Show when={d % 30 === 0}>
-                <text x={(r * 0.42) * Math.cos(a)} y={-(r * 0.42) * Math.sin(a) + 4} class="ri-num ri-deg">{d}</text>
+              {/* the 0 sits on the graduated radius: above it, or nowhere */}
+              <Show when={d % 30 === 0 && (d > 0 || r > 150)}>
+                <text x={(r * 0.42) * Math.cos(a)} y={-(r * 0.42) * Math.sin(a) + (d ? 4 : -18)} class="ri-num ri-deg">{d}</text>
               </Show>
             </>
           );
         }}
       </For>
-      <For each={ticksAlong(s().R, rulerUnit())}>
-        {(tk) => <><line x1={tk.x} y1={0} x2={tk.x} y2={-tk.h} class="ri-tick" /><Show when={tk.label != null}><text x={tk.x} y={14} class="ri-num">{tk.label}</text></Show></>}
-      </For>
+      <Scale len={s().R} y={14} up />
       <line x1={0} y1={0} x2={s().R} y2={0} class="ri-tick ri-radius" />
       {p.children}
     </g>
@@ -132,7 +126,7 @@ function Protractor(p) {
 function handlesOf(kind) {
   const s = sizeOf(kind);
   if (kind === 'ruler') return { rot: [s.L + 4, RULER_H / 2], bubble: [s.L * 0.75, RULER_H / 2 + 6] };
-  if (kind === 'setsquare') return { rot: [0, s.R - 18], bubble: [0, s.R * 0.72] };
+  if (kind === 'setsquare') return { rot: [0, s.R - 18], bubble: [0, Math.min(s.R * 0.72, s.R - 42)] };
   return { rot: [s.R + 16, 0], bubble: [0, -s.R * 0.68] };
 }
 

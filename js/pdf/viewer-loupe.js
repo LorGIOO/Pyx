@@ -1,6 +1,6 @@
 // The circular magnifier (double-click, or the magnifier tool) of the PDF viewer.
 import { loupeGeometry } from './loupe-geometry.js';
-import { ensureDarkFilter } from './dark-filter.js';
+import { ensureDarkFilter, traceImages } from './dark-filter.js';
 import { general } from '../solid/stores/settingsStore.js';
 import { getScale, getFitMode, invert } from '../solid/stores/previewStore.js';
 import { createRoot, createEffect, on } from 'solid-js';
@@ -36,6 +36,8 @@ V.loupe = null;
 V.loupeCtx = null;
 
 V.loupeLabel = null;
+
+V.loupeImages = null;    // night mode: the images, over the darkened loupe
 
 const LSIZE = 200;
 
@@ -74,8 +76,14 @@ export function openLoupe() {
   V.loupe.style.height = LSIZE + 'px';
   // Night mode: the loupe darkens the paper like the pages (it was white).
   V.loupe.className = invert() ? 'pdf-loupe pdf-loupe-dark' : 'pdf-loupe';
-  if (invert()) ensureDarkFilter();
   document.body.appendChild(V.loupe);
+  if (invert()) {
+    ensureDarkFilter();
+    // Same size and place, on top and unfiltered: the images of the page.
+    V.loupeImages = V.loupe.cloneNode();
+    V.loupeImages.className = 'pdf-loupe pdf-loupe-images';
+    document.body.appendChild(V.loupeImages);
+  }
   V.loupeCtx = V.loupe.getContext('2d', { alpha: false });
 
   V.loupeLabel = document.createElement('div');
@@ -87,6 +95,8 @@ export function openLoupe() {
 export function closeLoupe() {
   if (V.loupe) V.loupe.remove();
   if (V.loupeLabel) V.loupeLabel.remove();
+  if (V.loupeImages) V.loupeImages.remove();
+  V.loupeImages = null;
   V.loupe = null; V.loupeCtx = null; V.loupeLabel = null;
   V.tile = null; V.tileWanted = null; V.lastLoupeEvent = null;
 }
@@ -127,7 +137,7 @@ async function renderTile(pageN, left, top, side, zoom) {
 }
 
 /** Draw the current tile into the loupe, centred on the cursor position. */
-V.loupeAt = null; // { pageN, x, y } page-local CSS px
+V.loupeAt = null; // { pageN, x, y, w, h, images } page-local CSS px
 
 function paintLoupe() {
   if (!V.loupe || !V.loupeAt) return;
@@ -145,6 +155,21 @@ function paintLoupe() {
     const sx = (V.loupeAt.x - t.left) * t.dens - B / 2;
     const sy = (V.loupeAt.y - t.top) * t.dens - B / 2;
     V.loupeCtx.drawImage(t.canvas, sx, sy, B, B, 0, 0, B, B);
+    if (V.loupeImages) {
+      const ctx = V.loupeImages.getContext('2d');
+      ctx.clearRect(0, 0, B, B);
+      if (V.loupeAt.images) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(B / 2, B / 2, B / 2 - 1, 0, Math.PI * 2);
+        ctx.clip();
+        const { x, y, w, h, images } = V.loupeAt;
+        traceImages(ctx, images, w * t.dens, h * t.dens, B / 2 - x * t.dens, B / 2 - y * t.dens);
+        ctx.clip();
+        ctx.drawImage(t.canvas, sx, sy, B, B, 0, 0, B, B);
+        ctx.restore();
+      }
+    }
   }
   V.loupeCtx.restore();
 }
@@ -152,8 +177,11 @@ function paintLoupe() {
 export function drawLoupe(e) {
   if (!V.loupe) return;
   V.lastLoupeEvent = { clientX: e.clientX, clientY: e.clientY };
-  V.loupe.style.left = e.clientX - LSIZE / 2 + 'px';
-  V.loupe.style.top = e.clientY - LSIZE / 2 + 'px';
+  for (const el of [V.loupe, V.loupeImages]) {
+    if (!el) continue;
+    el.style.left = e.clientX - LSIZE / 2 + 'px';
+    el.style.top = e.clientY - LSIZE / 2 + 'px';
+  }
   if (V.loupeLabel) {
     V.loupeLabel.style.left = e.clientX - LSIZE / 2 + 'px';
     V.loupeLabel.style.top = e.clientY + LSIZE / 2 + 6 + 'px';
@@ -168,7 +196,10 @@ export function drawLoupe(e) {
   }
   const r = pageEl.getBoundingClientRect();
   const pageN = parseInt(pageEl.dataset.page, 10);
-  V.loupeAt = { pageN, x: e.clientX - r.left, y: e.clientY - r.top };
+  V.loupeAt = {
+    pageN, x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height,
+    images: pageEl.firstChild && pageEl.firstChild.pyxImages,
+  };
 
   // Does the cursor still sit comfortably inside the cached tile?
   const geo = loupeGeometry({ lsize: LSIZE, dpr: dpr(), zoom: V.loupeZoom, pad: TILE_PAD });

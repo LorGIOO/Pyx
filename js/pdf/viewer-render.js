@@ -1,9 +1,10 @@
 // The pages on screen: which ones exist in the DOM, and rasterizing them —
 // what the reader looks at first, the rest of the document while idle.
-import { getScale, setCurrentPage, annotTool } from '../solid/stores/previewStore.js';
+import { getScale, setCurrentPage, annotTool, invert } from '../solid/stores/previewStore.js';
 import { V } from './viewer-state.js';
 import { alive, GONE, loadPdf } from './preview.js';
 import { buildAnnotLayer } from './annotate.js';
+import { imagesToKeep, imageOverlay } from './dark-filter.js';
 import { currentVisiblePage } from './viewer-nav.js';
 import { restoreTopAnchor, buildLinkLayer, buildTextLayer } from './viewer-synctex.js';
 import {
@@ -65,18 +66,19 @@ const STASH_PX = (() => {
  *  backing store until the garbage collector gets to it — which, for a few
  *  hundred megabytes of bitmaps, can be long after they were needed back. */
 function freeRaster(content) {
-  const canvas = content && content.querySelector && content.querySelector('canvas');
-  if (canvas) { canvas.width = 0; canvas.height = 0; }
+  for (const canvas of rasters(content)) { canvas.width = 0; canvas.height = 0; }
 }
+/** The canvases of a page: its raster and, at night, its images. */
+const rasters = (content) => (content && content.querySelectorAll ? [...content.querySelectorAll('canvas')] : []);
+const rasterPx = (content) => rasters(content).reduce((n, c) => n + c.width * c.height, 0);
 function stashPut(i, wrap) {
   const content = wrap.firstChild;
-  const canvas = content && content.querySelector && content.querySelector('canvas');
   // A page still waiting for its text layer keeps that pending job on its
   // content (content.pyxLayers): it is built once the page is back on screen.
-  if (!canvas || !wrap.dataset.rscale) return;
+  const px = rasterPx(content);
+  if (!px || !wrap.dataset.rscale) return;
   const key = `${i}@${wrap.dataset.rscale}`;
   stashDrop(key, true);
-  const px = canvas.width * canvas.height;
   stash.set(key, { content, px });
   V.stashPx += px;
   for (const [k, v] of stash) {
@@ -323,7 +325,7 @@ function pageCanvas(vp) {
 
 /** A painted page as it goes on screen: the canvas in its content box, with
  *  the job that later makes it selectable and clickable. */
-function pageContent(doc, page, vp, canvas, n) {
+function pageContent(doc, page, vp, { canvas, os }, n) {
   // Canvas + text layer live in one content div so the zoom relayout can
   // GPU-stretch them together while the crisp re-render is in flight.
   const content = document.createElement('div');
@@ -337,6 +339,11 @@ function pageContent(doc, page, vp, canvas, n) {
   content.style.width = canvas.style.width;
   content.style.height = canvas.style.height;
   content.appendChild(canvas);
+  // Night mode darkens the raster; the images go on top as they are.
+  const images = invert() ? imagesToKeep(canvas, page.imageCoordinates) : null;
+  const over = images && imageOverlay(canvas, images, os);
+  if (over) content.appendChild(over);
+  content.pyxImages = images; // the loupe keeps them too
   // What makes the page selectable and clickable is built once every canvas
   // in the window is painted (see renderPass) — and only if this raster is
   // still the one on screen by then.
@@ -417,7 +424,7 @@ async function prefetch() {
           for (const [j, el] of mounted) placeWrap(j, el);
         }
         const { canvas, os } = pageCanvas(vp);
-        const task = page.render({ canvas, viewport: vp, transform: os !== 1 ? [os, 0, 0, os, 0, 0] : null });
+        const task = page.render({ canvas, viewport: vp, transform: os !== 1 ? [os, 0, 0, os, 0, 0] : null, recordImages: invert() });
         try {
           await alive(doc, task.promise);
         } catch (_) {
@@ -426,7 +433,7 @@ async function prefetch() {
           return; // a new PDF, or a page that does not render: leave it to renderPage
         }
         if (!still()) { canvas.width = 0; return; }
-        const content = pageContent(doc, page, vp, canvas, i + 1);
+        const content = pageContent(doc, page, vp, { canvas, os }, i + 1);
         const wrap = mounted.get(i);
         if (wrap) {
           // It scrolled into the window while it was being painted.
@@ -439,7 +446,7 @@ async function prefetch() {
             scheduleLayers();
           } else canvas.width = 0;
         } else {
-          const px = canvas.width * canvas.height;
+          const px = rasterPx(content);
           stash.set(`${i}@${key}`, { content, px });
           V.stashPx += px;
         }
@@ -485,7 +492,7 @@ async function renderPage(doc, n, wrap, s, seq) {
 
   // `canvas`, not a context: that is what lets PDF.js rasterize in its worker
   // (it paints the finished bitmap into this canvas).
-  const task = page.render({ canvas, viewport: vp, transform: os !== 1 ? [os, 0, 0, os, 0, 0] : null });
+  const task = page.render({ canvas, viewport: vp, transform: os !== 1 ? [os, 0, 0, os, 0, 0] : null, recordImages: invert() });
   activeTasks.set(n - 1, task);
   try {
     await alive(doc, task.promise);
@@ -509,7 +516,7 @@ async function renderPage(doc, n, wrap, s, seq) {
   }
   if (seq !== V.renderSeq || !mounted.has(n - 1)) { canvas.width = 0; return; }
 
-  const content = pageContent(doc, page, vp, canvas, n);
+  const content = pageContent(doc, page, vp, { canvas, os }, n);
   // The raster this one replaces (the previous version of the page, or the
   // same page at another zoom) is released at once, not when the collector
   // gets to it.

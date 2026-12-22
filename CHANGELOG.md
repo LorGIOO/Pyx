@@ -33,6 +33,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   instrumento. Ahora la numeración pasa de 1 en 1 a 2 en 2, 5 en 5… según el
   espacio.
 - **Pellizcar con dos dedos mientras dibujas** ya no deja una marca suelta.
+- **El modo noche del visor ya no cambia las imágenes**: las fotos, las capturas
+  y las gráficas insertadas como imagen se ven con sus colores de siempre, con
+  sus blancos, negros y grises; solo se oscurece la página. Una página
+  escaneada entera sí se oscurece, porque ahí la imagen es el papel. La lupa
+  hace lo mismo, y ya no sale dentro de un cuadrado gris.
 
 ### Eliminado
 

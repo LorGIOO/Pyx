@@ -353,7 +353,10 @@ body.pyx-file-over .editor-host { outline: 2px dashed var(--theme-accent); outli
   box-shadow: 0 4px 14px rgba(0,0,0,.18); pointer-events: none; }
 .status-timed:hover .status-pop { display: block; }
 .status-pop-time { font-variant-numeric: tabular-nums; font-weight: 600; margin-top: 2px; }
-.pdf-loupe.pdf-loupe-dark { background: #1e1e1e; filter: url(#pyx-pdf-dark); }
+/* The filter paints its whole box, transparent corners included: cut round
+   after it. The images' canvas on top carries the border and the shadow. */
+.pdf-loupe.pdf-loupe-dark { background: #1e1e1e; filter: url(#pyx-pdf-dark); clip-path: circle(50%); }
+.pdf-loupe.pdf-loupe-images { background: none; }
 
 /* Explorer: VS Code's outline folders, and dragging a file onto a folder */
 .ft-row .ft-icon:has(path[fill="currentColor"]) { color: var(--theme-text-muted, #8a8f98); }

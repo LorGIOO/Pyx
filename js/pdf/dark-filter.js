@@ -56,6 +56,76 @@ function filterMarkup(bg = BG, fg = FG) {
   return `<filter id="${DARK_FILTER_ID}" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">${p.join('')}</filter>`;
 }
 
+/* ---------- images keep their own colours ----------
+ * The filter sees pixels, not objects: the white, the black and the greys of
+ * a photo changed with the paper's. PDF.js says where it painted each image
+ * (`recordImages`), and those pixels, copied from the raster before the
+ * filter, go on top of it (pageContent in viewer-render.js, and the loupe). */
+
+/** Put the outline of every image in the path of `ctx`. `quads`: PDF.js's
+ *  imageCoordinates, three corners per image as fractions of the page; the
+ *  page is `w`×`h` in the canvas, with its corner at (x, y). */
+export function traceImages(ctx, quads, w, h, x = 0, y = 0) {
+  ctx.beginPath();
+  for (let i = 0; i + 5 < quads.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = quads.subarray(i, i + 6);
+    const pts = [[ax, ay], [bx, by], [bx + cx - ax, by + cy - ay], [cx, cy]];
+    pts.forEach(([px, py], k) => ctx[k ? 'lineTo' : 'moveTo'](x + px * w, y + py * h));
+    ctx.closePath();
+  }
+}
+
+/** Is this raster a sheet of paper (a scanned page), seen from afar? */
+function looksLikePaper(canvas) {
+  const N = 24;
+  const small = document.createElement('canvas');
+  small.width = small.height = N;
+  const ctx = small.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, N, N);
+  const px = ctx.getImageData(0, 0, N, N).data;
+  let light = 0;
+  for (let i = 0; i < px.length; i += 4) if (Math.min(px[i], px[i + 1], px[i + 2]) > 200) light++;
+  return light > 0.6 * N * N;
+}
+
+/** The images of a page that night mode leaves alone, or null. A scan that
+ *  fills the page IS the paper, and goes dark like any other. */
+export function imagesToKeep(canvas, quads) {
+  if (!quads || !quads.length) return null;
+  const out = [];
+  for (let i = 0; i + 5 < quads.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = quads.subarray(i, i + 6);
+    const area = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+    if (area < 0.85 || !looksLikePaper(canvas)) out.push(ax, ay, bx, by, cx, cy);
+  }
+  return out.length ? new Float32Array(out) : null;
+}
+
+/** A canvas with just those images, placed where they are on the page. `os`:
+ *  canvas pixels per CSS pixel. */
+export function imageOverlay(canvas, quads, os) {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (let i = 0; i + 5 < quads.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = quads.subarray(i, i + 6);
+    x0 = Math.min(x0, ax, bx, cx, bx + cx - ax); x1 = Math.max(x1, ax, bx, cx, bx + cx - ax);
+    y0 = Math.min(y0, ay, by, cy, by + cy - ay); y1 = Math.max(y1, ay, by, cy, by + cy - ay);
+  }
+  const { width: W, height: H } = canvas;
+  const left = Math.max(0, Math.floor(x0 * W)), top = Math.max(0, Math.floor(y0 * H));
+  const w = Math.min(W, Math.ceil(x1 * W)) - left, h = Math.min(H, Math.ceil(y1 * H)) - top;
+  if (w < 1 || h < 1) return null;
+  const over = document.createElement('canvas');
+  over.className = 'pdf-images';
+  over.width = w;
+  over.height = h;
+  Object.assign(over.style, { left: `${left / os}px`, top: `${top / os}px`, width: `${w / os}px`, height: `${h / os}px` });
+  const ctx = over.getContext('2d');
+  traceImages(ctx, quads, W, H, -left, -top);
+  ctx.clip();
+  ctx.drawImage(canvas, -left, -top);
+  return over;
+}
+
 /** Put the filter in the page once (an invisible <svg> at the end of <body>). */
 export function ensureDarkFilter() {
   if (typeof document === 'undefined' || document.getElementById(DARK_FILTER_ID)) return;

@@ -160,7 +160,8 @@
 .preview-scroll.pdf-invert .pdf-page { background: #1e1e1e; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.5); }
 /* Only black and white are repainted (js/pdf/dark-filter.js): colours, plots
    and photos keep their colours. */
-.preview-scroll.pdf-invert .pdf-page canvas { filter: url(#pyx-pdf-dark); }
+.preview-scroll.pdf-invert .pdf-page canvas:not(.pdf-images) { filter: url(#pyx-pdf-dark); }
+.pdf-page canvas.pdf-images { position: absolute; }
 
 .pdf-textlayer {
   position: absolute;

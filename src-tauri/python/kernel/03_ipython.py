@@ -757,6 +757,14 @@ def _format_cell_tb(exc):
     # A missing library: the app offers to install it ("Instalar …").
     if isinstance(exc, ModuleNotFoundError) and getattr(exc, "name", None):
         info["module"] = exc.name.split(".")[0]
+    # handcalcs, two ways to be there and not work: version 2 has no `render`
+    # any more, and version 1 takes IPython for granted (a bare NameError).
+    if getattr(exc, "name", None) == "handcalcs.render":
+        info["msg"] = msg + " — handcalcs 2 ya no lo tiene: instala la versión 1"
+    elif isinstance(exc, NameError) and any(
+            f.filename.replace("\\", "/").endswith("handcalcs/render.py") for f in tbe.stack):
+        info["module"] = "handcalcs"
+        info["msg"] = "a handcalcs le falta IPython para componer los cálculos"
     return text, info
 
 

@@ -146,7 +146,9 @@ pub fn env_python() -> Option<PathBuf> {
 
 /// The packages Pyx's environment starts with: what a calculation report uses.
 pub const DEFAULT_PACKAGES: &[&str] = &[
-    "numpy", "scipy", "sympy", "pandas", "matplotlib", "openpyxl", "handcalcs", "pint", "jedi",
+    "numpy", "scipy", "sympy", "pandas", "matplotlib", "openpyxl", "pint", "jedi",
+    // handcalcs 2 dropped `import handcalcs.render`, which every document uses.
+    "handcalcs<2",
     // handcalcs' %%render and %%tex are IPython magics: without IPython they cannot exist.
     "ipython",
     // pandas' to_latex (pyx.tex / pyx.tabletex on a DataFrame) goes through jinja2.

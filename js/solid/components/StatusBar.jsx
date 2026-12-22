@@ -133,7 +133,7 @@ export default function StatusBar() {
       <Show when={state.missingModules.length}>
         <button class="status-item status-missing" type="button"
           title={t('El documento importa paquetes que este Python no tiene. Pulsa para instalarlos.', 'The document imports packages this Python lacks. Click to install them.')}
-          onClick={() => import('./SetupDialog.jsx').then((m) => m.openSetup({ packages: state.missingModules.map(m.pypiName) }))}>
+          onClick={() => import('./SetupDialog.jsx').then((m) => m.openSetup({ packages: [...state.missingModules] }))}>
           ⚠ {t('Falta', 'Missing')}: {state.missingModules.join(', ')}
         </button>
       </Show>

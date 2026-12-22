@@ -155,7 +155,6 @@ vi.mock('../../js/core/platform.js', async (orig) => ({
   // with Python's csv / openpyxl.
   sheetValues: async (file, sheet, refs) => JSON.parse(py(`
 import csv, json, re, sys
-import { KERNEL } from '../kernel-file.js';
 path, sheet, refs = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 def num(t, comma):
     t = t.strip()

@@ -63,4 +63,7 @@ Manual de usuario/xref/
 # El manual de usuario se distribuye con su PDF y su fuente.
 !Manual de usuario/*.pdf
 !Manual de usuario/*.pltx
+# The example projects that the installer ships: without their documents they
+# are empty folders.
+!src-tauri/resources/**/*.pltx
 Instaladores locales/

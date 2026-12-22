@@ -26,7 +26,7 @@ registerDialog(open, () => { if (!running()) setOpen(false); });
 export function openSetup({ python = false, latex = false, packages = [] } = {}) {
   if (!isTauri()) return;
   closeDialogs();
-  setWant({ python, latex, packages });
+  setWant({ python, latex, packages: packages.flatMap((m) => PYPI[m] || m) });
   setLog([]); setError(''); setDone(false);
   setOpen(true);
 }
@@ -39,18 +39,19 @@ export function offerSetupIfMissing(env) {
   if (python || latex) openSetup({ python, latex });
 }
 
-// Import name → PyPI name, where they differ.
+// Import name → what to install, where they differ. handcalcs 2 dropped
+// `handcalcs.render`, and version 1 does not bring the IPython it needs.
 const PYPI = {
   sklearn: 'scikit-learn', cv2: 'opencv-python', PIL: 'pillow', yaml: 'pyyaml', bs4: 'beautifulsoup4',
   skimage: 'scikit-image', Crypto: 'pycryptodome', dateutil: 'python-dateutil', docx: 'python-docx',
   pptx: 'python-pptx', serial: 'pyserial', attr: 'attrs', jwt: 'PyJWT', dotenv: 'python-dotenv',
   fitz: 'pymupdf', OpenGL: 'PyOpenGL', usb: 'pyusb', mpl_toolkits: 'matplotlib', win32com: 'pywin32',
+  handcalcs: ['handcalcs<2', 'ipython'], IPython: 'ipython',
 };
-export const pypiName = (mod) => PYPI[mod] || mod;
 
 /** Install one missing library into the kernel's interpreter. */
 export function offerPackage(module) {
-  openSetup({ packages: [pypiName(module)] });
+  openSetup({ packages: [module] });
 }
 
 async function start() {

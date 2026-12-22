@@ -85,6 +85,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Paleta de comandos**: «Ejecutar la celda actual», «Ejecutar celda y
   avanzar» y «Nueva celda Python» no hacían nada desde la paleta.
 
+- **Los proyectos de ejemplo venían vacíos** en los instaladores publicados:
+  estaban los datos, los cuadernos y los estilos, pero no los documentos
+  `.pltx`. Ahora se instalan completos, en español y en inglés.
+- **`import handcalcs.render` fallaba en un Python recién preparado**: la
+  versión 2 de handcalcs ya no lo tiene, y Pyx instalaba la última. Ahora
+  instala la versión 1, que es la que usan los documentos. Si ya tenías la 2, o
+  te falta IPython, la celda lo explica y su botón «Instalar» lo arregla.
+
 ### Eliminado
 
 - **Botón de Word en Inicio**: exportar a Word está en *Archivo → Exportar*.

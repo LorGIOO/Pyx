@@ -1,0 +1,543 @@
+/* PDF viewer toolbar (TeXstudio-like). */
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 32px;
+  padding: 0 6px;
+  background: var(--theme-panel-bg);
+  border-bottom: 1px solid var(--theme-panel-border);
+  flex-shrink: 0;
+  color: var(--theme-text-secondary);
+}
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px; height: 24px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--theme-text);
+  cursor: default;
+}
+.pv-btn svg { width: 18px; height: 18px; }
+.pv-btn:hover { background: var(--theme-hover); border-color: var(--theme-ribbon-btn-hover-border); }
+.pv-btn.active { background: var(--theme-ribbon-btn-active-bg); border-color: var(--theme-ribbon-btn-active-border); color: var(--theme-accent); }
+.pv-btn:disabled { opacity: 0.4; }
+/* The controls strip. The bar holds seventeen buttons and the preview pane is
+   often only ~280px wide. It used to scroll sideways with the scrollbar
+   hidden, which kept every button reachable in theory and invisible in
+   practice: nothing said there was more to the right.
+
+   Now what does not fit goes to a "…" menu. The strip WRAPS, and is exactly
+   one row tall with the rest clipped: the buttons that do not fit drop to a
+   second row nobody sees. PreviewPane.jsx finds them there (their offsetTop
+   is not the first row's), marks them `data-ov` and lists them in the menu —
+   no widths to add up, and a button added to the bar later overflows
+   correctly without anyone touching this. */
+.pv-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 0 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+}
+/* Nothing inside the strip may shrink: shrinking is what hid the buttons. */
+.pv-scroll > * { flex-shrink: 0; }
+/* Clipped is not enough: a button on the hidden row could still take the
+   keyboard focus, and focusing it scrolls the strip to show it. */
+.pv-scroll > [data-ov] { visibility: hidden; }
+/* The "…" button and its menu (rows: icon, name; same look as the ribbon's
+   dropdown menus, whose classes it shares). */
+.pv-more-menu { min-width: 220px; max-width: min(360px, calc(100vw - 8px)); }
+.pv-more-menu .ribbon-dd-item:disabled { opacity: 0.45; }
+.pv-more-menu .ribbon-dd-item.active { color: var(--theme-accent); }
+.pv-more-ico { flex: 0 0 18px; display: inline-flex; align-items: center; justify-content: center; }
+.pv-more-ico svg { width: 16px; height: 16px; }
+.pv-more-menu .dd-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-sep { width: 1px; height: 18px; background: var(--theme-border); margin: 0 4px; }
+.pv-zoom {
+  min-width: 46px; height: 24px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-surface);
+  color: var(--theme-text);
+  font-size: 11px; cursor: default;
+}
+.pv-zoom:hover { background: var(--theme-hover); }
+.pv-page { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--theme-text-secondary); white-space: nowrap; }
+.pv-page input {
+  width: 36px; height: 22px; text-align: center;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-surface); color: var(--theme-text);
+  font-size: 11px;
+}
+.pv-page input:disabled { opacity: 0.4; }
+/* Only takes up slack when the strip has already fitted; it is the first thing
+   to give way, before the filename and long before the close button. */
+.pv-spacer { flex: 0 1 auto; min-width: 0; width: 8px; }
+.pv-file { flex: 0 1 auto; min-width: 0; font-size: 11px; color: var(--theme-text-secondary); margin-right: 6px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-toolbar > .pv-btn { flex-shrink: 0; }
+
+/* Scroll area + pages.
+
+   The viewer is VIRTUALIZED (js/pdf/preview.js): only the pages near the
+   viewport exist in the DOM, and they are absolutely positioned inside a single
+   `.pdf-sizer` whose height is the whole document. There is deliberately NO
+   flex layout here — laying out thousands of page boxes, and re-laying them out
+   on every zoom, is exactly what made big documents freeze.
+
+   preview.js computes page positions arithmetically and assumes the 12px
+   padding and the 14px inter-page gap below (GAP). Keep them in sync. */
+.preview-scroll {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  padding: 12px;
+  /* MANDATORY for the virtualized viewer. Chromium's "scroll anchoring" watches
+     the DOM and silently rewrites scrollTop to keep the anchored element
+     visually still. That is a nice feature for a normal page and a disaster for
+     a windowed list: every time we mount or unmount page divs, the browser
+     re-anchors and yanks the scroll position — opening a 4 566-page document
+     landed the reader on page 4 561 instead of page 1. We own the scroll
+     position here; the browser must not touch it. */
+  overflow-anchor: none;
+}
+/* Full-document spacer: its height is the scroll range; pages sit inside it. */
+.pdf-sizer {
+  position: relative;
+  overflow-anchor: none;
+  /* GAP = 14px lives in preview.js; pages are placed by `top`, not by margins. */
+}
+/* Ajustar al ancho / al alto: the page reaches the edge of the pane, as in
+   any PDF viewer — the 12px frame was left over on both sides (preview.js,
+   syncFitClass, reads the padding back). */
+.preview-scroll.fit-width { padding-left: 0; padding-right: 0; }
+.preview-scroll.fit-height { padding-top: 0; padding-bottom: 0; }
+.preview-scroll { touch-action: pan-x pan-y; } /* pinch reaches the app; touch panning stays native */
+/* With a drawing tool in hand, a pen or a finger on the page DRAWS. Native
+   panning stayed on there: every stroke with a stylus also scrolled the PDF,
+   with momentum — the page jerked away under the pen. */
+.preview-scroll.annot-active,
+.preview-scroll.annot-active .pdf-annotlayer { touch-action: none; overscroll-behavior: contain; }
+.preview-scroll.tool-pan { cursor: grab; }
+.preview-scroll.tool-pan .pdf-textlayer { pointer-events: none; }
+.preview-scroll.tool-magnify { cursor: zoom-in; }
+.preview-scroll.tool-magnify .pdf-textlayer { pointer-events: none; }
+.preview-scroll.panning { cursor: grabbing; }
+.preview-scroll.panning .pdf-textlayer { pointer-events: none; }
+
+/* Clickable PDF link annotations (TOC, \ref, \url) — TeXstudio-style. The
+   layer sits ABOVE the text layer so links win the click (the text layer's
+   spans would otherwise intercept it). */
+.pdf-linklayer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.pdf-link { position: absolute; pointer-events: auto; cursor: pointer; }
+.pdf-link:hover { background: rgba(55, 148, 255, 0.14); outline: 1px solid rgba(55, 148, 255, 0.45); }
+.preview-scroll.tool-pan .pdf-linklayer,
+.preview-scroll.tool-magnify .pdf-linklayer,
+.preview-scroll.panning .pdf-linklayer { pointer-events: none; }
+
+/* Absolutely positioned inside .pdf-sizer — preview.js sets left/top/width/height. */
+.pdf-page {
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  overflow-anchor: none; /* never let a page become the browser's scroll anchor */
+  /* Nothing inside a page may widen the viewer: a raster still stretched to
+     the previous zoom used to add a horizontal scrollbar and push the page
+     aside. The shadow is outside the box and stays. */
+  overflow: hidden;
+}
+.pdf-page canvas { display: block; position: relative; z-index: 1; }
+/* Canvas + text layer wrapper: GPU-stretched during zoom, crisp after settle. */
+.pdf-page-content { position: relative; will-change: transform; }
+
+/* Contrast / night-mode: dark folio (#1e1e1e) with light text (#e6e6e6). */
+.preview-scroll.pdf-invert { background: #3a3a3a; }
+.preview-scroll.pdf-invert .pdf-page { background: #1e1e1e; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.5); }
+/* Only black and white are repainted (js/pdf/dark-filter.js): colours, plots
+   and photos keep their colours. */
+.preview-scroll.pdf-invert .pdf-page canvas { filter: url(#pyx-pdf-dark); }
+
+.pdf-textlayer {
+  position: absolute;
+  top: 0; left: 0;
+  overflow: hidden;
+  line-height: 1;
+  /* What PDF.js's TextLayer expects of its container (pdf_viewer.css). */
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;               /* above the canvas so the selection is visible */
+  /* Only the glyph spans are interactive: the layer itself ignores the mouse,
+     so selections don't jump across the empty gaps between text runs. */
+  pointer-events: none;
+  /* The app body sets user-select:none; re-enable it here so PDF text selects. */
+  -webkit-user-select: text;
+  user-select: text;
+  /* PDF.js 6 sizes the layer and each run through these (pdf_viewer.css);
+     --total-scale-factor is set per page (preview.js buildTextLayer) and
+     --min-font-size by the TextLayer itself. */
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-textlayer > :not(.markedContent),
+.pdf-textlayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-textlayer .markedContent { display: contents; }
+/* DIRECT children only (>): the glyph runs are absolutely positioned, but the
+   spans nested INSIDE them (the search's .pdf-find marks and the SyncTeX
+   .pdf-word-flash mark) must stay INLINE — the old `span` selector matched
+   them too, yanking every mark to its parent's origin where its highlight
+   painted in the wrong place (or not visibly at all). */
+.pdf-textlayer > :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  line-height: 1;
+  transform-origin: 0% 0%;
+  pointer-events: all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* Soft, stable selection highlight over the (transparent) text — translucent
+   enough that the page text stays readable under it. */
+.pdf-textlayer span::selection { background: rgba(0, 120, 215, 0.35); }
+.pdf-textlayer span::-moz-selection { background: rgba(0, 120, 215, 0.35); }
+/* The line breaks PDF.js puts between runs carry no glyph: a selection over
+   them must not paint a bar at the page's corner (pdf_viewer.css does the same). */
+.pdf-textlayer br::selection { background: transparent; }
+.pdf-textlayer br::-moz-selection { background: transparent; }
+
+/* PDF search bar (focus-aware Ctrl+F) + match highlights. */
+.pdf-search {
+  position: absolute;
+  top: 36px; right: 18px;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  background: var(--theme-panel-bg);
+  border: 1px solid var(--theme-border);
+  border-left: 2px solid var(--theme-accent);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.35);
+}
+.pdf-search input {
+  width: 170px; height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-ribbon-input-bg);
+  color: var(--theme-text);
+  font-size: 12px;
+  outline: none;
+}
+.pdf-search input:focus { border-color: var(--theme-accent); }
+.pdf-search-count { min-width: 86px; font-size: 11px; color: var(--theme-text-secondary); }
+.pdf-search button {
+  min-width: 24px; height: 24px;
+  border: none; background: transparent;
+  color: var(--theme-text-secondary);
+  font-size: 12px; cursor: default;
+}
+.pdf-search button:hover { background: var(--theme-hover); color: var(--theme-text); }
+.pdf-textlayer span.pdf-find { background: rgba(255, 200, 0, 0.35); }
+.pdf-textlayer span.pdf-find-current { background: rgba(255, 145, 0, 0.55); outline: 1px solid rgba(255, 120, 0, 0.9); }
+/* SyncTeX word marker: the EXACT word jumped to/from (both directions), shown
+   briefly. An absolutely-positioned overlay on the page (its box comes from a
+   Range measurement over the text layer); blue, so it never reads as a search
+   hit. Fades out like the line marker. */
+.pdf-word-flash {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  background: rgba(55, 148, 255, 0.35);
+  outline: 2px solid rgba(55, 148, 255, 0.9);
+  border-radius: 2px;
+  animation: pdf-fwd-fade 2s ease-out forwards;
+}
+
+/* ---------- annotation layer + toolbar (drawing/markup tools) ---------- */
+/* The overlay sits ABOVE the canvas/text/link layers. Inactive by default so
+   text selection and links still work; only when a tool is active does it
+   capture the pointer to draw. Coordinates are in point space → scales w/ zoom. */
+.pdf-annotlayer {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+.preview-scroll.annot-active .pdf-annotlayer { pointer-events: auto; cursor: crosshair; }
+.preview-scroll.annot-active .pdf-textlayer,
+.preview-scroll.annot-active .pdf-linklayer { pointer-events: none; }
+/* Highlights MULTIPLY with the page, like ink on paper: the words under them
+   stay black and crisp. Not in night mode (the page is inverted there, and
+   multiplying onto it would swallow the colours). The ink layer never takes
+   the pointer: the marks layer above it handles every tool. */
+.pdf-annotink { mix-blend-mode: multiply; z-index: 3; }
+.preview-scroll .pdf-annotink { pointer-events: none !important; }
+.preview-scroll.pdf-invert .pdf-annotink { mix-blend-mode: normal; }
+/* Highlight / underline / strike-through act on a text SELECTION: the text
+   layer takes the pointer and the drawing layer lets it through. */
+.preview-scroll.annot-active.annot-text .pdf-annotlayer { pointer-events: none; }
+.preview-scroll.annot-active.annot-text .pdf-textlayer { pointer-events: none; }
+.preview-scroll.annot-active.annot-text .pdf-textlayer > span { cursor: text; }
+.preview-scroll.annot-tool-select .pdf-annotlayer { cursor: default; }
+.preview-scroll.annot-tool-note .pdf-annotlayer { cursor: copy; }
+.preview-scroll.annot-tool-tbox .pdf-annotlayer { cursor: text; }
+/* Pen, marker, eraser and laser: no cross-hair. Their pointer is a circle the
+   exact size of the tip (annotate.js showBrush), so what you see is what the
+   stroke will cover. */
+.preview-scroll.annot-tool-pen .pdf-annotlayer,
+.preview-scroll.annot-tool-highlight .pdf-annotlayer,
+.preview-scroll.annot-tool-eraser .pdf-annotlayer,
+.preview-scroll.annot-tool-laser .pdf-annotlayer { cursor: none; }
+.annot-brush {
+  position: fixed;
+  top: 0; left: 0;
+  z-index: 9000;
+  display: none;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-radius: 50%;
+  /* Only the outline — never filled — in two tones, so it shows on white
+     paper and on a dark figure alike. */
+  border: 1px solid rgba(0, 0, 0, 0.85);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  background: transparent;
+}
+.annot-brush.laser {
+  border-color: rgba(255, 45, 45, 0.95);
+  box-shadow: 0 0 6px 1px rgba(255, 45, 45, 0.7);
+}
+/* The laser's trail: drawn, held a moment, then gone. Never stored. */
+.pdf-annotlaser { pointer-events: none !important; z-index: 5; }
+.annot-laser {
+  fill: none;
+  stroke: #ff2d2d;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgba(255, 45, 45, 0.9));
+  opacity: 0.95;
+  transition: opacity 0.85s ease-out;
+}
+.annot-laser.out { opacity: 0; }
+.annot-selection {
+  fill: none;
+  stroke: var(--theme-accent, #2f7fe0);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+/* Handles of the selected mark: squares at the box's corners and sides, a
+   round one in the middle of a line (drag it to bend the line). */
+.annot-handle {
+  fill: #fff;
+  stroke: var(--theme-accent, #2f7fe0);
+  stroke-width: 1.4;
+}
+.annot-handle-mid { fill: var(--theme-accent, #2f7fe0); stroke: #fff; }
+.preview-scroll.annot-tool-select .annot-handle { cursor: move; }
+.preview-scroll.annot-tool-select .annot-h-nw, .preview-scroll.annot-tool-select .annot-h-se { cursor: nwse-resize; }
+.preview-scroll.annot-tool-select .annot-h-ne, .preview-scroll.annot-tool-select .annot-h-sw { cursor: nesw-resize; }
+.preview-scroll.annot-tool-select .annot-h-n, .preview-scroll.annot-tool-select .annot-h-s { cursor: ns-resize; }
+.preview-scroll.annot-tool-select .annot-h-e, .preview-scroll.annot-tool-select .annot-h-w { cursor: ew-resize; }
+.preview-scroll.annot-tool-select .annot-h-p0, .preview-scroll.annot-tool-select .annot-h-p1 { cursor: crosshair; }
+/* A text box: plain text on the page, in the mark's colour. */
+.annot-tbox {
+  box-sizing: border-box;
+  padding: 2px;
+  font-family: 'Segoe UI', system-ui, Helvetica, Arial, sans-serif;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.annot-tbox-editor {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  min-height: 1.4em;
+  margin: 0;
+  padding: 2px;
+  font-family: 'Segoe UI', system-ui, Helvetica, Arial, sans-serif;
+  line-height: 1.25;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px dashed var(--theme-accent, #2f7fe0);
+  border-radius: 2px;
+  outline: none;
+  overflow: hidden;
+  resize: none;
+}
+/* A comment's icon is a button at all times: a click folds the comment down
+   to it or shows its text again (annotate.js toggleNote). */
+.annot-note-icon { pointer-events: auto; cursor: pointer; stroke: rgba(0, 0, 0, 0.25); stroke-width: 0.5; }
+.annot-note-icon.closed { stroke: rgba(0, 0, 0, 0.55); stroke-width: 0.8; }
+.annot-note-box {
+  box-sizing: border-box;
+  display: inline-block;
+  max-width: 190px;
+  padding: 3px 6px 4px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  line-height: 1.3;
+  color: #1d1d1f;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--note) 16%, #fff);
+  border-left: 2.5px solid var(--note);
+  border-radius: 3px;
+  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.25);
+}
+.annot-note-editor {
+  position: absolute;
+  z-index: 6;
+  width: 230px;
+  min-height: 64px;
+  padding: 6px 8px;
+  font: 12px/1.35 'Segoe UI', system-ui, sans-serif;
+  color: #1d1d1f;
+  background: color-mix(in srgb, var(--note) 12%, #fff);
+  border: 1px solid var(--note);
+  border-left-width: 3px;
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  outline: none;
+  resize: both;
+}
+
+.pdf-annotbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* ONE line, one height, always. It used to wrap: picking a tool whose
+     options did not fit added a second row, the viewer below lost that
+     height, and the pages moved (or re-fitted) under a pointer that had not
+     touched them. What does not fit scrolls sideways instead. */
+  height: 32px;
+  flex: 0 0 32px;
+  padding: 0 6px;
+  background: var(--theme-panel-bg);
+  border-bottom: 1px solid var(--theme-panel-border);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.pdf-annotbar::-webkit-scrollbar { height: 0; }
+.pdf-annotbar > * { flex-shrink: 0; }
+.annot-swatch {
+  width: 16px; height: 16px;
+  border: 1px solid rgba(127, 127, 127, 0.5);
+  cursor: pointer; padding: 0;
+}
+.annot-swatch.active { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
+.annot-color {
+  width: 26px; height: 22px;
+  padding: 0; border: 1px solid var(--theme-border);
+  background: var(--theme-surface); cursor: pointer;
+}
+.annot-width {
+  height: 24px; font-size: 12px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-ribbon-input-bg); color: var(--theme-text);
+}
+/* A number the user types (stroke width, eraser size, font size). */
+.annot-num {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin-left: 4px;
+  font-size: 11px; color: var(--theme-text-secondary);
+}
+.annot-num input {
+  width: 52px; height: 24px; padding: 0 4px;
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-ribbon-input-bg); color: var(--theme-text);
+}
+.annot-toggle { font-size: 15px; line-height: 1; }
+
+/* Circular magnifier loupe (hold to show). */
+.pdf-loupe {
+  position: fixed;
+  z-index: 5000;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 2px solid var(--theme-accent);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+  background: #fff;
+}
+
+/* Current magnification, under the loupe: the wheel changes it while the loupe
+   is held, so the factor has to be visible to be usable. */
+.pdf-loupe-zoom {
+  position: fixed;
+  z-index: 5001;
+  pointer-events: none;
+  width: 200px;
+  text-align: center;
+  font: 600 11px/1.6 "Segoe UI", system-ui, sans-serif;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.preview-empty {
+  position: absolute; inset: 0; z-index: 2;
+  background: var(--theme-empty-bg, var(--theme-content-bg));
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px;
+  color: var(--theme-text-secondary);
+  font-size: 13px;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.preview-empty > * { pointer-events: auto; }
+/* Same quiet look as the start page: the Pyx mark, one line, a ghost button. */
+.pe-mark { height: 46px; width: auto; color: var(--theme-text-secondary); opacity: 0.35; margin-bottom: 4px; }
+.pe-title { font-size: 13px; font-weight: 500; color: var(--theme-text-secondary); }
+.pe-sub { font-size: 12.5px; }
+.pe-err { color: var(--theme-cell-error, #d16969); max-width: 420px; }
+.pe-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 26px; padding: 0 10px;
+  border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: var(--theme-text-secondary);
+  font: 500 12px var(--font-ui, "Segoe UI", system-ui, sans-serif);
+  cursor: pointer; transition: color .12s, border-color .12s, background .12s;
+}
+.pe-btn:hover { color: var(--theme-accent, #0078d4); border-color: var(--theme-border); background: color-mix(in srgb, var(--theme-text) 4%, transparent); }
+.pe-kbd { font-size: 11px; opacity: 0.6; font-weight: 400; }
+
+/* "This PDF is another document's." An information strip, not an error banner:
+   VSCode's own notification colours, one line, and it never covers the pages. */
+.pv-foreign {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--theme-text);
+  /* Plain first, blended second: an engine without `color-mix` keeps the flat
+     amber wash instead of dropping the background altogether. */
+  background: rgba(217, 119, 6, 0.18);
+  background: color-mix(in srgb, #d97706 18%, var(--theme-panel-bg));
+  border-bottom: 1px solid var(--theme-panel-border);
+}
+.pv-foreign .pyx-ico { color: #d97706; }
+.pv-foreign b { font-weight: 600; }

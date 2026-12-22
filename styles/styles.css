@@ -1,4 +1,4 @@
-/* Calc — hoja de estilos principal. Importa los módulos en orden. */
+/* Pyx — hoja de estilos principal. Importa los módulos en orden. */
 @import "./base.css";
 @import "./themes.css";
 @import "./controls.css";
@@ -6,6 +6,8 @@
 @import "./ribbon.css";
 @import "./tabs.css";
 @import "./layout.css";
+@import "./viewer.css";
+@import "./panels.css";
 @import "./editor.css";
 @import "./cells.css";
 @import "./status-bar.css";

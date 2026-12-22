@@ -69,7 +69,7 @@ button {
    all, and `auto` does not bring it back either (it just gives you the 15px
    one). The rounded scrollbars only exist while these two lines stay absent.
    `scrollbar-width: none` on a specific element is still fine, and is used in
-   layout.css to hide the PDF toolbar's strip scrollbar. */
+   viewer.css to hide the PDF toolbar's strip scrollbar. */
 
 /* Inline-SVG icon, app-wide. The icons are authored as a bare 16x16 viewBox
    with no width/height, so without this an <svg> dropped into a button falls

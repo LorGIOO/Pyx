@@ -7,6 +7,7 @@ import { invoke, isTauri } from '../../core/platform.js';
 import { items, busy, sendChat, stopChat, clearChat, chatConfig, setChatConfig, chatName } from '../../ai/chat-store.js';
 import { modelsOf } from '../../ai/chat.js';
 import { openAiDialog } from './AiDialog.jsx';
+import { withKey } from '../stores/keysStore.js';
 import { locateAi, toggleAiMarks, acceptAllAi, revertAllAi } from '../../ai/marks-commands.js';
 import { marksShown } from '../../editor/ai-marks.js';
 
@@ -101,7 +102,7 @@ export default function AiChat() {
         <button class="ctl-btn small" title={tr('Nueva conversación', 'New conversation')} onClick={clearChat}>{tr('Nueva', 'New')}</button>
       </div>
       <div class="aichat-tools">
-        <button class="ctl-btn small" title={tr('Ir a donde está la IA (Ctrl+Alt+J)', 'Go to where the AI is (Ctrl+Alt+J)')} onClick={() => locateAi()}>{tr('Localizar', 'Locate')}</button>
+        <button class="ctl-btn small" title={withKey(tr('Ir a donde está la IA', 'Go to where the AI is'), 'ai.locate')} onClick={() => locateAi()}>{tr('Localizar', 'Locate')}</button>
         <button class={`ctl-btn small${marksShown() ? ' is-on' : ''}`} title={tr('Ver u ocultar lo que cambió la IA', 'Show or hide what the AI changed')} onClick={() => toggleAiMarks()}>{marksShown() ? tr('Ocultar marcas', 'Hide marks') : tr('Ver marcas', 'Show marks')}</button>
         <button class="ctl-btn small" title={tr('Aceptar todos los cambios de la IA', 'Accept all the AI\'s changes')} onClick={() => acceptAllAi()}>{tr('Aceptar', 'Accept')}</button>
         <button class="ctl-btn small" title={tr('Revertir todos los cambios de la IA', 'Revert all the AI\'s changes')} onClick={() => revertAllAi()}>{tr('Revertir', 'Revert')}</button>

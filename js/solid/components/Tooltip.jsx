@@ -94,7 +94,7 @@ function render(raw) {
   keysEl.textContent = '';
   if (!combo) { keysEl.hidden = true; return; }
   keysEl.hidden = false;
-  for (const part of combo.split('+')) {
+  for (const part of combo.split(/\+(?=.)/)) {
     const k = document.createElement('kbd');
     k.className = 'pyx-tip-key';
     k.textContent = part.trim();

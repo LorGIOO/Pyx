@@ -1,6 +1,5 @@
 // The Settings dialog's options, as data: categories, and every plain option with its control.
 import { gv, setGeneral, forgetSession } from '../stores/settingsStore.js';
-import { KEY_ACTIONS } from '../stores/keysStore.js';
 import { broadcastSpellRefresh, setMinimapEnabled, applyEditorSettings } from '../../editor/setup.js';
 import { spellLang, setSpellLang, silencedCount, clearSilenced } from '../../editor/spellcheck.js';
 import { setFit, setZoom, setLoupeZoom } from '../../pdf/preview.js';
@@ -40,8 +39,6 @@ export const FALLBACK_FONTS = ['Cascadia Code', 'Consolas', 'Courier New', 'Fira
 // File encodings (UTF-8 is the modern default and what xelatex expects). The
 // values are stable identifiers, not translated.
 const ENCODINGS = ['UTF-8', 'UTF-8 con BOM', 'ISO-8859-1 (Latin-1)', 'Windows-1252', 'US-ASCII'];
-
-export const KEY_GROUPS = [...new Set(KEY_ACTIONS.map((a) => a.group))];
 
 /* Every plain option, as data.
  *

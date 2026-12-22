@@ -6,6 +6,8 @@ import { openSearch } from './search-panel.js';
 import { collabHooks } from '../collab/hooks.js';
 import { EditorView } from '@codemirror/view';
 import { state } from '../core/state.js';
+import { t } from '../core/i18n.js';
+import { promptDialog } from '../core/platform.js';
 import { getView as paneView, getViewOfDoc } from './setup.js';
 import { docIdOf } from './doc-id.js';
 import { insertCellTemplate, runAllCells, clearCellOutputs, runCellAtCursor, setOutputsHidden, collapseAllCells, parseCells } from './cells.js';
@@ -27,7 +29,7 @@ import { cellAtLine } from './cell-parse.js';
  * figure in front, «Insertar tabla», «Pegar» or «Deshacer» edited that hidden
  * document: changes the user could not see, in a file they were not looking
  * at. With a viewer in front there is no editor to act on. */
-function getView() {
+export function activeView() {
   const d = state.documents[state.activeIndex];
   if (!d || d.kind) return null;
   const v = paneView();
@@ -36,7 +38,7 @@ function getView() {
 }
 
 const withView = (fn) => () => {
-  const v = getView();
+  const v = activeView();
   if (v) {
     fn(v);
     v.focus();
@@ -46,17 +48,17 @@ const withView = (fn) => () => {
 export const doUndo = withView((v) => undo(v));
 export const doRedo = withView((v) => redo(v));
 export const openFind = () => {
-  const v = getView();
+  const v = activeView();
   if (v) openSearch(v);
 };
 /** "Reemplazar" (Ctrl+R): the search panel with its replace row; the selected
  *  word, if any, is what gets searched (search-panel.js). */
 export const openReplace = () => {
-  const v = getView();
+  const v = activeView();
   if (v) openSearch(v, { replace: true });
 };
 export const clip = (action) => {
-  const v = getView();
+  const v = activeView();
   if (v) {
     v.focus();
     try { document.execCommand(action); } catch (_) { /* ignore */ }
@@ -68,7 +70,7 @@ export const insertCell = withView((v) => insertCellTemplate(v));
 // Paste via the async clipboard API (execCommand('paste') is blocked in
 // Chromium); falls back to execCommand for older environments.
 export async function pasteClipboard() {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   try {
     // Read by Pyx itself where it can (Windows): the WebView's own clipboard
@@ -101,12 +103,12 @@ export const selectAll = withView((v) =>
   v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }));
 export const runCurrentCell = withView((v) => runCellAtCursor(v));
 export const runAll = () => {
-  const v = getView();
+  const v = activeView();
   if (v) runAllCells(v);
 };
 export const clearOutputs = withView((v) => clearCellOutputs(v));
 export const toggleHideOutputs = () => {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   state.hideOutputs = !state.hideOutputs;
   setOutputsHidden(v, state.hideOutputs);
@@ -116,7 +118,7 @@ export const toggleHideOutputs = () => {
 // Fold/unfold every cell (code + output) at once — distinct from "hide
 // outputs": cells stay, just collapsed to a thin cap, reopenable one by one.
 export const toggleCollapseAll = () => {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   state.cellsCollapsed = !state.cellsCollapsed;
   collapseAllCells(v, state.cellsCollapsed);
@@ -126,7 +128,7 @@ export const toggleCollapseAll = () => {
 // Move the cursor to a 1-based line and scroll it into view (TOC jump). Just
 // places the caret — no token selection (that's only for SyncTeX clicks).
 export function gotoLine(lineNo) {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   const n = Math.max(1, Math.min(lineNo, v.state.doc.lines));
   const line = v.state.doc.line(n);
@@ -167,7 +169,7 @@ function findWordInLine(text, word, nearCol) {
 }
 
 export function gotoLineCol(lineNo, col, word) {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   const n = Math.max(1, Math.min(lineNo, v.state.doc.lines));
   const line = v.state.doc.line(n);
@@ -217,7 +219,7 @@ export function gotoLineCol(lineNo, col, word) {
 // and `%` for LaTeX (decided per line). Toggles: if every non-blank line in the
 // range is already commented, it uncomments; otherwise it comments.
 export function toggleLineComment(view) {
-  const v = view || getView();
+  const v = view || activeView();
   if (!v) return true;
   const { state } = v;
   const sel = state.selection.main;
@@ -327,7 +329,7 @@ export function smartTab(view) {
 }
 
 export function insertSnippet(text) {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   const sel = v.state.selection.main;
   const selected = sel.empty ? '' : v.state.sliceDoc(sel.from, sel.to);
@@ -375,7 +377,7 @@ function selectionRange(v) {
   return null;
 }
 export function changeCase(mode) {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   const r = selectionRange(v);
   if (!r) return;
@@ -397,17 +399,17 @@ export function changeCase(mode) {
 /* ---- table editing (TeXstudio-style) ---- */
 // Add row/column fall back to inserting a fresh table when the caret isn't in
 // one; delete/hline are no-ops outside a table.
-export const tblAddRow = () => { const v = getView(); if (v && !tableAddRow(v)) insertTable(v); };
-export const tblAddCol = () => { const v = getView(); if (v && !tableAddColumn(v)) insertTable(v); };
-export const tblDelRow = () => { const v = getView(); if (v) tableDeleteRow(v); };
-export const tblDelCol = () => { const v = getView(); if (v) tableDeleteColumn(v); };
-export const tblHline = () => { const v = getView(); if (v) tableToggleHline(v); };
+export const tblAddRow = () => { const v = activeView(); if (v && !tableAddRow(v)) insertTable(v); };
+export const tblAddCol = () => { const v = activeView(); if (v && !tableAddColumn(v)) insertTable(v); };
+export const tblDelRow = () => { const v = activeView(); if (v) tableDeleteRow(v); };
+export const tblDelCol = () => { const v = activeView(); if (v) tableDeleteColumn(v); };
+export const tblHline = () => { const v = activeView(); if (v) tableToggleHline(v); };
 // Line the & of the table up in the code (the one at the cursor, or all of
 // them when the cursor is in none) — VS Code's Format, Mayús+Alt+F.
-export const tblFormat = () => { const v = getView(); if (v && !tableAlign(v)) tableAlignAll(v); };
+export const tblFormat = () => { const v = activeView(); if (v && !tableAlign(v)) tableAlignAll(v); };
 // Align the current column's text left/center/right (l/c/r) — TeXstudio's
 // "align column" tool; adjusts only the column spec.
-export const tblAlign = (align) => { const v = getView(); if (v) tableSetColumnAlign(v, align); };
+export const tblAlign = (align) => { const v = activeView(); if (v) tableSetColumnAlign(v, align); };
 
 /* ---- SyncTeX forward search: cursor line → PDF position (TeXstudio) ---- */
 
@@ -424,7 +426,7 @@ export function buildLineToSource(realPath, line) {
 // `word` (optional) is the exact word under the click/caret: the PDF then
 // highlights THAT word at the target, not just the line.
 export async function forwardSearch(lineNo, word) {
-  const v = getView();
+  const v = activeView();
   const d = state.documents[state.activeIndex];
   // A collaborator's document: the host has the PDF's SyncTeX index.
   if (v && d && d.remote && collabHooks.synctexView) {
@@ -477,7 +479,7 @@ export async function synctexLocate(docPath, line) {
  *  see what you write). Silent: no flash, no viewer opened, and never while
  *  the PDF is the thing being looked at (the last interaction was there). */
 export async function followCursorInPdf() {
-  const v = getView();
+  const v = activeView();
   const d = state.documents[state.activeIndex];
   if (!v || !d || d.kind || !d.path || !state.lastPdfPath || !state.previewVisible) return;
   const line = v.state.doc.lineAt(v.state.selection.main.head).number;
@@ -529,7 +531,7 @@ export const moveCellOrLineDown = (view) => moveCell(view, 1) || moveLineDown(vi
 
 /* ---- wrap selection in an environment (TeXstudio's "surround with…") ---- */
 export function wrapInEnvironment(env) {
-  const v = getView();
+  const v = activeView();
   if (!v || !env) return;
   const st = v.state;
   const sel = st.selection.main;
@@ -558,6 +560,13 @@ export function wrapInEnvironment(env) {
     });
   }
   v.focus();
+}
+
+/** The same, with an environment the user types. */
+export async function wrapInAskedEnvironment() {
+  const env = await promptDialog(t('Nombre del entorno (por ejemplo, theorem o tcolorbox):', 'Environment name (for instance theorem or tcolorbox):'),
+    { title: t('Envolver en un entorno', 'Wrap in an environment'), placeholder: 'theorem', okLabel: t('Envolver', 'Wrap') });
+  wrapInEnvironment((env || '').trim());
 }
 
 /**
@@ -589,7 +598,7 @@ export function formatRange(state, sel = state.selection.main) {
 }
 
 export function wrap(before, after = '') {
-  const v = getView();
+  const v = activeView();
   if (!v) return;
   const sel = formatRange(v.state);
   const selected = v.state.sliceDoc(sel.from, sel.to);

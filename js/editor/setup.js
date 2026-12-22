@@ -22,7 +22,6 @@ import {
   crosshairCursor,
 } from '@codemirror/view';
 import { valueHover } from './value-hover.js';
-import { addCursorVertically } from './column-select.js';
 import {
   StreamLanguage,
   indentOnInput,
@@ -45,10 +44,8 @@ import { collabHooks } from '../collab/hooks.js';
 import { remoteCarets } from '../collab/carets.js';
 import { aiMarks, aiAnnotation, aiEdit, aiCaret, aiClear, isAiDocEffect, aiInfo, revertChanges } from './ai-marks.js';
 import { cellsExtension, selectCellOrAll, refreshCells } from './cells.js';
-import {
-  toggleLineComment, formatRange, smartEnter, smartTab, moveCellOrLineUp, moveCellOrLineDown,
-} from './commands.js';
-import { bookmarks, toggleBookmarkAtCursor, nextBookmark, prevBookmark } from './bookmarks.js';
+import { smartEnter, smartTab } from './commands.js';
+import { bookmarks } from './bookmarks.js';
 import { calcCompletions, pyBraceTrigger, learnPicks } from './autocomplete.js';
 import { pyGhost } from './py-ghost.js';
 import { latexPairs } from './latex-pairs.js';
@@ -58,11 +55,8 @@ import { pyLint } from './py-lint.js';
 import { latexLint } from './latex-lint-ext.js';
 import { latexExtras } from './latex-extras.js';
 import { pySignatures } from './py-signature.js';
-import { parseCells as parseCellsFor, cellAtLine } from './cell-parse.js';
 import { pasteTables } from './paste-table.js';
-import { cursorHistory, historyBack, historyForward } from './cursor-history.js';
-import { runMacroIndex } from './macros.js';
-import { lintKeymap, previousDiagnostic } from '@codemirror/lint';
+import { cursorHistory } from './cursor-history.js';
 import { latexHighlight } from './latex-highlight.js';
 import { indentGuides } from './indent-guides.js';
 import { pyxSearchPanel } from './search-panel.js';
@@ -77,20 +71,6 @@ import { gv } from '../solid/stores/settingsStore.js';
 
 // (syncAnnotation — doc-id.js — marks transactions that were forwarded from a
 // sibling pane, which prevents loops.)
-
-/** Wrap the selection (or leave the caret inside) — outside Python cells. */
-function latexWrap(view, before, after) {
-  const sel = view.state.selection.main;
-  const ln = view.state.doc.lineAt(sel.head).number;
-  if (cellAtLine(parseCellsFor(view.state), ln)) return false;
-  const rng = formatRange(view.state);
-  const text = view.state.sliceDoc(rng.from, rng.to);
-  view.dispatch({
-    changes: { from: rng.from, to: rng.to, insert: before + text + after },
-    selection: { anchor: rng.from + before.length, head: rng.from + before.length + text.length },
-  });
-  return true;
-}
 
 /* ---------- minimap (VSCode-style), toggleable from Configuración ---------- */
 const minimapCompartment = new Compartment();
@@ -406,38 +386,17 @@ export function createDocState(docId, content) {
       }),
       keymap.of([
         { key: 'Mod-a', run: selectCellOrAll },
-        { key: 'Ctrl-t', run: toggleLineComment, preventDefault: true },
         { key: 'Enter', run: smartEnter },
         // "Indentación automática" off → Enter starts the new line at column 1.
         // Sits between smartEnter (\begin…\end, \item) and defaultKeymap's
         // insertNewlineAndIndent, and reads the setting live, so it needs no
         // reconfiguration of its own.
         { key: 'Enter', run: (view) => (gv('autoIndent') === false ? insertNewline(view) : false) },
-        // Jupyter-style cell reorder (whole cell moves; plain lines otherwise).
-        { key: 'Alt-ArrowUp', run: moveCellOrLineUp, preventDefault: true },
-        { key: 'Alt-ArrowDown', run: moveCellOrLineDown, preventDefault: true },
-        // TeXstudio's formatting shortcuts (in LaTeX; inside a cell they are Python's).
-        { key: 'Mod-b', run: (v) => latexWrap(v, '\\textbf{', '}'), preventDefault: true },
-        { key: 'Mod-i', run: (v) => latexWrap(v, '\\textit{', '}'), preventDefault: true },
-        // Alt+Shift+1…9: the user's Python macros.
-        ...Array.from({ length: 9 }, (_, i) => ({ key: `Alt-Shift-${i + 1}`, run: () => runMacroIndex(i), preventDefault: true })),
-        // VS Code: a cursor more on the line above / below (Ctrl+Alt+↑/↓).
-        { key: 'Ctrl-Alt-ArrowUp', run: (v) => addCursorVertically(v, -1), preventDefault: true },
-        { key: 'Ctrl-Alt-ArrowDown', run: (v) => addCursorVertically(v, 1), preventDefault: true },
-        { key: 'Alt-ArrowLeft', run: historyBack, preventDefault: true },
-        { key: 'Alt-ArrowRight', run: historyForward, preventDefault: true },
-        // TeXstudio-style bookmarks.
-        { key: 'Ctrl-F2', run: toggleBookmarkAtCursor, preventDefault: true },
-        { key: 'F2', run: nextBookmark, preventDefault: true },
-        { key: 'Shift-F2', run: prevBookmark, preventDefault: true },
         ...closeBracketsKeymap,
-        // F8 / Shift+F8: next / previous problem (live checks and the last
-        // compile's errors alike); Ctrl+Shift+M: the list of them.
-        ...lintKeymap,
-        { key: 'Shift-F8', run: previousDiagnostic },
         ...defaultKeymap,
-        ...searchKeymap,
-        ...historyKeymap,
+        // Without the keys that are tools of Pyx (keysStore.js): rebound there,
+        // the old combination must stop working here.
+        ...[...searchKeymap, ...historyKeymap].filter((k) => !['Mod-f', 'Mod-z', 'Mod-y'].includes(k.key)),
         ...foldKeymap,
         // Tab in a \begin name steps into the body (latex-env.js); else indent.
         { key: 'Tab', run: smartTab },

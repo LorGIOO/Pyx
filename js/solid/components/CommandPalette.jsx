@@ -3,20 +3,9 @@
 // the way to reach anything without the mouse, and to learn the shortcuts.
 import { createSignal, createEffect, For, Show, onCleanup } from 'solid-js';
 import { general } from '../stores/settingsStore.js';
-import { KEY_ACTIONS, actionLabel, groupLabel, comboOf, runAction, paletteOpen, setPaletteOpen } from '../stores/keysStore.js';
+import { searchActions, actionLabel, groupLabel, comboOf, runAction, paletteOpen, setPaletteOpen } from '../stores/keysStore.js';
 import { registerDialog } from '../stores/dialogStore.js';
 import { t } from '../../core/i18n.js';
-
-const fold = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-
-/** Actions matching every word of `q` (accents and case ignored). */
-function filterActions(q, actions = KEY_ACTIONS) {
-  const words = fold(q).split(/\s+/).filter(Boolean);
-  return actions.filter((a) => {
-    const hay = fold(`${actionLabel(a)} ${a.label} ${a.en || ''} ${groupLabel(a.group)} ${comboOf(a.id)}`);
-    return words.every((w) => hay.includes(w));
-  });
-}
 
 export default function CommandPalette() {
   const [q, setQ] = createSignal('');
@@ -25,7 +14,7 @@ export default function CommandPalette() {
   const off = registerDialog(paletteOpen, () => setPaletteOpen(false));
   onCleanup(off);
   // the AI's commands only while the connector is on
-  const list = () => filterActions(q()).filter((a) => !a.ai || general.aiConnector !== false);
+  const list = () => searchActions(q()).filter((a) => !a.ai || general.aiConnector !== false);
   createEffect(() => {
     if (paletteOpen()) { setQ(''); setSel(0); setTimeout(() => input && input.focus(), 0); }
   });
@@ -45,7 +34,7 @@ export default function CommandPalette() {
       <div class="palette-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false); }}>
         <div class="palette">
           <input ref={input} class="palette-input" type="text" spellcheck={false} value={q()}
-            placeholder={t('Escribe lo que quieres hacer… (Ctrl+Mayús+P)', 'Type what you want to do… (Ctrl+Shift+P)')}
+            placeholder={t('Escribe lo que quieres hacer… ', 'Type what you want to do…')}
             onInput={(e) => { setQ(e.target.value); setSel(0); }} onKeyDown={onKey} />
           <div class="palette-list">
             <For each={list()} fallback={<div class="palette-empty">{t('Nada coincide', 'Nothing matches')}</div>}>

@@ -4,6 +4,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { t } from '../../core/i18n.js';
 import { getMacros, saveMacros, runMacro, showMacroResult, DEFAULT_MACROS } from '../../editor/macros.js';
 import { registerDialog, closeDialogs } from '../stores/dialogStore.js';
+import { comboOf } from '../stores/keysStore.js';
 import { askDialog } from '../../core/platform.js';
 
 const [open, setOpen] = createSignal(false);
@@ -50,7 +51,7 @@ export default function MacrosDialog() {
               <For each={list()}>
                 {(m, i) => (
                   <div class="macros-item" classList={{ active: i() === sel() }} onClick={() => setSel(i())}>
-                    <span class="macros-key">{i() < 9 ? t(`Alt+Mayús+${i() + 1}`, `Alt+Shift+${i() + 1}`) : ''}</span>
+                    <span class="macros-key">{comboOf(`macro.${i() + 1}`)}</span>
                     <span>{m.name}</span>
                   </div>
                 )}

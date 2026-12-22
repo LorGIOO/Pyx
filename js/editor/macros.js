@@ -101,7 +101,7 @@ export async function runMacro(macro) {
   return res || {};
 }
 
-/** Alt+Mayús+N (editor keymap). */
+/** The shortcut of macro i+1. */
 export function runMacroIndex(i) {
   const m = getMacros()[i];
   if (!m) return false;

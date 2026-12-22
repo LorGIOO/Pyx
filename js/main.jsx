@@ -12,26 +12,21 @@ import {
   onCloseRequested, destroyWindow, askDialog, pathExists, setUiLang,
 } from './core/platform.js';
 import { setChangeHandler, getViewOfDoc } from './editor/setup.js';
-import {
-  openDocument, saveActive, closeActive, splitActivePane, openFromOs, resolveUnsaved,
-  autosaveAll,
-} from './solid/stores/docStore.js';
-import { compileActive, cancelCompile, scheduleLiveCompile, reloadLastPdf } from './compile/compiler.js';
+import { saveActive, openFromOs, resolveUnsaved, autosaveAll } from './solid/stores/docStore.js';
+import { compileActive, scheduleLiveCompile, reloadLastPdf } from './compile/compiler.js';
 import { loadPdf, pdfSearch } from './pdf/preview.js';
-import { openFind, openReplace, runAll, gotoLineCol, forwardSearch, buildLineToSource } from './editor/commands.js';
+import { gotoLineCol, buildLineToSource } from './editor/commands.js';
 import { openPath } from './solid/stores/docStore.js';
 import { projectFolder } from './solid/stores/projectStore.js';
-import { openNewDoc } from './solid/components/NewDocDialog.jsx';
 import { closeDialogs } from './solid/stores/dialogStore.js';
-import { lastArea, setPdfSearchOpen, setAuxOpen } from './solid/stores/previewStore.js';
-import { ensureKernel, restartKernel } from './editor/cell-runner.js';
+import { setPdfSearchOpen, setAuxOpen } from './solid/stores/previewStore.js';
+import { ensureKernel } from './editor/cell-runner.js';
 import { startLinkWatch } from './editor/link-watch.js';
 import {
   initSettings, general, gv, setGeneral, setSession, getSession, setSessionActive, getSessionActive, setSessionFolder,
 } from './solid/stores/settingsStore.js';
-import {
-  registerKeyHandlers, comboFromEvent, comboOf, findAction, runAction,
-} from './solid/stores/keysStore.js';
+import { comboFromEvent, findAction, runAction } from './solid/stores/keysStore.js';
+import './solid/tools.js';
 
 // QA builds only (`VITE_PYX_QA=1 vite build`): the end-to-end suite reads the
 // app's state instead of scraping it from the screen. A normal build replaces
@@ -79,12 +74,13 @@ if (viewerBoot) {
         if (p) loadPdf(decodeURIComponent(String(p))).catch(() => {});
       });
     });
-    // The detached viewer has its own search (Ctrl+F opens the PDF search bar).
+    // The detached viewer answers to the search and to the viewer's own tools.
     window.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setPdfSearchOpen(true);
-      }
+      const action = findAction(comboFromEvent(e));
+      if (!action) return;
+      if (action.id === 'edit.find') setPdfSearchOpen(true);
+      else if (action.group !== 'Visor' || !runAction(action.id)) return;
+      e.preventDefault();
     });
     // Follow the main window's theme when it changes while this window is open.
     onAppEvent('theme:set', (msg) => applyRemoteTheme(msg));
@@ -168,83 +164,10 @@ if (viewerBoot) {
     focusSelf();
   });
 
-  // Every app action is rebindable (Configuración → Atajos). Cell actions are
-  // dispatched from inside the editor (dynamic-keys.js); these are global.
   // The AI connector's server, if it was left on (Inicio → Conectar IA), and
   // whether the AI's marks were shown.
   import('./ai/connector.js').then((m) => m.startAtLaunch()).catch(() => {});
   import('./ai/marks-commands.js').then((m) => m.restoreAiMarks()).catch(() => {});
-  // With the connector off (Configuración → General) its shortcuts do nothing.
-  const ai = (fn) => () => (gv('aiConnector') === false ? false : fn());
-  const aiCmd = (name, ...args) => import('./ai/marks-commands.js').then((m) => m[name](...args));
-
-  registerKeyHandlers({
-    'file.new': () => { openNewDoc(); },
-    'file.open': () => { openDocument(); },
-    'file.save': () => { saveActive(); },
-    'file.close': () => { closeActive(); },
-    'edit.replace': () => { openReplace(); },
-    'edit.findProject': () => {
-      // Already open: re-open it, so it takes the new selection and the focus.
-      if (state.sidePanelTab === 'search') { state.sidePanelTab = null; setTimeout(() => { state.sidePanelTab = 'search'; }, 0); }
-      else state.sidePanelTab = 'search';
-    },
-    'compile.run': () => { compileActive(); },
-    'compile.fresh': () => { compileActive(true, { fresh: true }); },
-    'compile.stop': () => { cancelCompile(); },
-    'compile.live': () => {
-      state.liveCompile = !state.liveCompile;
-      setGeneral({ liveCompile: state.liveCompile });
-    },
-    'calc.runAll': () => { runAll(); },
-    'calc.restart': () => { restartKernel(); },
-    'view.forward': () => { forwardSearch(); },
-    'view.zen': () => { state.zenMode = !state.zenMode; },
-    'view.preview': () => { state.previewVisible = !state.previewVisible; },
-    'view.terminal': () => { state.terminalVisible = !state.terminalVisible; },
-    'view.log': () => { state.logVisible = !state.logVisible; },
-    'view.split': () => { splitActivePane(); },
-    // 2.6: a shortcut for everything (keysStore.js), and the palette for the rest
-    'app.palette': () => { import('./solid/stores/keysStore.js').then((m) => m.setPaletteOpen(true)); },
-    'file.saveAs': () => { import('./solid/stores/docStore.js').then((m) => m.saveActiveAs()); },
-    'file.word': () => { import('./solid/stores/docStore.js').then((m) => m.saveActiveAsWord()); },
-    'file.saveAll': () => {
-      import('./solid/stores/docStore.js').then((m) => {
-        for (const d of state.documents) if (!d.kind && d.modified && d.path) m.saveDocument(d, { interactive: false });
-      });
-    },
-    'file.openFolder': () => { import('./solid/stores/projectStore.js').then((m) => m.openProjectFolder()); },
-    'file.compare': () => { import('./solid/components/CompareDialog.jsx').then((m) => m.openCompare()); },
-    'file.settings': () => { import('./solid/stores/settingsStore.js').then((m) => m.setShowConfig(true)); },
-    'tabs.next': () => { if (state.documents.length) import('./solid/stores/docStore.js').then((m) => m.switchTo((state.activeIndex + 1) % state.documents.length)); },
-    'tabs.prev': () => { if (state.documents.length) import('./solid/stores/docStore.js').then((m) => m.switchTo((state.activeIndex - 1 + state.documents.length) % state.documents.length)); },
-    'edit.formatTable': () => { import('./editor/commands.js').then((m) => m.tblFormat()); },
-    'insert.table': () => { import('./solid/components/Wizards.jsx').then((m) => m.openTableWizard()); },
-    'insert.figure': () => { import('./solid/components/Wizards.jsx').then((m) => m.openFigureWizard()); },
-    'insert.file': () => { import('./solid/components/InsertFileDialog.jsx').then((m) => m.openInsertFile()); },
-    'calc.interrupt': () => { import('./editor/cell-runner.js').then((m) => m.interruptKernel()); },
-    'view.sidebar': () => { state.sidePanelHidden = !state.sidePanelHidden; },
-    'view.ribbon': () => { state.ribbonHidden = !state.ribbonHidden; },
-    'view.explorer': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'files' ? null : 'files'; },
-    'view.structure': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'structure' ? null : 'structure'; },
-    'view.toc': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'toc' ? null : 'toc'; },
-    'view.symbols': () => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'symbols' ? null : 'symbols'; },
-    'view.pdfLayout': () => {
-      const order = ['continuous', 'single', 'spread'];
-      setGeneral({ pdfLayout: order[(order.indexOf(gv('pdfLayout') || 'continuous') + 1) % order.length] });
-    },
-    'view.pdfNight': () => { import('./solid/stores/previewStore.js').then((m) => m.setInvert(!m.invert())); },
-    'tools.mcp': ai(() => { import('./solid/components/AiDialog.jsx').then((m) => m.openAiDialog()); }),
-    'ai.chat': ai(() => { state.sidePanelHidden = false; state.sidePanelTab = state.sidePanelTab === 'ai' ? null : 'ai'; }),
-    'ai.locate': ai(() => { aiCmd('locateAi'); }),
-    'ai.marks': ai(() => { aiCmd('toggleAiMarks'); }),
-    'ai.next': ai(() => { aiCmd('nextAiChange', 1); }),
-    'ai.prev': ai(() => { aiCmd('nextAiChange', -1); }),
-    'ai.accept': ai(() => { aiCmd('acceptAllAi'); }),
-    'ai.revert': ai(() => { aiCmd('revertAllAi'); }),
-    'help.manual': () => { openExternal(t('https://lorgioo.github.io/Pyx-web/manual/', 'https://lorgioo.github.io/Pyx-web/en/manual/')); },
-  });
-
   window.addEventListener('keydown', (e) => {
     // Escape closes what is on top: a dialog first (Configuración, Nuevo
     // documento, the assistants), then zen mode.
@@ -252,21 +175,9 @@ if (viewerBoot) {
     if (e.key === 'Escape' && state.zenMode) { state.zenMode = false; return; }
     const combo = comboFromEvent(e);
     if (!combo) return;
-    // Focus-aware search stays special: PDF if the viewer was the last
-    // interaction; otherwise the editor (CodeMirror handles it itself when
-    // focused — then the event arrives here already defaultPrevented).
-    if (combo === comboOf('edit.find')) {
-      if (lastArea() === 'pdf' && state.previewVisible) {
-        e.preventDefault();
-        setPdfSearchOpen(true);
-      } else if (!e.defaultPrevented) {
-        e.preventDefault();
-        openFind();
-      }
-      return;
-    }
-    const id = findAction(combo);
-    if (id && id !== 'edit.find' && runAction(id)) e.preventDefault();
+    // Those that act on the text are the editor's own (dynamic-keys.js).
+    const action = findAction(combo);
+    if (action && !action.editor && runAction(action.id)) e.preventDefault();
   });
 
   // Ctrl+wheel / touchpad pinch must zoom the PDF (or do nothing), never the

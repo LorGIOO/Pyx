@@ -20,6 +20,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Marcas transversales con la regla**: empieza junto al borde y tira hacia
   fuera; la marca sale perpendicular y en la raya más próxima. Al acercar el
   lápiz a la regla se lee en qué medida caería.
+- **Un atajo de teclado para cada herramienta**: antes solo unas cuantas
+  acciones tenían atajo, y los de negrita, cursiva, comentar, marcadores o
+  macros no se podían cambiar. Ahora toda la cinta, la barra del visor, las
+  herramientas de anotación y cada opción de los menús de LaTeX (secciones,
+  referencias, entornos, símbolos…) están en *Configuración → Atajos de
+  teclado*, con su combinación a la vista en la propia herramienta. El
+  buscador de Configuración encuentra un atajo por el nombre de la
+  herramienta o por la combinación, y la paleta de comandos las ofrece todas.
 
 ### Corregido
 
@@ -38,6 +46,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   sus blancos, negros y grises; solo se oscurece la página. Una página
   escaneada entera sí se oscurece, porque ahí la imagen es el papel. La lupa
   hace lo mismo, y ya no sale dentro de un cuadrado gris.
+- **Atajos que hacían dos cosas**: una combinación asignada a una herramienta
+  también ejecutaba la que el editor tuviera de fábrica. Ahora solo hace lo
+  elegido, y si ya era de otra herramienta pasa a la nueva y se avisa.
+- **Letras que se quedaban sin escribir**: se podía asignar una letra suelta
+  como atajo y dejaba de poder teclearse.
+- **Paleta de comandos**: «Ejecutar la celda actual», «Ejecutar celda y
+  avanzar» y «Nueva celda Python» no hacían nada desde la paleta.
 
 ### Eliminado
 

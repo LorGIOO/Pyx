@@ -20,6 +20,7 @@ npm run tauri:dev     # levanta la app de escritorio con recarga en caliente
 
 ```
 js/            Frontend: editor (CodeMirror), celdas, visor PDF, cinta, stores (SolidJS)
+               solid/tools.js lo que hace cada herramienta; solid/stores/keysStore.js su nombre y su atajo
 src-tauri/     Backend Rust: kernel de Python, compilación LaTeX, comandos del sistema
   python/      kernel/  el REPL persistente, en capítulos; van unidos dentro del binario
 styles/        CSS temático (variables claro/oscuro/azul)

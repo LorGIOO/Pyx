@@ -4,7 +4,7 @@ import {
   general, gv, setGeneral, resetGeneralSection, resetGeneralAll, GENERAL_SECTIONS,
 } from '../stores/settingsStore.js';
 import {
-  KEY_ACTIONS, comboOf, setCombo, resetCombo, resetAllCombos, comboFromEvent, conflictsOf,
+  searchActions, comboOf, setCombo, resetCombo, resetAllCombos, comboFromEvent, conflictsOf,
   actionLabel, groupLabel,
 } from '../stores/keysStore.js';
 import { THEMES, setTheme, DEFAULT_THEME, customBase, setCustomBase, resetCustomTheme, THEME_FILE } from '../stores/themeStore.js';
@@ -22,7 +22,7 @@ import { state, activeDoc } from '../../core/state.js';
 import { t as tr } from '../../core/i18n.js';
 import { icons } from './ribbon/icons.js';
 import { useDialogDrag } from './useDialogDrag.js';
-import { PAN_OPTS, CATEGORIES, CUSTOM_CATS, FALLBACK_FONTS, KEY_GROUPS, FIELDS } from './config-fields.jsx';
+import { PAN_OPTS, CATEGORIES, CUSTOM_CATS, FALLBACK_FONTS, FIELDS } from './config-fields.jsx';
 
 
 /** The settings file: open its folder, export it, import one. */
@@ -78,6 +78,7 @@ export default function ConfigDialog() {
   const [query, setQuery] = createSignal('');
   const [confirmReset, setConfirmReset] = createSignal(false);
   const [capturing, setCapturing] = createSignal(null); // action id being rebound
+  const [taken, setTaken] = createSignal({}); // the last rebind, and the tools that lost the combination
   const [fonts, setFonts] = createSignal(FALLBACK_FONTS);
   const [fontQuery, setFontQuery] = createSignal('');
   const [fontOpen, setFontOpen] = createSignal(false);
@@ -126,7 +127,7 @@ export default function ConfigDialog() {
       if (e.key === 'Escape') { setCapturing(null); return; }
       const combo = comboFromEvent(e);
       if (!combo) return; // bare modifier — keep waiting
-      setCombo(id, combo);
+      setTaken({ id, from: setCombo(id, combo) });
       setCapturing(null);
     };
     window.addEventListener('keydown', onKey, { capture: true });
@@ -156,6 +157,8 @@ export default function ConfigDialog() {
       || (f.hint ? tr(f.hint[0], f.hint[1]).toLowerCase().includes(q) : false));
   };
   const rows = () => (searching() ? matches() : FIELDS().filter((f) => f.cat === cat()));
+
+  const keyRows = () => searchActions(searching() ? query() : '');
 
   // Rows grouped under their section heading, in declaration order.
   const groups = () => {
@@ -265,6 +268,32 @@ export default function ConfigDialog() {
         </div>
         <Show when={f.hint}>
           <p class="cfg-hint">{tr(f.hint[0], f.hint[1])}</p>
+        </Show>
+      </>
+    );
+  };
+
+  // One tool and its shortcut.
+  const KeyRow = (props) => {
+    const id = props.a.id;
+    const clash = () => conflictsOf(id).map(actionLabel).join(', ');
+    return (
+      <>
+        <div class="cfg-keys-row">
+          <span class="cfg-label">{actionLabel(props.a)}</span>
+          <span class="cfg-kbd-default">{props.a.def || '—'}</span>
+          <span class={`cfg-kbd${capturing() === id ? ' capturing' : ''}${clash() ? ' conflict' : ''}`}
+            title={clash() ? `${tr('En conflicto con', 'Conflicts with')}: ${clash()}` : undefined}>
+            {capturing() === id ? tr('Pulsa la combinación…', 'Press the combination…') : (comboOf(id) || '—')}
+          </span>
+          <span class="cfg-actions">
+            <button class="cfg-btn" onClick={() => setCapturing(id)}>{tr('Cambiar', 'Change')}</button>
+            <button class="cfg-btn icon" title={tr('Quitar el atajo', 'Remove the shortcut')} onClick={() => setCombo(id, '')}>⌀</button>
+            <button class="cfg-btn icon" title={tr('Restablecer el atajo por defecto', 'Reset to default shortcut')} onClick={() => resetCombo(id)}>↺</button>
+          </span>
+        </div>
+        <Show when={taken().id === id && taken().from.length}>
+          <p class="cfg-hint">{tr('Antes era el atajo de', 'It used to be the shortcut of')}: {taken().from.map(actionLabel).join(', ')}.</p>
         </Show>
       </>
     );
@@ -478,41 +507,24 @@ export default function ConfigDialog() {
                 </p>
                 <p class="cfg-hint">
                   {tr(
-                    'Atajos de las herramientas de la aplicación (los comandos LaTeX no van aquí: son comandos en sí mismos). Pulsa «Cambiar» y teclea la combinación nueva; Esc cancela. Los conflictos se marcan en rojo.',
-                    'Shortcuts for the app tools (LaTeX commands do not go here: they are commands in themselves). Press "Change" and type the new combination; Esc cancels. Conflicts are marked in red.',
+                    'Cada herramienta de Pyx puede tener su atajo. Pulsa «Cambiar» y teclea la combinación nueva; Esc cancela. Si ya era de otra herramienta, pasa a esta. El buscador de arriba encuentra una herramienta por su nombre o por su combinación.',
+                    'Every tool of Pyx can have a shortcut. Press "Change" and type the new combination; Esc cancels. If another tool had it, it moves to this one. The search box above finds a tool by its name or by its combination.',
                   )}
                 </p>
+              </Show>
+
+              <Show when={(searching() || cat() === 'keys') && keyRows().length}>
                 <div class="cfg-keys-head">
                   <span>{tr('Acción', 'Action')}</span>
                   <span>{tr('Predeterminado', 'Default')}</span>
                   <span>{tr('Actual', 'Current')}</span>
                   <span></span>
                 </div>
-                <For each={KEY_GROUPS}>
+                <For each={[...new Set(keyRows().map((a) => a.group))]}>
                   {(g) => (
                     <>
-                      <div class="cfg-section">{groupLabel(g)}</div>
-                      <For each={KEY_ACTIONS.filter((a) => a.group === g)}>
-                        {(a) => (
-                          <div class="cfg-keys-row">
-                            <span class="cfg-label">{actionLabel(a)}</span>
-                            <span class="cfg-kbd-default">{a.def || '—'}</span>
-                            <span
-                              class={`cfg-kbd${capturing() === a.id ? ' capturing' : ''}${conflictsOf(a.id).length ? ' conflict' : ''}`}
-                              title={conflictsOf(a.id).length
-                                ? `${tr('En conflicto con', 'Conflicts with')}: ${conflictsOf(a.id).map((c) => actionLabel(c)).join(', ')}`
-                                : undefined}
-                            >
-                              {capturing() === a.id ? tr('Pulsa la combinación…', 'Press the combination…') : (comboOf(a.id) || '—')}
-                            </span>
-                            <span class="cfg-actions">
-                              <button class="cfg-btn" onClick={() => setCapturing(a.id)}>{tr('Cambiar', 'Change')}</button>
-                              <button class="cfg-btn icon" title={tr('Quitar el atajo', 'Remove the shortcut')} onClick={() => setCombo(a.id, '')}>⌀</button>
-                              <button class="cfg-btn icon" title={tr('Restablecer el atajo por defecto', 'Reset to default shortcut')} onClick={() => resetCombo(a.id)}>↺</button>
-                            </span>
-                          </div>
-                        )}
-                      </For>
+                      <div class="cfg-section">{searching() ? `${tr('Atajos de teclado', 'Keyboard shortcuts')} › ` : ''}{groupLabel(g)}</div>
+                      <For each={keyRows().filter((a) => a.group === g)}>{(a) => <KeyRow a={a} />}</For>
                     </>
                   )}
                 </For>

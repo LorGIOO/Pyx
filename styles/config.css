@@ -304,7 +304,7 @@
 /* ---- keyboard shortcuts tab (TeXstudio-like table) ---- */
 .cfg-keys-head, .cfg-keys-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) 150px 170px auto;
+  grid-template-columns: minmax(220px, 1fr) 150px 170px 132px;
   gap: 8px;
   align-items: center;
   padding: 3px 8px;

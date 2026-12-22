@@ -5,17 +5,11 @@ import RibbonDropdown from '../RibbonDropdown.jsx';
 import { icons } from '../icons.js';
 import { state } from '../../../../core/state.js';
 import { t } from '../../../../core/i18n.js';
-import {
-  runCurrentCell, runAll, clearOutputs, insertCell, toggleHideOutputs, toggleCollapseAll,
-} from '../../../../editor/commands.js';
-import { restartKernel, setKernelPython, interruptKernel } from '../../../../editor/cell-runner.js';
+import { setKernelPython } from '../../../../editor/cell-runner.js';
 import { listPythons, openExeDialog } from '../../../../core/platform.js';
-import { comboOf } from '../../../stores/keysStore.js';
 import { getMacros, runMacro, showMacroResult } from '../../../../editor/macros.js';
 import { openMacros } from '../../MacrosDialog.jsx';
 import { general } from '../../../stores/settingsStore.js';
-
-const kb = (id) => (comboOf(id) ? ` (${comboOf(id)})` : '');
 
 const kernelLabel = () => ({
   idle: t('Inactivo', 'Idle'), starting: t('Iniciando…', 'Starting…'), ready: t('Listo', 'Ready'),
@@ -75,12 +69,12 @@ export default function CalcTab() {
     <>
       <RibbonGroup id="cells" icon={icons.cell} medium="rows" label={t('Celdas', 'Cells')}>
         <RibbonButton icon={icons.cell} label={t('Nueva celda', 'New cell')} disabled={!hasDoc()}
-          title={`${t('Nueva celda Python', 'New Python cell')}${kb('calc.newCell')}`} onClick={insertCell} />
+          title={t('Nueva celda Python', 'New Python cell')} cmd="calc.newCell" />
       </RibbonGroup>
 
       <RibbonGroup id="run" icon={icons.run} medium="rows" label={t('Ejecutar', 'Run')}>
         <RibbonButton icon={icons.run} label={t('Celda actual', 'Current cell')} disabled={!hasDoc() || busy()}
-          title={`${t('Ejecutar la celda actual', 'Run the current cell')}${kb('calc.runCell')}`} onClick={runCurrentCell} />
+          title={t('Ejecutar la celda actual', 'Run the current cell')} cmd="calc.runCell" />
         {/* While the kernel is busy this turns into "Interrupt" (Jupyter-style). */}
         {/* When the soft interrupt has not taken, say what the next press will
             actually DO — the button used to keep saying "Interrumpir" while
@@ -92,12 +86,12 @@ export default function CalcTab() {
               : t('Interrumpir', 'Interrupt')}
           active={busy()}
           disabled={!hasDoc()}
-          title={!busy() ? `${t('Ejecutar todas las celdas', 'Run all cells')}${kb('calc.runAll')}`
+          title={!busy() ? t('Ejecutar todas las celdas', 'Run all cells')
             : state.kernelForceHint
               ? t('La celda no responde a la interrupción. Pulsa para terminar el proceso: se pierden las variables.',
                 'The cell is not responding to the interrupt. Press to kill the process: variables are lost.')
               : t('Interrumpir la ejecución del kernel', 'Interrupt kernel execution')}
-          onClick={() => (busy() ? interruptKernel() : runAll())} />
+          cmd={busy() ? 'calc.interrupt' : 'calc.runAll'} />
       </RibbonGroup>
 
       <RibbonGroup id="outputs" icon={icons.collapseAll} medium="rows" label={t('Salidas', 'Outputs')}>
@@ -106,7 +100,7 @@ export default function CalcTab() {
           label={state.cellsCollapsed ? t('Expandir todas', 'Expand all') : t('Minimizar todas', 'Collapse all')}
           active={state.cellsCollapsed}
           disabled={!hasDoc()}
-          onClick={toggleCollapseAll}
+          cmd="calc.collapse"
           title={t(
             'Minimiza o expande TODAS las celdas y sus salidas a la vez (no las oculta: se pueden reabrir una a una)',
             "Collapse or expand ALL cells and their outputs at once (doesn't hide them: they can be reopened one by one)",
@@ -117,11 +111,11 @@ export default function CalcTab() {
       <RibbonGroup id="kernel" icon={icons.restart} label={t('Kernel Python', 'Python kernel')}>
         <div class="ribbon-btn-stack">
           <RibbonButton size="small" icon={icons.restart} label={t('Reiniciar', 'Restart')}
-            title={`${t('Reiniciar el kernel', 'Restart the kernel')}${kb('calc.restart')}`} onClick={restartKernel} />
-          <RibbonButton size="small" icon={icons.clear} label={t('Limpiar salidas', 'Clear outputs')} onClick={clearOutputs} />
+            title={t('Reiniciar el kernel', 'Restart the kernel')} cmd="calc.restart" />
+          <RibbonButton size="small" icon={icons.clear} label={t('Limpiar salidas', 'Clear outputs')} cmd="calc.clear" />
           <RibbonButton size="small" icon={icons.eyeOff} label={t('Ocultar salidas', 'Hide outputs')} active={state.hideOutputs}
             title={t('Oculta las salidas (los cálculos siguen ejecutándose y compilándose en el documento)', 'Hides the outputs (calculations still run and compile into the document)')}
-            onClick={toggleHideOutputs} />
+            cmd="calc.hide" />
         </div>
       </RibbonGroup>
 
@@ -129,8 +123,8 @@ export default function CalcTab() {
         <div class="ribbon-dd-stack">
           <RibbonDropdown caption={t('Macro', 'Macro')} memKey="macro" icon={icons.python}
             placeholder={t('Elegir…', 'Choose…')}
-            title={t('Ejecutar una macro de Python sobre la selección (Alt+Mayús+1…9)', 'Run a Python macro on the selection (Alt+Shift+1…9)')}
-            items={(void general.macros, [...getMacros().map((m, i) => ({ label: m.name, sym: i < 9 ? String(i + 1) : '•', macro: m })),
+            title={t('Ejecutar una macro de Python sobre la selección', 'Run a Python macro on the selection')}
+            items={(void general.macros, [...getMacros().map((m, i) => ({ label: m.name, sym: i < 9 ? String(i + 1) : '•', macro: m, cmd: `macro.${i + 1}` })),
               { label: t('Editar macros…', 'Edit macros…'), sym: '✎', edit: true }])}
             onPick={(it) => (it.edit ? openMacros() : runMacro(it.macro).then(showMacroResult))} />
         </div>

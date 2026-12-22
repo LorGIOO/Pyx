@@ -5,6 +5,7 @@ import { switchTo, closeDocument, moveDocument } from '../stores/docStore.js';
 import { openNewDoc } from './NewDocDialog.jsx';
 import { icons } from './ribbon/icons.js';
 import { gv } from '../stores/settingsStore.js';
+import { withKey } from '../stores/keysStore.js';
 import CompileLed from './CompileLed.jsx';
 
 const DOC_MIME = 'application/x-calc-doc';
@@ -110,7 +111,7 @@ export default function DocumentTabs() {
         )}
       </For>
       {/* codicon: add */}
-      <button class="doc-tab-add pyx-ico" ref={addEl} title={t('Nuevo documento (Ctrl+N)', 'New document (Ctrl+N)')}
+      <button class="doc-tab-add pyx-ico" ref={addEl} title={withKey(t('Nuevo documento', 'New document'), 'file.new')}
         innerHTML={icons.add} onClick={openNewDoc} />
       </div>
       {/* The fixed end of the strip: it never scrolls and never shrinks, so

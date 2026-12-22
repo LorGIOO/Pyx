@@ -3,14 +3,11 @@ import RibbonButton from '../RibbonButton.jsx';
 import RibbonDropdown from '../RibbonDropdown.jsx';
 import { icons } from '../icons.js';
 import { t } from '../../../../core/i18n.js';
-import { wrap, insertSnippet } from '../../../../editor/commands.js';
 import {
   runSnippet, LEFT_DELIMS, RIGHT_DELIMS,
   MATH_ENVIRONMENTS, MATH_FUNCTIONS, MATH_THEOREMS, MATH_FONTS, MATH_STACK, MATH_ACCENTS,
   MATH_OVERUNDER, HSPACES, VSPACES,
 } from '../../../../data/latex-snippets.js';
-
-const ARRAY = '\\begin{array}{cc}\n   & \\\\\n   & \n\\end{array}';
 
 // Reduction order on a narrow window (ribbonLayout.js). Modo and Básico go
 // straight from full size to collapsed, never to icons only: "$…$" and
@@ -33,22 +30,22 @@ export default function MathTab() {
     <>
       <RibbonGroup id="mode" icon={icons.mInline} label={t('Modo', 'Mode')}>
         <div class="ribbon-btn-stack">
-          <RibbonButton size="small" icon={icons.mInline} label={t('En línea', 'Inline') + '  $…$'} onClick={() => wrap('$', '$')} />
-          <RibbonButton size="small" icon={icons.mInline} label={t('En línea', 'Inline') + '  \\(…\\)'} onClick={() => wrap('\\(', '\\)')} />
-          <RibbonButton size="small" icon={icons.mDisplay} label={t('Independiente', 'Display') + '  \\[…\\]'} onClick={() => wrap('\\[\n  ', '\n\\]')} />
+          <RibbonButton size="small" icon={icons.mInline} label={t('En línea', 'Inline') + '  $…$'} cmd="math.inline" />
+          <RibbonButton size="small" icon={icons.mInline} label={t('En línea', 'Inline') + '  \\(…\\)'} cmd="math.paren" />
+          <RibbonButton size="small" icon={icons.mDisplay} label={t('Independiente', 'Display') + '  \\[…\\]'} cmd="math.display" />
         </div>
       </RibbonGroup>
 
       <RibbonGroup id="basic" icon={icons.mFrac} label={t('Básico', 'Basic')}>
         <div class="ribbon-btn-stack">
-          <RibbonButton size="small" icon={icons.mSub} label={t('Subíndice', 'Subscript') + '  _{}'} onClick={() => wrap('_{', '}')} />
-          <RibbonButton size="small" icon={icons.mSup} label={t('Superíndice', 'Superscript') + '  ^{}'} onClick={() => wrap('^{', '}')} />
-          <RibbonButton size="small" icon={icons.mSqrt} label={t('Raíz', 'Root') + '  √'} onClick={() => wrap('\\sqrt{', '}')} />
+          <RibbonButton size="small" icon={icons.mSub} label={t('Subíndice', 'Subscript') + '  _{}'} cmd="math.sub" />
+          <RibbonButton size="small" icon={icons.mSup} label={t('Superíndice', 'Superscript') + '  ^{}'} cmd="math.sup" />
+          <RibbonButton size="small" icon={icons.mSqrt} label={t('Raíz', 'Root') + '  √'} cmd="math.sqrt" />
         </div>
         <div class="ribbon-btn-stack">
-          <RibbonButton size="small" icon={icons.mFrac} label={t('Fracción', 'Fraction')} onClick={() => insertSnippet('\\frac{}{}')} />
-          <RibbonButton size="small" icon={icons.mFrac} label="dfrac" onClick={() => insertSnippet('\\dfrac{}{}')} />
-          <RibbonButton size="small" icon={icons.mArray} label="array" onClick={() => insertSnippet(ARRAY)} />
+          <RibbonButton size="small" icon={icons.mFrac} label={t('Fracción', 'Fraction')} cmd="math.frac" />
+          <RibbonButton size="small" icon={icons.mFrac} label="dfrac" cmd="math.dfrac" />
+          <RibbonButton size="small" icon={icons.mArray} label="array" cmd="math.array" />
         </div>
       </RibbonGroup>
 

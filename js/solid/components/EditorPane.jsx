@@ -17,6 +17,7 @@ import { showContextMenu } from './ContextMenu.jsx';
 import { aiMarkAt } from '../../ai/marks-commands.js';
 import { icons } from './ribbon/icons.js';
 import { setLastArea } from '../stores/previewStore.js';
+import { comboOf } from '../stores/keysStore.js';
 import ImageViewerPane from './viewers/ImageViewerPane.jsx';
 import HtmlViewerPane from './viewers/HtmlViewerPane.jsx';
 import TerminalPanel from './TerminalPanel.jsx';
@@ -105,20 +106,20 @@ function editorMenu(e) {
     ...aiItems,
     ...spellItems,
     ...findingItems,
-    { label: t('Cortar', 'Cut'), icon: icons.cut, shortcut: 'Ctrl+X', onClick: () => clip('cut') },
-    { label: t('Copiar', 'Copy'), icon: icons.copy, shortcut: 'Ctrl+C', onClick: () => clip('copy') },
-    { label: t('Pegar', 'Paste'), icon: icons.paste, shortcut: 'Ctrl+V', onClick: () => pasteClipboard() },
+    { label: t('Cortar', 'Cut'), icon: icons.cut, shortcut: comboOf('edit.cut'), onClick: () => clip('cut') },
+    { label: t('Copiar', 'Copy'), icon: icons.copy, shortcut: comboOf('edit.copy'), onClick: () => clip('copy') },
+    { label: t('Pegar', 'Paste'), icon: icons.paste, shortcut: comboOf('edit.paste'), onClick: () => pasteClipboard() },
     { separator: true },
     { label: t('Seleccionar todo', 'Select all'), icon: icons.selectAll, shortcut: 'Ctrl+A', onClick: () => selectAll() },
     { separator: true },
-    { label: t('Deshacer', 'Undo'), icon: icons.undo, shortcut: 'Ctrl+Z', onClick: () => doUndo() },
-    { label: t('Rehacer', 'Redo'), icon: icons.redo, shortcut: 'Ctrl+Y', onClick: () => doRedo() },
+    { label: t('Deshacer', 'Undo'), icon: icons.undo, shortcut: comboOf('edit.undo'), onClick: () => doUndo() },
+    { label: t('Rehacer', 'Redo'), icon: icons.redo, shortcut: comboOf('edit.redo'), onClick: () => doRedo() },
     { separator: true },
-    { label: t('Buscar…', 'Find…'), icon: icons.find, shortcut: 'Ctrl+F', onClick: () => openFind() },
+    { label: t('Buscar…', 'Find…'), icon: icons.find, shortcut: comboOf('edit.find'), onClick: () => openFind() },
   ];
   // Python cells are a Pyx (.pltx) capability — hidden for plain .tex.
   if (isPyxDoc(activeDoc())) {
-    items.push({ label: t('Nueva celda Python', 'New Python cell'), icon: icons.cell, shortcut: 'Ctrl+Alt+C', onClick: () => insertCell() });
+    items.push({ label: t('Nueva celda Python', 'New Python cell'), icon: icons.cell, shortcut: comboOf('calc.newCell'), onClick: () => insertCell() });
   }
   showContextMenu(e, items);
 }

@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from 'solid-js';
 import { t } from '../../../core/i18n.js';
+import { comboOf, snippetId } from '../../stores/keysStore.js';
 import { createAnchoredPopup } from '../createAnchoredPopup.js';
 
 // Remembered last pick per dropdown (by memKey), persisted across sessions.
@@ -111,6 +112,7 @@ export default function RibbonDropdown(props) {
                 </Show>
                 <span class="dd-item-label" innerHTML={it.html || it.label}></span>
                 <Show when={it.hint}><span class="dd-item-hint">{it.hint}</span></Show>
+                <Show when={comboOf(it.cmd || snippetId(it))}>{(combo) => <kbd class="palette-key">{combo()}</kbd>}</Show>
               </button>
             )}
           </For>

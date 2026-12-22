@@ -1,11 +1,11 @@
 import { onMount, onCleanup, createSignal, createEffect, Show, For } from 'solid-js';
 import { state } from '../../core/state.js';
 import {
-  setPreviewContainer, zoomBy, setZoom, setFit, goFirst, goPrev, goNext, goLast, goToPage, getPdfPath, pdfSearch,
+  setPreviewContainer, goToPage, getPdfPath, pdfSearch,
   pdfFindNext,
 } from '../../pdf/preview.js';
 import {
-  scale, numPages, currentPage, fitMode, tool, setTool, invert, setInvert, previewFile, hasPdf,
+  scale, numPages, currentPage, fitMode, tool, invert, previewFile, hasPdf,
   pdfSearchOpen, setPdfSearchOpen, loadError, setAuxOpen, searchProgress,
   annotBarOpen, setAnnotBarOpen, annotTool, setAnnotTool, annotColor, setAnnotColor,
   annotWidth, setAnnotWidth, annotLineKind, setAnnotLineKind, annotHeads, setAnnotHeads,
@@ -25,8 +25,9 @@ import PdfOutline from './PdfOutline.jsx';
 import { createAnchoredPopup } from './createAnchoredPopup.js';
 import { t as tr } from '../../core/i18n.js';
 import { general, setGeneral } from '../stores/settingsStore.js';
-import { Rulers, toggleInstrument, hasInstrument, instruments, rulerUnit, setRulerUnit, angleUnit, setAngleUnit, UNITS } from '../../pdf/rulers.jsx';
+import { Rulers, hasInstrument, instruments, rulerUnit, setRulerUnit, angleUnit, setAngleUnit, UNITS } from '../../pdf/rulers.jsx';
 import { changes } from '../stores/structureStore.js';
+import { comboOf, runAction, withKey } from '../stores/keysStore.js';
 
 // Viewer toolbar icons — same hand as the ribbon and the notebook cells:
 // a 16x16 box, 1.2px strokes, no fills unless the shape IS a solid. The
@@ -85,6 +86,10 @@ const ic = {
   saveMarks: `<svg ${S}><path d="M8 2.2v6.2M5.4 6 8 8.6 10.6 6"/><path d="M2.6 10.6v2.8h10.8v-2.8"/></svg>`,                // codicon: bookmark
 };
 const [outlineOpen, setOutlineOpen] = createSignal(false);
+export const toggleOutline = () => { setOutlineOpen(!outlineOpen()); };
+// True when running inside the detached viewer window (native frame has its
+// own close button, so the in-toolbar ✕ is hidden there).
+const IS_AUX_VIEWER = typeof window !== 'undefined' && !!window.__PYX_VIEWER__;
 
 // Review tools, in the order a corrector reaches for them: pick/move, the
 // three that act on SELECTED TEXT, free drawing, shapes, text, eraser, laser.
@@ -120,7 +125,7 @@ async function copyCorrections() {
 
 /** Save a copy of the PDF. With marks on it, the copy can carry them drawn
  *  into its pages (`marks`: true = with them, false = without, null = ask). */
-async function exportPdfCopy(marks = null) {
+export async function exportPdfCopy(marks = null) {
   const p = getPdfPath();
   if (!p) return;
   let withMarks = marks;
@@ -168,6 +173,27 @@ async function clearEverything() {
   if (ok) clearAll();
 }
 
+// A COPY goes to the external application (Rust keeps it up to date after
+// every compile): a reader that locks the file it shows would otherwise keep
+// the engine from ever writing the PDF again.
+export function openPdfOutside() {
+  const p = getPdfPath();
+  if (p) openPdfExternal(p).catch(() => openExternal(p));
+}
+
+/** The viewer in a window of its own, which REPLACES the in-app pane: compiles
+ *  update that window, and the pane comes back when it closes. */
+export function detachViewer() {
+  const p = getPdfPath();
+  if (!p || IS_AUX_VIEWER) return;
+  openViewerWindow(p).then(() => {
+    setAuxOpen(true);
+    state.previewVisible = false;
+    state.viewerMaximized = false;
+  }).catch((e) =>
+    messageDialog(tr(`No se pudo abrir la ventana del visor: ${String((e && e.message) || e)}`, `Could not open the viewer window: ${String((e && e.message) || e)}`)));
+}
+
 // Annotation toolbar: the tools, and — for the active tool, or for the mark
 // picked with «Seleccionar» — exactly the options that apply to it. The
 // marks are saved per document and scale with zoom.
@@ -192,22 +218,22 @@ function AnnotBar() {
     <div class="pdf-annotbar">
       <For each={ANNOT_TOOLS}>
         {(t) => (
-          <button class={`pv-btn${annotTool() === t.id ? ' active' : ''}`} title={t.title()}
+          <button class={`pv-btn${annotTool() === t.id ? ' active' : ''}`} title={withKey(t.title(), `annot.${t.id}`)}
             innerHTML={ic[t.icon]}
-            onClick={() => setAnnotTool(annotTool() === t.id ? '' : t.id)}></button>
+            onClick={() => runAction(`annot.${t.id}`)}></button>
         )}
       </For>
       <div class="pv-sep"></div>
       {/* Drawing instruments: ruler, set square, protractor (rulers.jsx) */}
       <button class={`pv-btn${hasInstrument('ruler') ? ' active' : ''}`} innerHTML={ic.ruler}
-        title={tr('Regla: mide en unidades reales del papel y traza rectas con cualquier inclinación (empieza el trazo junto a su borde; Mayús lo ajusta a la graduación). Si tiras hacia fuera, hace una marca transversal en la raya más próxima. Arrastra para moverla; el círculo o la rueda la giran; clic derecho la quita', 'Ruler: measures in the paper\'s real units and draws straight lines at any angle (start the stroke next to its edge; Shift fits it to the scale). Pull outwards for a cross mark on the nearest line. Drag to move it; the circle or the wheel turns it; right click removes it')}
-        onClick={() => toggleInstrument('ruler')}></button>
+        title={withKey(tr('Regla: mide en unidades reales del papel y traza rectas con cualquier inclinación (empieza el trazo junto a su borde; Mayús lo ajusta a la graduación). Si tiras hacia fuera, hace una marca transversal en la raya más próxima. Arrastra para moverla; el círculo o la rueda la giran; clic derecho la quita', 'Ruler: measures in the paper\'s real units and draws straight lines at any angle (start the stroke next to its edge; Shift fits it to the scale). Pull outwards for a cross mark on the nearest line. Drag to move it; the circle or the wheel turns it; right click removes it'), 'annot.ruler')}
+        onClick={() => runAction('annot.ruler')}></button>
       <button class={`pv-btn${hasInstrument('setsquare') ? ' active' : ''}`} innerHTML={ic.setsquare}
-        title={tr('Escuadra con transportador: tres bordes para trazar y los ángulos de 0 a 180°', 'Set square with protractor: three edges to draw along and the angles from 0 to 180°')}
-        onClick={() => toggleInstrument('setsquare')}></button>
+        title={withKey(tr('Escuadra con transportador: tres bordes para trazar y los ángulos de 0 a 180°', 'Set square with protractor: three edges to draw along and the angles from 0 to 180°'), 'annot.setsquare')}
+        onClick={() => runAction('annot.setsquare')}></button>
       <button class={`pv-btn${hasInstrument('protractor') ? ' active' : ''}`} innerHTML={ic.protractor}
-        title={tr('Transportador circular: ángulos de 0 a 360°, un radio graduado, y arcos al empezar el trazo junto a su borde', 'Round protractor: angles from 0 to 360°, a graduated radius, and arcs when the stroke starts at its rim')}
-        onClick={() => toggleInstrument('protractor')}></button>
+        title={withKey(tr('Transportador circular: ángulos de 0 a 360°, un radio graduado, y arcos al empezar el trazo junto a su borde', 'Round protractor: angles from 0 to 360°, a graduated radius, and arcs when the stroke starts at its rim'), 'annot.protractor')}
+        onClick={() => runAction('annot.protractor')}></button>
       <Show when={instruments().length}>
         <select class="annot-unit" value={rulerUnit()} title={tr('Unidad de longitud', 'Length unit')} onChange={(e) => setRulerUnit(e.target.value)}>
           <For each={Object.keys(UNITS)}>{(u) => <option value={u}>{UNITS[u].label}</option>}</For>
@@ -296,10 +322,6 @@ function AnnotBar() {
   );
 }
 
-// True when running inside the detached viewer window (native frame has its
-// own close button, so the in-toolbar ✕ is hidden there).
-const IS_AUX_VIEWER = typeof window !== 'undefined' && !!window.__PYX_VIEWER__;
-
 // Compact search bar for the PDF (the focus-aware Ctrl+F target).
 function PdfSearchBar() {
   let inputRef;
@@ -356,35 +378,13 @@ export default function PreviewPane() {
   // hidden is loaded when it is shown again.
   onCleanup(() => setPreviewContainer(null));
 
-  // A COPY goes to the external application (Rust keeps it up to date after
-  // every compile): a reader that locks the file it shows would otherwise
-  // keep the engine from ever writing the PDF again.
-  const floatWindow = () => {
-    const p = getPdfPath();
-    if (p) openPdfExternal(p).catch(() => openExternal(p));
-  };
-  // The compiled PDF lives in the project's working directory, out of sight
-  // with the rest of the build. Exporting is how a copy leaves it.
-  const exportPdf = () => exportPdfCopy(null);
-  const detachViewer = () => {
-    const p = getPdfPath();
-    if (!p) return;
-    // The detached window REPLACES the in-app pane: compiles update the
-    // auxiliary window, and the pane comes back when that window closes.
-    openViewerWindow(p).then(() => {
-      setAuxOpen(true);
-      state.previewVisible = false;
-      state.viewerMaximized = false;
-    }).catch((e) =>
-      messageDialog(tr(`No se pudo abrir la ventana del visor: ${String((e && e.message) || e)}`, `Could not open the viewer window: ${String((e && e.message) || e)}`)));
-  };
   const onPageInput = (e) => { const n = parseInt(e.target.value, 10); if (n) goToPage(Math.max(1, Math.min(numPages(), n))); };
   const canPrev = () => hasPdf() && currentPage() > 1;
   const canNext = () => hasPdf() && currentPage() < numPages();
 
   const Btn = (p) => (
-    <button class={`pv-btn${p.active ? ' active' : ''}`} title={p.title} disabled={p.disabled}
-      onClick={p.onClick} innerHTML={p.icon}></button>
+    <button class={`pv-btn${p.active ? ' active' : ''}`} title={withKey(p.title, p.cmd)} disabled={p.disabled}
+      onClick={() => (p.onClick ? p.onClick() : runAction(p.cmd))} innerHTML={p.icon}></button>
   );
 
   /* ---- toolbar overflow: what does not fit goes to the "…" menu ----
@@ -461,20 +461,20 @@ export default function PreviewPane() {
         {/* Greyed out at the ends of the document, like every PDF viewer: the
             four arrows used to look live on page 1 of 1 and simply did nothing
             when clicked. */}
-        <Btn icon={ic.first} title={tr('Primera página', 'First page')} disabled={!canPrev()} onClick={goFirst} />
-        <Btn icon={ic.prev} title={tr('Página anterior', 'Previous page')} disabled={!canPrev()} onClick={goPrev} />
+        <Btn icon={ic.first} title={tr('Primera página', 'First page')} disabled={!canPrev()} cmd="pdf.first" />
+        <Btn icon={ic.prev} title={tr('Página anterior', 'Previous page')} disabled={!canPrev()} cmd="pdf.prev" />
         <div class="pv-page">
           <input type="text" value={currentPage()} onChange={onPageInput} disabled={!hasPdf()} />
           <span>/ {numPages() || 0}</span>
         </div>
-        <Btn icon={ic.next} title={tr('Página siguiente', 'Next page')} disabled={!canNext()} onClick={goNext} />
-        <Btn icon={ic.last} title={tr('Última página', 'Last page')} disabled={!canNext()} onClick={goLast} />
+        <Btn icon={ic.next} title={tr('Página siguiente', 'Next page')} disabled={!canNext()} cmd="pdf.next" />
+        <Btn icon={ic.last} title={tr('Última página', 'Last page')} disabled={!canNext()} cmd="pdf.last" />
 
         <div class="pv-sep"></div>
 
-        <Btn icon={ic.zout} title={tr('Alejar (Ctrl+rueda)', 'Zoom out (Ctrl+wheel)')} onClick={() => zoomBy(1 / 1.1)} />
-        <button class="pv-zoom" title={tr('Restablecer 100%', 'Reset to 100%')} onClick={() => setZoom(1)}>{Math.round(scale() * 100)}%</button>
-        <Btn icon={ic.zin} title={tr('Acercar (Ctrl+rueda)', 'Zoom in (Ctrl+wheel)')} onClick={() => zoomBy(1.1)} />
+        <Btn icon={ic.zout} title={tr('Alejar (Ctrl+rueda)', 'Zoom out (Ctrl+wheel)')} cmd="pdf.zoomOut" />
+        <button class="pv-zoom" title={withKey(tr('Restablecer 100%', 'Reset to 100%'), 'pdf.zoom100')} onClick={() => runAction('pdf.zoom100')}>{Math.round(scale() * 100)}%</button>
+        <Btn icon={ic.zin} title={tr('Acercar (Ctrl+rueda)', 'Zoom in (Ctrl+wheel)')} cmd="pdf.zoomIn" />
 
         <div class="pv-sep"></div>
 
@@ -488,12 +488,12 @@ export default function PreviewPane() {
               ? tr('Ajustado al ancho — pulsa para ver la página entera', 'Fitted to the width — click to see the whole page')
               : tr('Ajustar: pulsa una vez para ver la página entera y otra para el ancho', 'Fit: click once for the whole page, again for the width')}
           active={fitMode() === 'width' || fitMode() === 'height'}
-          onClick={() => setFit(fitMode() === 'height' ? 'width' : 'height')} />
+          cmd="pdf.fit" />
 
         <div class="pv-sep"></div>
 
-        <Btn icon={ic.sel} title={tr('Seleccionar texto', 'Select text')} active={tool() === 'select'} onClick={() => setTool('select')} />
-        <Btn icon={ic.pan} title={tr('Mover (mano) — o pulsa la rueda del ratón', 'Pan (hand) — or press the mouse wheel')} active={tool() === 'pan'} onClick={() => setTool('pan')} />
+        <Btn icon={ic.sel} title={tr('Seleccionar texto', 'Select text')} active={tool() === 'select'} cmd="pdf.select" />
+        <Btn icon={ic.pan} title={tr('Mover (mano) — o pulsa la rueda del ratón', 'Pan (hand) — or press the mouse wheel')} active={tool() === 'pan'} cmd="pdf.pan" />
         {/* La lupa ya no es un botón: se activa con doble clic sobre el PDF. */}
 
         {/* Continuous → one page at a time → two pages side by side */}
@@ -503,24 +503,21 @@ export default function PreviewPane() {
             spread: tr('Dos páginas a la vez — pulsa para volver a continuo', 'Two pages at a time — click to go back to continuous'),
           })[general.pdfLayout] || tr('Continuo — pulsa para ver una página a la vez', 'Continuous — click for one page at a time')}
           disabled={!hasPdf()}
-          onClick={() => setGeneral({ pdfLayout: ({ continuous: 'single', single: 'spread', spread: 'continuous' })[general.pdfLayout || 'continuous'] || 'single' })} />
+          cmd="view.pdfLayout" />
         <div class="pv-sep"></div>
         <Btn icon={ic.outline} title={tr('Marcadores: ir a una sección del PDF', 'Bookmarks: go to a section of the PDF')} active={outlineOpen()}
-          disabled={!hasPdf()} onClick={() => setOutlineOpen(!outlineOpen())} />
-        <Btn icon={ic.find} title={tr('Buscar en el PDF (Ctrl+F)', 'Search the PDF (Ctrl+F)')} active={pdfSearchOpen()}
+          disabled={!hasPdf()} cmd="pdf.outline" />
+        <Btn icon={ic.find} title={withKey(tr('Buscar en el PDF', 'Search the PDF'), 'edit.find')} active={pdfSearchOpen()}
           disabled={!hasPdf()} onClick={() => setPdfSearchOpen(!pdfSearchOpen())} />
         <Btn icon={ic.draw} title={tr('Anotar / dibujar sobre el PDF', 'Annotate / draw on the PDF')} active={annotBarOpen()}
           disabled={!hasPdf()}
-          onClick={() => { const o = !annotBarOpen(); setAnnotBarOpen(o); setAnnotTool(o ? 'pen' : ''); }} />
+          cmd="annot.bar" />
         {/* \todo notes (todonotes): on a wider page, or hidden. Recompiles. */}
         <Btn icon={ic.todo} title={general.todoNotes === 'hidden'
           ? tr('Notas \\todo ocultas — pulsa para mostrarlas en una página más ancha', '\\todo notes hidden — click to show them on a wider page')
           : tr('Notas \\todo visibles en una página más ancha (la línea punteada es el borde real) — pulsa para ocultarlas', '\\todo notes shown on a wider page (the dotted line is the real edge) — click to hide them')}
           active={general.todoNotes !== 'hidden'}
-          onClick={() => {
-            setGeneral({ todoNotes: general.todoNotes === 'hidden' ? 'wide' : 'hidden' });
-            import('../../compile/compiler.js').then((m) => m.compileActive(true)).catch(() => {});
-          }} />
+          cmd="pdf.todo" />
         {/* A compared document (Comparar versiones): its corrections, or the current version alone. */}
         <Show when={changes().length}>
           <Btn icon={ic.diff} title={general.diffMarks === 'hidden'
@@ -532,12 +529,12 @@ export default function PreviewPane() {
               import('../../compile/compiler.js').then((m) => m.compileActive(true)).catch(() => {});
             }} />
         </Show>
-        <Btn icon={ic.contrast} title={tr('Modo noche — folio oscuro; los colores y las imágenes se conservan', 'Night mode — dark paper; colours and images are kept')} active={invert()} onClick={() => setInvert(!invert())} />
+        <Btn icon={ic.contrast} title={tr('Modo noche — folio oscuro; los colores y las imágenes se conservan', 'Night mode — dark paper; colours and images are kept')} active={invert()} cmd="view.pdfNight" />
         <Btn icon={ic.max} title={tr('Ampliar visor (ocultar el editor)', 'Maximize the viewer (hide the editor)')} active={state.viewerMaximized}
-          onClick={() => (state.viewerMaximized = !state.viewerMaximized)} />
-        <Btn icon={ic.detach} title={tr('Sacar el visor de Pyx a una ventana auxiliar', 'Move the viewer to a separate window')} disabled={!hasPdf()} onClick={detachViewer} />
-        <Btn icon={ic.save} title={tr('Guardar una copia del PDF…', 'Save a copy of the PDF…')} disabled={!hasPdf()} onClick={exportPdf} />
-        <Btn icon={ic.float} title={tr('Abrir el PDF en la aplicación externa', 'Open the PDF in the external application')} disabled={!hasPdf()} onClick={floatWindow} />
+          cmd="pdf.max" />
+        <Btn icon={ic.detach} title={tr('Sacar el visor de Pyx a una ventana auxiliar', 'Move the viewer to a separate window')} disabled={!hasPdf()} cmd="pdf.detach" />
+        <Btn icon={ic.save} title={tr('Guardar una copia del PDF…', 'Save a copy of the PDF…')} disabled={!hasPdf()} cmd="file.pdf" />
+        <Btn icon={ic.float} title={tr('Abrir el PDF en la aplicación externa', 'Open the PDF in the external application')} disabled={!hasPdf()} cmd="pdf.external" />
         </div>
         <Show when={overflowed() > 0}>
           <button class={`pv-btn pv-more${more.open() ? ' active' : ''}`} ref={more.anchor}
@@ -584,8 +581,8 @@ export default function PreviewPane() {
         <div class="pv-foreign">
           <span class="pyx-ico" innerHTML={ICO.warn}></span>
           <span>{tr(
-            <>Este PDF es de <b>{previewFile()}</b>, no del documento abierto. Compila (<b>Ctrl+Mayús+B</b>) para ver el suyo.</>,
-            <>This PDF belongs to <b>{previewFile()}</b>, not to the open document. Compile (<b>Ctrl+Shift+B</b>) to see its own.</>)}
+            <>Este PDF es de <b>{previewFile()}</b>, no del documento abierto. Compila (<b>{comboOf('compile.run')}</b>) para ver el suyo.</>,
+            <>This PDF belongs to <b>{previewFile()}</b>, not to the open document. Compile (<b>{comboOf('compile.run')}</b>) to see its own.</>)}
           </span>
         </div>
       </Show>
@@ -612,7 +609,7 @@ export default function PreviewPane() {
                     </svg>
                     <div class="pe-title">{tr('Aún no hay PDF', 'No PDF yet')}</div>
                     <button class="pe-btn" onClick={() => import('../../compile/compiler.js').then((m) => m.compileActive()).catch(() => {})}>
-                      {tr('Compilar', 'Compile')}<span class="pe-kbd">Ctrl+{tr('Mayús', 'Shift')}+B</span>
+                      {tr('Compilar', 'Compile')}<span class="pe-kbd">{comboOf('compile.run')}</span>
                     </button>
                   </>
                 )}

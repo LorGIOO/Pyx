@@ -9,8 +9,7 @@ import {
   closeWindow,
   onWindowResized,
 } from '../../core/platform.js';
-import { doUndo, doRedo } from '../../editor/commands.js';
-import { setShowConfig } from '../stores/settingsStore.js';
+import { runAction, withKey } from '../stores/keysStore.js';
 import { icons } from './ribbon/icons.js';
 import { collab, inSession } from '../stores/collabStore.js';
 import { openCollab, initials } from './CollabDialog.jsx';
@@ -47,8 +46,8 @@ export default function TitleBar() {
   const hasDoc = () => state.documents.length > 0;
 
   const Qa = (props) => (
-    <button class="quick-access-btn" title={props.title} disabled={props.disabled}
-      onClick={props.onClick} innerHTML={props.icon}></button>
+    <button class="quick-access-btn" title={withKey(props.title, props.cmd)} disabled={props.disabled}
+      onClick={() => runAction(props.cmd)} innerHTML={props.icon}></button>
   );
 
   return (
@@ -56,10 +55,10 @@ export default function TitleBar() {
       <div class="title-bar-left">
         <span class="app-icon" innerHTML={LOGO}></span>
         <div class="quick-access-toolbar">
-          <Qa icon={icons.undo} title={t('Deshacer (Ctrl+Z)', 'Undo (Ctrl+Z)')} disabled={!hasDoc()} onClick={doUndo} />
-          <Qa icon={icons.redo} title={t('Rehacer (Ctrl+Y)', 'Redo (Ctrl+Y)')} disabled={!hasDoc()} onClick={doRedo} />
+          <Qa icon={icons.undo} title={t('Deshacer', 'Undo')} disabled={!hasDoc()} cmd="edit.undo" />
+          <Qa icon={icons.redo} title={t('Rehacer', 'Redo')} disabled={!hasDoc()} cmd="edit.redo" />
           <div class="quick-access-separator"></div>
-          <Qa icon={icons.gear} title={t('Configuración', 'Settings')} onClick={() => setShowConfig(true)} />
+          <Qa icon={icons.gear} title={t('Configuración', 'Settings')} cmd="file.settings" />
         </div>
       </div>
 

@@ -34,8 +34,31 @@ struct Rec {
     w: f64,
     ht: f64,
     dp: f64,
-    /// Index of the enclosing hbox, if any.
-    parent: Option<usize>,
+    /// Index of the box (`(` or `[`) it sits directly in, if any.
+    up: Option<usize>,
+}
+
+/// A table row as TeX built it: a box per COLUMN — empty cells and the
+/// columns under a \multicolumn included — so the position of a cell is known
+/// even when nothing is printed in it.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct TableRow {
+    /// Source line where its first cell ends (its `&`; a `\\` may give the next
+    /// line, because LaTeX looks past it for a `[`).
+    pub line: u32,
+    pub top: f64,
+    pub bottom: f64,
+    /// (left edge, width) of each column.
+    pub cells: Vec<(f64, f64)>,
+}
+
+/// What may be a table around a point of the page, and where in it the point is.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct TableHit {
+    pub input: String,
+    pub row: usize,
+    pub col: usize,
+    pub rows: Vec<TableRow>,
 }
 
 #[derive(Default)]
@@ -93,10 +116,8 @@ pub fn parse(text: &str) -> Index {
                 stack.pop();
             }
             b'(' | b'[' | b'h' | b'v' | b'g' | b'k' | b'$' | b'x' => {
-                if let Some(rec) = record(line, k, page, unit * mag / 1000.0, xo, yo, stack.last().copied()) {
-                    // Only HBOXES contain the lines of text an inverse search
-                    // looks for; vboxes are kept on the stack for nesting.
-                    idx.recs.push(Rec { parent: stack.iter().rev().find(|&&i| idx.recs[i].kind == b'(').copied(), ..rec });
+                if let Some(rec) = record(line, k, page, unit * mag / 1000.0, xo, yo) {
+                    idx.recs.push(Rec { up: stack.last().copied(), ..rec });
                     if k == b'(' || k == b'[' {
                         stack.push(idx.recs.len() - 1);
                     }
@@ -119,7 +140,7 @@ pub fn parse(text: &str) -> Index {
 }
 
 /// `K tag,line[,col]:h,v[:W,H,D]`
-fn record(line: &str, kind: u8, page: u32, scale: f64, xo: f64, yo: f64, _parent: Option<usize>) -> Option<Rec> {
+fn record(line: &str, kind: u8, page: u32, scale: f64, xo: f64, yo: f64) -> Option<Rec> {
     let body = &line[1..];
     let (link, rest) = body.split_once(':')?;
     let mut lk = link.split(',');
@@ -148,11 +169,132 @@ fn record(line: &str, kind: u8, page: u32, scale: f64, xo: f64, yo: f64, _parent
         w: bp(w),
         ht: bp(ht),
         dp: bp(dp),
-        parent: None,
+        up: None,
     })
 }
 
 impl Index {
+    /// The enclosing HBOX: only those contain the lines of text an inverse
+    /// search looks for.
+    fn hbox(&self, r: &Rec) -> Option<usize> {
+        let mut up = r.up;
+        while let Some(i) = up {
+            if self.recs[i].kind == b'(' {
+                return up;
+            }
+            up = self.recs[i].up;
+        }
+        None
+    }
+
+    /// The possible table rows around a point, innermost first. In TeX a row is
+    /// an hbox, directly in a vbox, whose children are one box per column; the
+    /// other rows of the table are its siblings with as many columns and the
+    /// same width. A line of a paragraph can look like that too: the caller
+    /// checks it against the source.
+    pub fn tables_at(&self, page: u32, x: f64, y: f64) -> Vec<TableHit> {
+        // The records of the page (they come page after page); `i` below is
+        // a position in this slice, `local` turns an index of `recs` into one.
+        let start = self.recs.partition_point(|r| r.page < page);
+        let end = self.recs.partition_point(|r| r.page <= page);
+        let recs = &self.recs[start..end];
+        let local = |up: Option<usize>| up.and_then(|u| u.checked_sub(start));
+
+        // What \resizebox and \scalebox shrink is recorded at its natural size.
+        // graphics puts it in a box of no width, in another one as high as the
+        // RESULT, in the box of the result: that gives the scale. Per record:
+        // the result's box it is drawn in, and the scale in each direction.
+        let mut scaled: Vec<Option<(usize, f64, f64)>> = Vec::with_capacity(recs.len());
+        for (i, r) in recs.iter().enumerate() {
+            let outer = local(r.up);
+            let own = || {
+                let z = outer.filter(|&z| r.kind == b'(' && r.w == 0.0 && recs[z].w == 0.0)?;
+                let s = local(recs[z].up)?;
+                let inner = recs.get(i + 1).filter(|b| local(b.up) == Some(i) && b.w > 0.0)?;
+                let (big, small) = (recs[s].ht + recs[s].dp, r.ht + r.dp);
+                let same = (recs[s].ht - recs[z].ht).abs() + (recs[s].dp - recs[z].dp).abs() < 0.01;
+                (same && small > 0.0 && big > 0.0 && recs[s].w > 0.0 && (big - small).abs() > 0.01)
+                    .then(|| (s, recs[s].w / inner.w, big / small))
+            };
+            scaled.push(own().or_else(|| scaled[outer?]));
+        }
+        // Where a point of record `i` really is on the page.
+        let place = |i: usize, mut x: f64, mut y: f64| {
+            let mut by = scaled[i];
+            while let Some((s, kx, ky)) = by {
+                x = recs[s].h + (x - recs[s].h) * kx;
+                y = recs[s].v + (y - recs[s].v) * ky;
+                by = scaled[s];
+            }
+            (x, y)
+        };
+        let rect = |i: usize| {
+            let r = &recs[i];
+            (place(i, r.h, r.v - r.ht), place(i, r.h + r.w, r.v + r.dp))
+        };
+
+        // Rules (\cline, \cmidrule) are rows as well, a fraction of a point high.
+        let is_row = |i: usize| {
+            let r = &recs[i];
+            r.kind == b'(' && r.ht + r.dp > 2.0 && local(r.up).is_some_and(|u| recs[u].kind == b'[')
+        };
+        let mut hits: Vec<usize> = (0..recs.len())
+            .filter(|&i| {
+                is_row(i) && {
+                    let ((x0, y0), (x1, y1)) = rect(i);
+                    x0 <= x && x <= x1 && y0 <= y && y <= y1
+                }
+            })
+            .collect();
+        let area = |i: usize| recs[i].w * (recs[i].ht + recs[i].dp);
+        hits.sort_by(|&a, &b| area(a).total_cmp(&area(b)));
+
+        // The rows beside each hit, and the boxes in every one of those rows.
+        let bodies: Vec<Option<usize>> = hits.iter().map(|&i| local(recs[i].up)).collect();
+        let mut cells: HashMap<usize, (u32, Vec<(f64, f64)>)> =
+            (0..recs.len()).filter(|&i| is_row(i) && bodies.contains(&local(recs[i].up))).map(|i| (i, (recs[i].line, Vec::new()))).collect();
+        for (i, r) in recs.iter().enumerate() {
+            let Some(row) = local(r.up).filter(|_| matches!(r.kind, b'(' | b'[' | b'h' | b'v')) else { continue };
+            let Some((line, v)) = cells.get_mut(&row) else { continue };
+            let x0 = place(i, r.h, r.v).0;
+            v.push((x0, place(i, r.h + r.w, r.v).0 - x0));
+            if r.kind == b'(' {
+                *line = r.line.min(*line);
+            }
+        }
+        for (&i, (_, v)) in cells.iter_mut() {
+            // tabularray lays one more box, as wide as the row, over it.
+            let ((x0, _), (x1, _)) = rect(i);
+            if v.len() > 1 {
+                v.retain(|c| c.1 < x1 - x0 - 0.01);
+            }
+        }
+        hits.iter()
+            .filter_map(|&i| {
+                let (r, mine) = (&recs[i], &cells[&i].1);
+                let mut rows: Vec<usize> = cells
+                    .iter()
+                    .filter(|(&j, c)| recs[j].up == r.up && c.1.len() == mine.len() && (recs[j].w - r.w).abs() < 0.5 && recs[j].tag == r.tag)
+                    .map(|(&j, _)| j)
+                    .collect();
+                rows.sort_unstable();
+                Some(TableHit {
+                    input: self.inputs.get(&r.tag)?.clone(),
+                    row: rows.iter().position(|&j| j == i)?,
+                    col: mine.iter().rposition(|c| c.0 <= x)?,
+                    rows: rows
+                        .iter()
+                        .map(|&j| {
+                            let (line, cells) = cells[&j].clone();
+                            let ((_, top), (_, bottom)) = rect(j);
+                            TableRow { line, top, bottom, cells }
+                        })
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+
     fn tags_for(&self, tex: &str) -> Vec<u32> {
         let want = norm(tex);
         let exact: Vec<u32> = self.inputs.iter().filter(|(_, p)| norm(p) == want).map(|(t, _)| *t).collect();
@@ -202,7 +344,7 @@ impl Index {
             if r.kind == b'[' || (is_box(r) && empty(r)) {
                 return false;
             }
-            match r.parent.map(|p| &self.recs[p]) {
+            match self.hbox(r).map(|p| &self.recs[p]) {
                 Some(b) if empty(b) => false,
                 Some(b) if !is_box(r) && r.h >= b.h + b.w - 0.5 => false,
                 _ => true,
@@ -285,7 +427,7 @@ impl Index {
             .recs
             .iter()
             // Not the fillers at the row's right edge (see `view_in`).
-            .filter(|r| r.parent == Some(bi) && !matches!(r.kind, b'(' | b'[') && r.h < b.h + b.w - 0.5)
+            .filter(|r| !matches!(r.kind, b'(' | b'[') && r.h < b.h + b.w - 0.5 && self.hbox(r) == Some(bi))
             .collect();
         let rec = runs
             .iter()
@@ -342,6 +484,42 @@ mod tests {
     }
     fn field(out: &str, k: &str) -> Option<String> {
         out.lines().find_map(|l| l.strip_prefix(k).map(|v| v.trim().to_string()))
+    }
+
+    /// Rows and columns of real tables, empty and merged cells included.
+    #[test]
+    fn finds_the_cell_of_a_table() {
+        if !Command::new("xelatex").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("pyx-stx-tab-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = "\\documentclass{article}\n\\begin{document}\nTexto.\n\n\\begin{tabular}{|l|c|r|}\n\\hline\nA & B & C \\\\ \\cline{1-2}\n\\multicolumn{2}{|c|}{ancha} & x \\\\\n & & \\\\\n\\hline\n\\end{tabular}\n\\end{document}\n";
+        std::fs::write(dir.join("t.tex"), body).unwrap();
+        Command::new("xelatex").current_dir(&dir).args(["-interaction=nonstopmode", "-synctex=1", "t.tex"]).output().unwrap();
+        let idx = index_for(&dir.join("t.pdf").to_string_lossy()).expect("indice");
+        // Any cell of the table: the row box with three children.
+        let row = idx.recs.iter().find(|r| r.kind == b'(' && r.line == 7).unwrap();
+        let t = idx.tables_at(1, row.h + 1.0, row.v)[0].clone();
+        assert_eq!(t.rows.iter().map(|r| r.line).collect::<Vec<_>>(), [7, 8, 9], "la línea de \\cline no es una fila");
+        for (i, r) in t.rows.iter().enumerate() {
+            assert_eq!(r.cells.len(), 3);
+            for (k, c) in r.cells.iter().enumerate() {
+                let hit = idx.tables_at(1, c.0 + c.1 / 2.0, (r.top + r.bottom) / 2.0)[0].clone();
+                assert_eq!((hit.row, hit.col), (i, k));
+            }
+        }
+        // Enlarged by \resizebox: the cells are where they are printed.
+        let body = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\noindent\\resizebox{300pt}{!}{\\begin{tabular}{@{}p{50pt}@{}p{50pt}@{}}\nA & B \\\\\nC & D \\\\\n\\end{tabular}}\n\\end{document}\n";
+        std::fs::write(dir.join("r.tex"), body).unwrap();
+        Command::new("xelatex").current_dir(&dir).args(["-interaction=nonstopmode", "-synctex=1", "r.tex"]).output().unwrap();
+        let idx = index_for(&dir.join("r.pdf").to_string_lossy()).expect("indice");
+        let left = idx.recs.iter().find(|r| r.kind == b'(' && (r.w - 298.9).abs() < 0.2).expect("caja").clone();
+        let t = idx.tables_at(1, left.h + 200.0, left.v + left.dp - 5.0).into_iter().find(|t| t.rows[0].cells.len() == 2).unwrap();
+        assert_eq!((t.row, t.col, t.rows.len()), (1, 1, 2));
+        assert!((t.rows[1].cells[1].0 - left.h - 149.4).abs() < 0.5 && (t.rows[1].cells[1].1 - 149.4).abs() < 0.5);
+        assert!(idx.tables_at(1, 5.0, 5.0).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The reader against the official `synctex` tool on a real document:

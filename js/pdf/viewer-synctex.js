@@ -246,10 +246,15 @@ export async function synctexJump(pageNo, xPt, yPt, word) {
  *  wasBuild). Also what the host answers a collaborator's Ctrl+click with. */
 export async function synctexResolve(pdfPath, pageNo, xPt, yPt) {
   const hit = await synctexEdit(pdfPath, pageNo, xPt, yPt);
+  return { ...await sourceOfInput(hit.input), line: hit.line || 1, column: typeof hit.column === 'number' ? hit.column : -1 };
+}
+
+/** The source file (.pltx/.tex) of a path SyncTeX reported: { path, wasBuild }. */
+export async function sourceOfInput(input) {
   // Keep the separators synctex reported. Rewriting them to backslashes made
   // inverse search a Windows-only feature: on Linux the resulting
   // path never existed, so Ctrl+click in the PDF silently did nothing.
-  let p = String(hit.input || '');
+  let p = String(input || '');
   // The engine compiles the .build.tex copies, which live in the project's
   // WORKING DIRECTORY, outside the project. Map the reported path back to the
   // real source file. The build is CLEAN LaTeX (cells removed), so its line
@@ -271,7 +276,7 @@ export async function synctexResolve(pdfPath, pageNo, xPt, yPt) {
       }
     }
   }
-  return { path: p, line: hit.line || 1, column: typeof hit.column === 'number' ? hit.column : -1, wasBuild };
+  return { path: p, wasBuild };
 }
 
 /* The selectable text over each page: PDF.js's own TextLayer.

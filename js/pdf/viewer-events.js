@@ -6,6 +6,7 @@ import { V } from './viewer-state.js';
 import { openLoupe, closeLoupe, drawLoupe, setLoupeZoom } from './viewer-loupe.js';
 import { flashWordOnPage, wordAtPoint, synctexJump, zoomAtPoint, goToPage, currentVisiblePage, scheduleVisible } from './preview.js';
 import { pageCount, pageHpx, pdfLayout } from './viewer-layout.js';
+import { attachTablePick } from './table-pick.js';
 
 /* ---------- events ---------- */
 V.lastFlip = 0; // one page at a time: when the wheel last turned the page
@@ -194,6 +195,8 @@ export function attachEvents(el) {
   };
   el.addEventListener('pointerup', endInteract);
   el.addEventListener('pointercancel', endInteract);
+
+  attachTablePick(el);
 
   // PDF → code selection sync (toggle in Configuración): selecting text in the
   // PDF selects the same word/phrase in the editor source (via SyncTeX + text).

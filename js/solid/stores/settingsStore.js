@@ -258,6 +258,7 @@ export const GENERAL_SECTIONS = {
     diffMarks: 'shown',
     loupeZoom: 3,
     selSyncPdfToCode: false,
+    tableEdit: true, // a click on a table cell of the PDF edits it (pdf/table-bar.jsx)
     // Button that drags the page: 'middle' (the wheel button) or 'right'
     // (the middle one keeps working). preview.js attachEvents.
     pdfPanButton: 'right',

@@ -33,7 +33,7 @@ import {
 } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import {
-  defaultKeymap, history, historyKeymap, indentWithTab, insertNewline,
+  defaultKeymap, history, historyKeymap, indentWithTab, insertNewline, undo,
 } from '@codemirror/commands';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap, autocompletion } from '@codemirror/autocomplete';
@@ -527,6 +527,13 @@ export function getDocContent(id) {
   return st ? st.doc.toString() : '';
 }
 
+/** Undo in a document wherever its text lives. */
+export function undoDoc(id) {
+  const view = getViewOfDoc(id);
+  const st = view ? view.state : docStates.get(id);
+  return !!st && undo({ state: st, dispatch: (tr) => updateDoc(id, tr) });
+}
+
 /** The document's text as CodeMirror's immutable `Text`, or null. O(1), and
  *  the SAME object for as long as the text is unchanged — so callers can key
  *  a cache on it instead of building a document-sized string to compare. */
@@ -588,12 +595,12 @@ export function applyRemoteChanges(id, changes) {
 
 // A transaction on a document wherever its text lives (a pane or the stored
 // state of a background tab).
-function updateDoc(id, spec) {
+export function updateDoc(id, spec) {
   const view = getViewOfDoc(id);
   if (view) { view.dispatch(spec); return true; }
   const st = docStates.get(id);
   if (!st) return false;
-  const tr = st.update(spec);
+  const tr = spec instanceof Transaction ? spec : st.update(spec);
   docStates.set(id, tr.state);
   if (tr.docChanged) {
     if (collabHooks.local) collabHooks.local(id, tr.changes, st.doc);

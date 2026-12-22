@@ -9,7 +9,7 @@ import PreviewPane from './solid/components/PreviewPane.jsx';
 import { state } from './core/state.js';
 import {
   detectEnv, isTauri, openExternal, onAppEvent, focusSelf, invoke,
-  onCloseRequested, destroyWindow, askDialog, pathExists, setUiLang,
+  onCloseRequested, destroyWindow, askDialog, pathExists, setUiLang, emitToWindow,
 } from './core/platform.js';
 import { setChangeHandler, getViewOfDoc } from './editor/setup.js';
 import { saveActive, openFromOs, resolveUnsaved, autosaveAll } from './solid/stores/docStore.js';
@@ -168,6 +168,11 @@ if (viewerBoot) {
       : payload.line || 1;
     requestAnimationFrame(() => gotoLineCol(line, payload.column, payload.word));
     focusSelf();
+  });
+  // The table bar of the detached viewer: the documents are here.
+  onAppEvent('table:call', async ({ id, cmd, arg }) => {
+    const { tableCommand } = await import('./editor/viewer-table.js');
+    emitToWindow('pdf-viewer', 'table:reply', { id, view: await tableCommand(cmd, arg).catch(() => null) });
   });
 
   // The AI connector's server, if it was left on (Inicio → Conectar IA), and

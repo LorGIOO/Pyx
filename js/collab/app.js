@@ -461,6 +461,13 @@ async function hostRpc(_member, method, a) {
     if (!rel || !fileSet.has(rel)) throw new Error('Fuera del proyecto');
     return { path: rel, line, column: hit.column };
   }
+  if (method === 'synctexTable') {
+    if (!state.lastPdfPath) return [];
+    const { synctexTable } = await import('../core/platform.js');
+    const { toSource } = await import('../editor/viewer-table.js');
+    const hits = await toSource(await synctexTable(state.lastPdfPath, +a.page || 1, +a.x || 0, +a.y || 0));
+    return hits.map((h) => ({ ...h, path: root ? relativeTo(root, h.path) : mainRel })).filter((h) => h.path && fileSet.has(h.path));
+  }
   if (method === 'synctexView') {
     if (!state.lastPdfPath) throw new Error('Aún no hay PDF');
     const rel = String(a.path || '');
@@ -683,6 +690,11 @@ export async function joinSession({ invite, name }) {
   };
   collabHooks.history = (op, a) => (op === 'open' ? openSharedFile(a.path)
     : guest.rpc(op === 'list' ? 'historyList' : 'historyText', a));
+  collabHooks.synctexTable = (page, x, y) => guest.rpc('synctexTable', { page, x, y });
+  collabHooks.tableDoc = async (path) => {
+    await openSharedFile(path);
+    return state.documents.find((d) => d.remote && d.remote.path === path) || null;
+  };
   collabHooks.synctexView = (doc, line) => guest.rpc('synctexView', { path: doc.remote.path, line });
   const REFUSE = new Set(['kernel_start', 'kernel_exec', 'kernel_reset', 'compile_latex', 'install_packages', 'chktex_lint']);
   setInvokeGuard((cmd) => (REFUSE.has(cmd) && guest

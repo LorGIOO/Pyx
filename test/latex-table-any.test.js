@@ -22,12 +22,12 @@ function run(fn, pos) {
 describe('table buttons in any table environment', () => {
   it('add a row after the current one, as many cells as the table has, keeping \\\\[2pt]', () => {
     const out = run((v) => tableAddRow(v), at('muy bien'));
-    expect(out).toContain('Folk & muy bien & bien \\\\\n   &  &  \\\\\n\\bottomrule');
+    expect(out).toContain('Folk & muy bien & bien \\\\\n&  &  \\\\\n\\bottomrule');
     expect(out).toContain('\\celda{D64:E64} \\\\[2pt]');
   });
   it('add and delete a column with custom column types', () => {
     const out = run((v) => tableAddColumn(v), at('muy bien'));
-    expect(out.split('\n')[0]).toBe('\\begin{tablagris}{|l|P{1}{3}c|P{1}{3}|}');
+    expect(out.split('\n')[0]).toBe('\\begin{tablagris}{|l|P{1}{3}|c|P{1}{3}|}');
     expect(out).toContain('Folk & muy bien &  & bien \\\\');
     const del = run((v) => tableDeleteColumn(v), at('bien \\\\'));
     expect(del.split('\n')[0]).toBe('\\begin{tablagris}{|l|P{1}{3}|}');

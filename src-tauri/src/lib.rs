@@ -512,6 +512,14 @@ async fn synctex_edit(
     .map_err(|e| e.to_string())?
 }
 
+/// The table cells around a point of the PDF, innermost first (synctex.rs).
+#[tauri::command]
+async fn synctex_table(pdf: String, page: u32, x: f64, y: f64) -> Result<Vec<synctex::TableHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || synctex::index_for(&pdf).map(|i| i.tables_at(page, x, y)).unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// SyncTeX forward search: source file + line → PDF page/position.
 #[tauri::command]
 async fn synctex_view(
@@ -643,6 +651,7 @@ pub fn run() {
             app_paths,
             copy_file,
             synctex_edit,
+            synctex_table,
             synctex_view,
             pltx_read,
             pltx_write,

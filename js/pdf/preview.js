@@ -58,7 +58,7 @@ import { cancelTextIndex } from './viewer-search.js';
 import { attachEvents } from './viewer-events.js';
 import { zoomAtPoint, currentVisiblePage, scheduleVisible } from './viewer-nav.js';
 import { restoreTopAnchor } from './viewer-synctex.js';
-export { flashWordOnPage, showPdfLocation, revealPdfLocation, wordAtPoint, synctexJump, synctexResolve } from './viewer-synctex.js';
+export { flashWordOnPage, showPdfLocation, revealPdfLocation, wordAtPoint, synctexJump, synctexResolve, sourceOfInput } from './viewer-synctex.js';
 export { rerender, pdfOutline, goToOutline, zoomAtPoint, goToPage, goFirst, goLast, goPrev, goNext, pdfPointFromClient, clientFromPdfPoint, visiblePage, pdfContainer, currentVisiblePage, scheduleVisible } from './viewer-nav.js';
 export { pdfSearch, pdfFindNext } from './viewer-search.js';
 export { setLoupeZoom } from './viewer-loupe.js';

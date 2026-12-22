@@ -27,6 +27,7 @@ import { createAnchoredPopup } from './createAnchoredPopup.js';
 import { t as tr } from '../../core/i18n.js';
 import { general, setGeneral } from '../stores/settingsStore.js';
 import { Rulers, hasInstrument, instruments, rulerUnit, setRulerUnit, angleUnit, setAngleUnit, UNITS } from '../../pdf/rulers.jsx';
+import { TableBar } from '../../pdf/table-bar.jsx';
 import { changes } from '../stores/structureStore.js';
 import { comboOf, runAction, withKey } from '../stores/keysStore.js';
 
@@ -625,6 +626,7 @@ export default function PreviewPane() {
         <div class={`preview-scroll tool-${tool()}${invert() ? ' pdf-invert' : ''}${annotTool() ? ` annot-active annot-tool-${annotTool()}` : ''}${TEXT_TOOLS.has(annotTool()) ? ' annot-text' : ''}`} ref={scrollRef}></div>
         <Show when={commentsOpen() && hasPdf()}><PdfComments /></Show>
         <Show when={instruments().length && hasPdf()}><Rulers /></Show>
+        <Show when={hasPdf()}><TableBar /></Show>
       </div>
     </>
   );

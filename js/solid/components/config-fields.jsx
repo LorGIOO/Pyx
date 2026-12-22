@@ -545,6 +545,12 @@ export const FIELDS = () => [
     after: (v) => setLoupeZoom(+v),
   },
   {
+    cat: 'pdf', sec: ['Tablas', 'Tables'], key: 'tableEdit', type: 'check',
+    label: 'Editar las tablas desde el visor', en: 'Edit tables from the viewer',
+    hint: ['Un clic en una celda del PDF abre la barra de la tabla: escribe el texto de la celda, añade o elimina filas y columnas, y alinea a la izquierda, al centro o a la derecha. El código se actualiza solo. Tab pasa a la celda siguiente y, en la última, añade una fila.',
+      'A click on a cell of the PDF opens the table bar: type the text of the cell, add or delete rows and columns, and align left, centre or right. The code updates by itself. Tab goes to the next cell and, on the last one, adds a row.'],
+  },
+  {
     cat: 'pdf', sec: ['Sincronización', 'Synchronization'], key: 'selSyncPdfToCode', type: 'check',
     label: 'Seleccionar en el PDF marca lo mismo en el código', en: 'Selecting in the PDF marks the same in the code',
     hint: ['Al seleccionar una palabra, texto o fórmula en el visor, se selecciona lo equivalente en el editor (usa SyncTeX).',

@@ -6,6 +6,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Añadido
 
+- **Editar las tablas desde el visor**: pulsa una celda en el PDF y aparece una
+  barra como la de Word: escribe el texto de la celda, añade o quita filas y
+  columnas, alinea a la izquierda, al centro o a la derecha y pon líneas. El
+  código se cambia solo y el PDF se actualiza. `Intro` guarda, `Tab` pasa a la
+  celda siguiente (en la última añade una fila) y `Ctrl+Z` deshace. Funciona
+  también con el visor ampliado, en su ventana aparte y con tablas de otros
+  archivos del proyecto. Se activa o desactiva en *Configuración → Visor PDF →
+  Tablas*. Las tablas que escribe Python y las giradas se editan en el código.
+- **Botones de tabla de la cinta más cuidadosos**: al añadir o quitar filas y
+  columnas respetan las celdas combinadas y las líneas parciales, y al alinear
+  una columna con ancho fijo conserva su ancho.
 - **Chat con IA, también con tu clave**: además de los modelos locales, el
   chat funciona con Claude, OpenAI, Gemini, Mistral y OpenRouter. Guarda una
   clave por proveedor y ofrece la lista de modelos.

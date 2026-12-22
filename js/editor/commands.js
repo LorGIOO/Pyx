@@ -409,7 +409,11 @@ export const tblHline = () => { const v = activeView(); if (v) tableToggleHline(
 export const tblFormat = () => { const v = activeView(); if (v && !tableAlign(v)) tableAlignAll(v); };
 // Align the current column's text left/center/right (l/c/r) — TeXstudio's
 // "align column" tool; adjusts only the column spec.
-export const tblAlign = (align) => { const v = activeView(); if (v) tableSetColumnAlign(v, align); };
+export const tblAlign = (align) => { const v = activeView(); if (v) tableSetColumnAlign(v, align, { hasArray: hasArrayPackage(v.state.doc.toString()) }); };
+/** Is the array package loaded (>{…} in a column spec needs it)? The last
+ *  compile's log says so, or the document itself. */
+export const hasArrayPackage = (text) => /\barray\.sty\b/.test(state.lastLog)
+  || /\\usepackage[^\n]*\b(?:array|tabularx|tabulary|longtable|colortbl|siunitx|nicematrix)\b/.test(text);
 
 /* ---- SyncTeX forward search: cursor line → PDF position (TeXstudio) ---- */
 

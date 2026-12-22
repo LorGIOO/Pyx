@@ -328,6 +328,8 @@ export const buildDirFor = (path) => invoke('build_dir', { path });
 export const copyFile = (from, to) => invoke('copy_file', { from, to });
 // SyncTeX inverse search: PDF position (points, top-left origin) → source+line.
 export const synctexEdit = (pdf, page, x, y) => invoke('synctex_edit', { pdf, page, x, y });
+// The table cells around a PDF position, innermost table first (synctex.rs).
+export const synctexTable = (pdf, page, x, y) => invoke('synctex_table', { pdf, page, x, y });
 // SyncTeX forward search: source file + 1-based line → PDF page/position.
 export const synctexView = (tex, line, pdf) => invoke('synctex_view', { tex, line, pdf });
 // .pltx container (ZIP): read → {is_zip, source, outputs}; write packs

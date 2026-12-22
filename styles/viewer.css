@@ -593,3 +593,23 @@
 }
 .pv-foreign .pyx-ico { color: #d97706; }
 .pv-foreign b { font-weight: 600; }
+
+/* Editing a table from the PDF (pdf/table-bar.jsx): the cell, marked on the
+   page, and the bar that floats by its table. */
+.pdf-table-mark {
+  position: absolute; z-index: 6; pointer-events: none;
+  outline: 2px solid var(--theme-accent); background: rgba(55, 148, 255, 0.12);
+}
+.pdf-table-bar {
+  position: absolute; z-index: 7; width: 372px; max-width: calc(100% - 8px); padding: 4px;
+  background: var(--theme-surface); border: 1px solid var(--theme-border); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.ptb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; }
+.pdf-table-bar textarea {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 4px 6px; resize: none;
+  font: 13px/1.4 var(--font-mono, monospace); color: var(--theme-text);
+  background: var(--theme-input-bg, var(--theme-bg)); border: 1px solid var(--theme-border); outline: none;
+}
+.pdf-table-bar textarea:focus { border-color: var(--theme-accent); }
+.pdf-table-bar textarea.bad { border-color: #d9534f; }
+.ptb-bad { margin-top: 4px; font-size: 11px; color: #d9534f; }

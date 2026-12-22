@@ -8,15 +8,10 @@
 // Skipped on a machine without Python.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { analyzePython } from '../js/editor/py-deps.js';
 import { planRun, executePlan, setStarNames, unknownStarModules } from '../js/editor/dep-plan.js';
-
-const python = ['python3', 'python', 'py'].find((exe) => {
-  const r = spawnSync(exe, ['-c', 'import sys; print(sys.version_info >= (3, 8))'], { encoding: 'utf8' });
-  return r.status === 0 && r.stdout.trim() === 'True';
-});
+import { KERNEL, python } from './kernel-file.js';
 
 // Small deterministic PRNG so a failure can be reproduced from its seed.
 function rng(seed) {
@@ -95,8 +90,6 @@ function makeCase(seed) {
   return { before, after };
 }
 
-const KERNEL = fileURLToPath(new URL('../src-tauri/python/kernel.py', import.meta.url));
-
 function startKernel() {
   const proc = spawn(python, ['-u', KERNEL], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   const waiting = new Map();
@@ -143,7 +136,7 @@ describe.skipIf(!python)('dependency graph vs. a full run, in the real kernel', 
       return last;
     };
     const snap = async () => (await k.send({ evals: [SNAPSHOT] })).evals[SNAPSHOT].value;
-    let checked = 0, graph = 0, old = 0, executed = 0;
+    let checked = 0, old = 0, executed = 0;
     for (let seed = 1; checked < 250 && seed < 4000; seed++) {
       const { before, after } = makeCase(seed);
       // Ground truth: the new document from scratch.
@@ -176,7 +169,6 @@ describe.skipIf(!python)('dependency graph vs. a full run, in the real kernel', 
         throw new Error(`seed ${seed}: ${out.ok ? 'different values' : 'cell ' + out.failedAt + ' failed'}\nbefore:\n${before.map((c) => c.code).join('\n---\n')}\n\nafter:\n${after.map((c) => c.code).join('\n---\n')}\n\nplan ${JSON.stringify(plan.run)} seeds ${JSON.stringify([...(plan.seeds || [])])} forget ${JSON.stringify(plan.forget)} ran ${JSON.stringify(out.ran)}\ninc  ${inc}\nfull ${full}`);
       }
       checked++;
-      graph += plan.run.length;
       executed += out.ran.length;
       let m = 0;
       while (m < before.length && m < after.length && before[m].code === after[m].code) m++;

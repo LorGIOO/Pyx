@@ -1,6 +1,6 @@
 # El kernel Python de Pyx
 
-Un proceso Python persistente (`src-tauri/python/kernel.py`), lanzado por la app con el
+Un proceso Python persistente (`src-tauri/python/kernel`), lanzado por la app con el
 intérprete elegido, que habla con ella por JSON. Se comporta como un kernel de Jupyter, con
 algunas garantías extra pensadas para memorias de cálculo.
 

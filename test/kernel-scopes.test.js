@@ -11,9 +11,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { KERNEL, python } from './kernel-file.js';
 
-const KERNEL = join(process.cwd(), 'src-tauri', 'python', 'kernel.py');
-const python = ['python', 'python3', 'py'].find((exe) => spawnSync(exe, ['-c', 'pass']).status === 0);
 const hasPandas = !!python && spawnSync(python, ['-c', 'import pandas']).status === 0;
 
 describe.skipIf(!python)('archivos vinculados: dependencias, ámbitos y tablas', { timeout: 60000 }, () => {

@@ -7,15 +7,11 @@
 // Pyx's own last run, valid while the notebook's code and data are the same.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-const KERNEL = fileURLToPath(new URL('../src-tauri/python/kernel.py', import.meta.url));
-
-const python = ['python', 'python3', 'py'].find((exe) => spawnSync(exe, ['-c', 'pass']).status === 0);
+import { KERNEL, python } from './kernel-file.js';
 
 describe.skipIf(!python)('\\pynotebook: los valores del cuaderno, sin ejecutarlo', { timeout: 60000 }, () => {
   let proc;

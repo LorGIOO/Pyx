@@ -48,7 +48,8 @@ js/editor/user-dictionary.js  diccionario.txt: [palabras], [gramática es|en] (e
 js/editor/ns-ledger.js      registro de lo que el kernel ya ejecutó (+ archivos leídos)
 js/editor/py-ghost.js       vista previa en gris de \py{}
 js/editor/commands.js       comandos del editor (forwardSearch = SyncTeX código → PDF)
-js/pdf/preview.js           visor PDF.js (geometría, ventana de páginas, carga); viewer-synctex.js
+js/pdf/preview.js           visor PDF.js (carga, zoom y ajuste); viewer-layout.js (geometría), viewer-render.js
+                            (páginas en pantalla y su dibujo), viewer-synctex.js
                             (enlaces, Ctrl+clic → synctexJump), viewer-nav.js (marcadores, páginas),
                             viewer-events.js, viewer-search.js, viewer-loupe.js, viewer-state.js (V)
 js/export/word.js           «Guardar como Word»: compila, lee el build y el PDF y escribe el .docx
@@ -70,11 +71,12 @@ src-tauri/src/latex/        ejecución del motor (mod.rs): process, toolchain, e
                             chktex, tectonic, copies, pdf, diagnose; vigilante, Job Object,
                             cancelación, -recorder, -no-pdf/-draftmode, limpieza, SyncTeX
 src-tauri/src/sheets/, ai/, update/   también partidos en submódulos (xlsx, formulas, csv…)
-src-tauri/src/kernel.rs     proceso Python (kernel.py va INCRUSTADO con include_str!)
+src-tauri/src/kernel.rs     proceso Python (los capítulos de python/kernel van INCRUSTADOS)
 src-tauri/src/pltx.rs       leer/escribir el contenedor .pltx (zip)
 src-tauri/src/workspace.rs  árbol de archivos
-src-tauri/python/kernel.py  el kernel (protocolo JSON por descriptores privados, _fmt de \py,
-                            módulo pyx, handcalcs, restauración de estado, read tracking)
+src-tauri/python/kernel/    el kernel en capítulos numerados que se unen en un solo script (kernel.rs;
+                            test/kernel-file.js en las pruebas): protocolo JSON por descriptores
+                            privados (01), módulo pyx (02), _fmt de \py (05), cuadernos (07, 08), handcalcs, restauración de estado, read tracking)
 js/mcp/tools.js             herramientas del servidor MCP (callTool(name, args, quién)); el servidor es
                             src-tauri/src/mcp.rs (HTTP + puente stdio que abre Pyx si está cerrado)
 src-tauri/src/ai.rs         conector: escribe Pyx en la config de cada app de IA, la abre/cierra,
@@ -153,7 +155,7 @@ abre la app (no lo lances en pruebas automáticas).
 ## Probar un cambio sin la app
 
 Patrón probado: un script Node en el scratchpad que importa las funciones reales del repo
-(`js/editor/cell-parse.js`, `js/compile/latex-bridge.js`), lanza `python -u kernel.py` con
+(`js/editor/cell-parse.js`, `js/compile/latex-bridge.js`), lanza `python -u` con los capítulos del kernel unidos (test/kernel-file.js) y
 `MPLBACKEND=Agg`, ejecuta las celdas y los `evals` por el protocolo, construye el `.build.tex`
 como `compiler.js` y lo compila con `xelatex -output-directory=…` desde una copia del proyecto.
 Para ver el PDF, PyMuPDF (`fitz`) → PNG y leer la imagen.
@@ -171,7 +173,7 @@ Para ver el PDF, PyMuPDF (`fitz`) → PNG y leer la imagen.
 - El scratchpad puede vaciarse entre sesiones: recrea lo que necesites.
 - Pruebas Rust que usan el estado global del motor deben serializarse (mutex `engine_turn`).
 - Al comprobar procesos con PowerShell, excluye el propio PowerShell del recuento.
-- `kernel.py` y el Rust van dentro del binario: el usuario necesita **reconstruir/reinstalar**
+- El kernel y el Rust van dentro del binario: el usuario necesita **reconstruir/reinstalar**
   la app para notar cambios en ellos; el frontend también se empaqueta en el instalador.
 
 ## Pendiente conocido (a fecha de esta skill)

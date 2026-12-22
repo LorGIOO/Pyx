@@ -1,6 +1,6 @@
 //! Persistent Python kernel manager.
 //!
-//! Owns a long-lived `python kernel.py` child process and talks to it over
+//! Owns a long-lived `python pyx_kernel_….py` child process and talks to it over
 //! newline-delimited JSON on stdin/stdout. Access is serialized through a
 //! `Mutex`, so requests are handled one at a time and the response that comes
 //! back always matches the request we just sent.
@@ -22,7 +22,21 @@ use std::time::{Duration, Instant};
 
 /// The embedded kernel script. Shipped in the binary so there is nothing to
 /// install or locate at runtime — we drop it into a temp file and run it.
-const KERNEL_PY: &str = include_str!("../python/kernel.py");
+/// Written in chapters (python/kernel) and joined here into ONE script: a
+/// single file is replaced atomically, and the document's own modules can
+/// never shadow a piece of the kernel. test/kernel-file.js joins them too.
+const KERNEL_PY: &str = concat!(
+    include_str!("../python/kernel/01_io.py"),
+    include_str!("../python/kernel/02_display.py"),
+    include_str!("../python/kernel/03_ipython.py"),
+    include_str!("../python/kernel/04_run.py"),
+    include_str!("../python/kernel/05_state.py"),
+    include_str!("../python/kernel/06_values.py"),
+    include_str!("../python/kernel/07_jupyter.py"),
+    include_str!("../python/kernel/08_notebooks.py"),
+    include_str!("../python/kernel/09_complete.py"),
+    include_str!("../python/kernel/10_main.py"),
+);
 
 pub struct KernelProc {
     child: Child,

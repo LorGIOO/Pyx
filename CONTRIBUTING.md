@@ -13,7 +13,7 @@ npm run tauri:dev     # levanta la app de escritorio con recarga en caliente
 ```
 
 - El frontend (SolidJS + Vite + CodeMirror) recarga en caliente al guardar.
-- Editar el kernel de Python (`src-tauri/python/kernel.py`) o el código Rust requiere reiniciar
+- Editar el kernel de Python (`src-tauri/python/kernel`) o el código Rust requiere reiniciar
   `tauri:dev` (Tauri recompila el backend automáticamente).
 
 ## Estructura
@@ -21,7 +21,7 @@ npm run tauri:dev     # levanta la app de escritorio con recarga en caliente
 ```
 js/            Frontend: editor (CodeMirror), celdas, visor PDF, cinta, stores (SolidJS)
 src-tauri/     Backend Rust: kernel de Python, compilación LaTeX, comandos del sistema
-  python/      kernel.py — el REPL persistente embebido en el binario
+  python/      kernel/  el REPL persistente, en capítulos; van unidos dentro del binario
 styles/        CSS temático (variables claro/oscuro/azul)
 public/dict/   Diccionarios del corrector ortográfico
 test/          Pruebas (npm test; las de Rust con cargo test)

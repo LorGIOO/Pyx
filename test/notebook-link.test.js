@@ -13,10 +13,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, existsSync, statSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { KERNEL, python } from './kernel-file.js';
 
-// (jsdom: import.meta.url is not a file URL here; vitest runs from the repo.)
-const KERNEL = join(process.cwd(), 'src-tauri', 'python', 'kernel.py');
-const python = ['python', 'python3', 'py'].find((exe) => spawnSync(exe, ['-c', 'pass']).status === 0);
 const hasIpykernel = !!python && spawnSync(python, ['-c', 'import ipykernel']).status === 0;
 
 const base = mkdtempSync(join(tmpdir(), 'pyx-nb-'));

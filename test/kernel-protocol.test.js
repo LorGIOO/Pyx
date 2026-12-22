@@ -10,15 +10,8 @@
 // Skipped on a machine without Python.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-
-const KERNEL = fileURLToPath(new URL('../src-tauri/python/kernel.py', import.meta.url));
-
-const python = ['python', 'python3', 'py'].find((exe) => {
-  const r = spawnSync(exe, ['-c', 'import sys; print(sys.version_info >= (3, 8))'], { encoding: 'utf8' });
-  return r.status === 0 && r.stdout.trim() === 'True';
-});
+import { spawn } from 'node:child_process';
+import { KERNEL, python } from './kernel-file.js';
 
 function startKernel() {
   const proc = spawn(python, ['-u', KERNEL], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });

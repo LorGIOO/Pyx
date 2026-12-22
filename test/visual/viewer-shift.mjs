@@ -26,9 +26,9 @@ for (const [name, first, second] of [
   await p.evaluate(([s]) => window.lab.load(s, 'v2'), [second]);
   const lefts = [];
   for (let i = 0; i < 12; i++) { await wait(150); lefts.push(await p.evaluate(() => window.lab.firstPageLeft())); }
-  report.push({ name, before: before[0], after: lefts, // Fit to width: the page being read fills the pane from its left padding
-  // (12 px + border), and must stay there through the whole recompile.
-  moved: [start, before[0], ...lefts].some((l) => Math.abs(l - 13) > 1) });
+  report.push({ name, before: before[0], after: lefts, // Fit to width: the page being read reaches the pane's edge, and must
+  // stay there through the whole recompile.
+  moved: [start, before[0], ...lefts].some((l) => l < 0 || l > 2) });
 }
 for (const r of report) console.log(r.moved ? 'SE MUEVE' : 'quieto  ', r.name, 'antes', r.before, 'después', r.after.join(','));
 await b.close();

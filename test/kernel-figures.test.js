@@ -9,15 +9,10 @@
 // without an engine.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { KERNEL, pythonWith } from './kernel-file.js';
 
-const KERNEL = fileURLToPath(new URL('../src-tauri/python/kernel.py', import.meta.url));
-
-const python = ['python', 'python3', 'py'].find((exe) => {
-  const r = spawnSync(exe, ['-c', 'import matplotlib'], { encoding: 'utf8' });
-  return r.status === 0;
-});
+const python = pythonWith('import matplotlib');
 
 const HEAD = "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n";
 

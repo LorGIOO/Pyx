@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // END TO END, FOR REAL: Pyx's own compiler (js/compile/compiler.js, unchanged)
-// with the real Python kernel (src-tauri/python/kernel.py) and a real TeX
+// with the real Python kernel (src-tauri/python/kernel) and a real TeX
 // engine. Only the desktop shell is replaced: what the Rust side does for the
 // compiler — read and write files, start the kernel, run the engine — is done
 // here with Node, the same way.
@@ -20,11 +20,10 @@ import * as fsp from 'node:fs/promises';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { KERNEL } from '../kernel-file.js';
 
 const ROOT = process.env.PYX_E2E_ROOT || '';
 const OUT = process.env.PYX_E2E_OUT || '';
-const KERNEL = path.resolve(__dirname, '../../src-tauri/python/kernel.py');
 // PYX_E2E_ENGINE=auto: no engine of the document's own (Pyx chooses).
 const ENGINE = process.env.PYX_E2E_ENGINE || 'xelatex';
 const DOC_ENGINE = ENGINE === 'auto' ? undefined : ENGINE;
@@ -156,6 +155,7 @@ vi.mock('../../js/core/platform.js', async (orig) => ({
   // with Python's csv / openpyxl.
   sheetValues: async (file, sheet, refs) => JSON.parse(py(`
 import csv, json, re, sys
+import { KERNEL } from '../kernel-file.js';
 path, sheet, refs = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 def num(t, comma):
     t = t.strip()

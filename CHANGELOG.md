@@ -147,6 +147,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Los proyectos de ejemplo venían vacíos** en los instaladores publicados:
   estaban los datos, los cuadernos y los estilos, pero no los documentos
   `.pltx`. Ahora se instalan completos, en español y en inglés.
+- **La configuración se perdía al reinstalar o al borrarse los datos de la
+  ventana**: en vez de recuperar los ajustes, los atajos y las claves de IA de
+  `config.json`, Pyx arrancaba con los de fábrica y los guardaba encima.
+- **Una gráfica que no se podía dibujar desaparecía sin aviso**, y con ella
+  las siguientes de la celda (por ejemplo, por una fórmula mal escrita en el
+  título). Ahora la celda dice cuál es y por qué, y muestra las demás.
+- **El kernel se quedaba colgado** si una celda cambiaba `json.dumps`.
+- **El archivo que abrías con doble clic no aparecía** cuando Pyx recuperaba la
+  configuración en ese mismo arranque.
 - **`import handcalcs.render` fallaba en un Python recién preparado**: la
   versión 2 de handcalcs ya no lo tiene, y Pyx instalaba la última. Ahora
   instala la versión 1, que es la que usan los documentos. Si ya tenías la 2, o

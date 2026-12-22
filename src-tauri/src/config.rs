@@ -120,6 +120,15 @@ pub fn read_file(name: &str) -> Option<String> {
 /// update is installed, so whatever was edited in the app's folder is safe in
 /// the user folder when the installer replaces the app's.
 pub fn sync_all() {
+    // Only its owner enters the user folder: it holds the token of the MCP
+    // door and the AI keys. (On Windows %APPDATA% already is private.)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = user_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
     let all = places();
     if all.len() < 2 {
         return;

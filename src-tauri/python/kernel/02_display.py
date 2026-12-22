@@ -188,11 +188,10 @@ def _mime_route(obj):
         if fig is None and hasattr(obj, "canvas"):
             fig = obj                      # Figure() not managed by pyplot
     if fig is not None:
-        try:
-            _EMITTED_FIGS.add(fig)
-            return {"kind": "image", "data": _fig_png(fig)}
-        except Exception:
-            pass
+        _EMITTED_FIGS.add(fig)
+        png = _fig_png_or_why(fig)
+        if png:
+            return {"kind": "image", "data": png}
     # A numpy array is data, never a picture: a uint8 matrix used to be
     # shown as an image, hiding the numbers of a calculation (Jupyter shows
     # the array; plt.imshow or PIL show it as an image when that is meant).

@@ -67,6 +67,18 @@ describe.skipIf(!python)('QAFUN-6 · a figure is never shown twice', { timeout: 
     expect(pictures(r)).toBe(1);
   });
 
+  it.each([['at the end of the cell', ''], ['with plt.show()', 'plt.show()\n']])('a figure that cannot be drawn says why and does not take the next one with it (%s)', async (_, show) => {
+    const r = await run(`${HEAD}plt.figure()\nplt.title(r"$\\frac{a$")\n${show}plt.figure()\nplt.plot([1,2])\n${show}`);
+    expect(r.ok).toBe(true);
+    expect(pictures(r)).toBe(1);
+    expect(r.stderr).toContain('no se pudo dibujar');
+  });
+
+  it('a cell that replaces json.dumps does not hang the kernel', async () => {
+    await run('import json, functools\n_d = json.dumps\njson.dumps = functools.partial(json.dumps, indent=2)');
+    expect((await run('json.dumps = _d\n1 + 1')).result).toBe('2');
+  });
+
   it('a plot with no bare expression is still captured', async () => {
     const r = await run(`${HEAD}plt.figure()\nplt.plot([1,2],[3,4])\n`);
     expect(r.ok).toBe(true);

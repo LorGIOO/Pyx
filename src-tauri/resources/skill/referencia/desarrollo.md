@@ -25,7 +25,8 @@ js/main.jsx                 arranque del frontend, eventos entre ventanas (synct
 js/compile/compiler.js      orquesta la compilación (compileActive): celdas (ledger incremental),
                             \py/\pyif, copias .build.tex, motor. Partido en (2.8): roots.js (raíz
                             del documento), gather.js (árbol de \input), live-compile.js (compilar
-                            al escribir), show-pdf.js (mostrar el PDF), compile-control.js (cola,
+                            al escribir), run-python.js (ejecutar las celdas), read-sheets.js
+                            (\hoja/\celda), write-builds.js (las copias), show-pdf.js (mostrar el PDF), compile-control.js (cola,
                             cancelación, vigilante), compile-state.js (estado compartido: objeto C)
 js/compile/latex-bridge.js  transformaciones puras: findPyExprs, resolvePyIf, resolvePyText,
                             neutralizeCells (quita celdas / pone handcalcs + mapa de líneas),

@@ -110,7 +110,7 @@ export default function RibbonDropdown(props) {
                 <Show when={it.badge && !it.sym}>
                   <span class="dd-item-badge" style={it.badgeStyle}>{it.badge}</span>
                 </Show>
-                <span class="dd-item-label" innerHTML={it.html || it.label}></span>
+                <span class="dd-item-label">{it.label}</span>
                 <Show when={it.hint}><span class="dd-item-hint">{it.hint}</span></Show>
                 <Show when={comboOf(it.cmd || snippetId(it))}>{(combo) => <kbd class="palette-key">{combo()}</kbd>}</Show>
               </button>

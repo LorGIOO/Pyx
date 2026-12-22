@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Settings mirrored to config.json: what goes in, how it reads, and the
 // restore when the WebView's storage comes back empty.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { exportConfigText, importConfigText, parseConfig } from '../js/core/config-file.js';
 
 beforeEach(() => localStorage.clear());
@@ -30,5 +30,20 @@ describe('archivo de configuración', () => {
     expect(parseConfig('{"a": 1}')).toBe(null);
     expect(parseConfig('no es json')).toBe(null);
     expect(importConfigText('{"app": "Otra", "settings": {}}')).toBe(false);
+  });
+  it('con el almacenamiento vacío se restaura el archivo, aunque la app ya haya guardado sus valores de fábrica', async () => {
+    const saved = JSON.stringify({ app: 'Pyx', settings: { 'calc-general': { json: { fontSize: 19, sessionDefault: 2 } } } });
+    const written = [];
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => (cmd === 'config_read' ? saved : written.push(args.text)),
+    };
+    vi.resetModules();
+    const { initConfigFile } = await import('../js/core/config-file.js');
+    const { initSettings } = await import('../js/solid/stores/settingsStore.js');
+    initSettings(); // main.jsx runs it first
+    expect(await initConfigFile()).toBe(true);
+    expect(JSON.parse(localStorage.getItem('calc-general')).fontSize).toBe(19);
+    expect(written).toEqual([]);
+    delete window.__TAURI_INTERNALS__;
   });
 });

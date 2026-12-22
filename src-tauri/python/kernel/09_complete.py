@@ -245,6 +245,11 @@ def _run_request(req):
     except Exception:
         pass
 
+    try:
+        with _USER_CODE:  # saving a huge figure can take a while: stoppable
+            images = _capture_images()
+    except KeyboardInterrupt:
+        images = []
     # Surface anything background threads printed since the last cell (their
     # sys.stdout/sys.stderr idle on the absorbing buffers, never the pipe).
     bg_out = _drain(_BG_OUT)
@@ -253,11 +258,6 @@ def _run_request(req):
         for d in DISPLAYS:
             if isinstance(d.get("at"), int):
                 d["at"] += len(bg_out)
-    try:
-        with _USER_CODE:  # saving a huge figure can take a while: stoppable
-            images = _capture_images()
-    except KeyboardInterrupt:
-        images = []
     return {
         "id": req.get("id"),
         "ok": ok,

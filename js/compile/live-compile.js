@@ -7,10 +7,6 @@ import { collabHooks } from '../collab/hooks.js';
 import { C } from './compile-state.js';
 import { compileActive } from './compiler.js';
 
-export { prewarmActive } from './gather.js';
-
-export { readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRootDir } from './roots.js';
-
 /* ---- live compile (TeXstudio-style) ----
    The editor schedules a background compile shortly after typing stops; the
    heavy work (xelatex, Python) runs OFF the UI thread (async Tauri commands),

@@ -14,6 +14,11 @@ import { invoke, isTauri } from './platform.js';
 const SKIP = /^(pyx-annot:|pyx-annot-doc|pdf-annots|pyx-dd-mem$|pyx-theme-css$|pyx-uf:|pyx-recent$)/;
 const MAX_VALUE = 256 * 1024;
 const MARK = 'pyx-config-restored';
+// Did the window start with no settings? Looked at while the modules load:
+// the first thing the app does is save a default of its own (initSettings),
+// and after that the storage never looked empty and nothing was restored.
+const BLANK = typeof localStorage !== 'undefined'
+  && !['calc-general', 'calc-theme', 'pyx-keys'].some((k) => localStorage.getItem(k));
 
 function snapshot() {
   const settings = {};
@@ -87,8 +92,7 @@ export async function initConfigFile() {
     wrapped.__pyxMirror = true;
     proto[m] = wrapped;
   }
-  const empty = !localStorage.getItem('calc-general') && !localStorage.getItem('calc-theme') && !localStorage.getItem('pyx-keys');
-  if (empty && !sessionStorage.getItem(MARK)) {
+  if (BLANK && !sessionStorage.getItem(MARK)) {
     const settings = parseConfig(await invoke('config_read').catch(() => null));
     if (settings && apply(settings) > 0) {
       sessionStorage.setItem(MARK, '1'); // once: never a reload loop

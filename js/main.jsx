@@ -261,7 +261,8 @@ if (viewerBoot) {
 
   // Settings mirrored to config.json; restored from it when the WebView's
   // storage came back empty (then a reload, so every store reads them).
-  initConfigFile().then((restored) => { if (restored) location.reload(); }).catch(() => {});
+  const restored = initConfigFile().catch(() => false);
+  restored.then((again) => { if (again) location.reload(); });
 
   render(() => <App />, document.getElementById('app-root'));
   initTheme();
@@ -296,12 +297,12 @@ if (viewerBoot) {
     // every launch began by offering an unsaved document nobody had asked
     // for — and closing it was the first thing to do before opening the real
     // project.
-    invoke('take_pending_open')
-      .then((paths) => {
-        if (Array.isArray(paths) && paths.length) return openFromOs(paths);
-        // Nothing was double-clicked: honor "restaurar la sesión al abrir".
-        return gv('restoreSession') === true ? restoreSession() : null;
-      })
-      .catch(() => {});
+    restored.then(async (again) => {
+      if (again) return; // the file is handed over once: to the window that stays
+      const paths = await invoke('take_pending_open');
+      if (Array.isArray(paths) && paths.length) await openFromOs(paths);
+      // Nothing was double-clicked: honor "restaurar la sesión al abrir".
+      else if (gv('restoreSession') === true) await restoreSession();
+    }).catch(() => {});
   }
 }

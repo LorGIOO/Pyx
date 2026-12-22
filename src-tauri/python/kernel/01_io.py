@@ -70,6 +70,11 @@ import uuid
 import weakref
 from importlib.machinery import FileFinder as _FileFinder
 
+# How this process talks to Pyx, out of reach of a cell that replaces
+# json.dumps (a default indent=…): its line breaks cut every answer in two and
+# the kernel looked hung from then on.
+_dumps, _loads = json.dumps, json.loads
+
 os.environ.setdefault("MPLBACKEND", "Agg")  # headless matplotlib
 # plotly: with IPython importable, plotly picks the "plotly_mimetype+notebook"
 # renderer, whose activation PRINTS all of plotly.js (4.8 MB) and whose HTML
@@ -383,6 +388,18 @@ def _fig_png(fig):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _fig_png_or_why(fig):
+    """The figure's PNG, or None after saying in the cell why it could not be
+    drawn. matplotlib only finds out here that a title has broken math or that
+    a size is impossible: the figure, and every one after it, just vanished."""
+    try:
+        return _fig_png(fig)
+    except Exception as e:
+        sys.stderr.write("La figura %s no se pudo dibujar: %s: %s\n" % (
+            getattr(fig, "number", ""), type(e).__name__, _safe_str(e).strip()))
+        return None
+
+
 def _flush_figures():
     """matplotlib-inline's show(): every open figure not shown yet is emitted
     HERE, in order, and all are closed, so the next plt.plot() starts a new
@@ -397,8 +414,10 @@ def _flush_figures():
             if fig in _EMITTED_FIGS:
                 continue
             _EMITTED_FIGS.add(fig)
-            DISPLAYS.append(_mark({"kind": "image", "data": _fig_png(fig)}))
-            _LAST_SHOWN[0] = fig
+            png = _fig_png_or_why(fig)
+            if png:
+                DISPLAYS.append(_mark({"kind": "image", "data": png}))
+                _LAST_SHOWN[0] = fig
         plt_mod.close("all")
     except Exception:
         pass

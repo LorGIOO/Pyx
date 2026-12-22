@@ -269,7 +269,7 @@ def _frame_text(resp):
     frame and waited forever. Pair what pairs, replace the rest with U+FFFD.
     NaN/Infinity are not JSON either (serde_json rejects them too): refused
     here, so the caller sends an explicit error instead of a lost frame."""
-    s = json.dumps(resp, ensure_ascii=False, default=_safe_str, allow_nan=False)
+    s = _dumps(resp, ensure_ascii=False, default=_safe_str, allow_nan=False)
     if _SURROGATE.search(s):
         s = s.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
     return s + "\n"
@@ -348,7 +348,7 @@ def _write_frame(resp):
                     "displays": [], "render": None, "images": []}
     if text is None:
         try:
-            rid_json = json.dumps(rid)
+            rid_json = _dumps(rid)
         except Exception:
             rid_json = "null"
         text = ('{"id": %s, "ok": false, "stdout": "", "stderr": "Pyx: respuesta '
@@ -508,7 +508,7 @@ def main():
         if not line:
             continue
         try:
-            req = json.loads(line)
+            req = _loads(line)
         except Exception:
             continue
         if not isinstance(req, dict):

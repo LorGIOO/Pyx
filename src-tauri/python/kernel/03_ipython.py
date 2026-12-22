@@ -618,7 +618,9 @@ def _capture_images():
             fig = plt.figure(num)
             if fig in _EMITTED_FIGS:
                 continue
-            images.append(_fig_png(fig))
+            png = _fig_png_or_why(fig)
+            if png:
+                images.append(png)
         plt.close("all")
     except Exception:
         pass

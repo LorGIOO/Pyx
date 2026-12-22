@@ -3,7 +3,7 @@
 // features (compile, kernel, file dialogs) report that they need the app.
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWindow, Window } from '@tauri-apps/api/window';
 import { listen as tauriListen, emitTo as tauriEmitTo } from '@tauri-apps/api/event';
 import * as dialog from '@tauri-apps/plugin-dialog';
 import { t } from './i18n.js';
@@ -50,25 +50,30 @@ export async function closeWindow() {
   if (!isTauri()) return;
   try { await getCurrentWindow().close(); } catch (_) {}
 }
-// Bring THIS window to the foreground (used when a Ctrl+click in the detached
-// viewer opens a file in the main window's editor).
-export async function focusSelf() {
+// This window, or the one a detached tab lives in (stores/detachStore.js).
+const windowOf = (label) => (label ? new Window(label, { skip: true }) : getCurrentWindow());
+// Bring a window to the foreground: this one (a Ctrl+click in the detached
+// viewer opens a file in the main window's editor) or a detached tab's.
+export async function focusSelf(label) {
   if (!isTauri()) return;
-  try { const w = getCurrentWindow(); await w.unminimize(); await w.setFocus(); } catch (_) {}
+  try { const w = windowOf(label); await w.unminimize(); await w.setFocus(); } catch (_) {}
 }
 /** Intercept EVERY way of closing this window: the title bar's X (closeWindow
  *  above), Alt+F4, the taskbar, the system menu. The handler decides; the
  *  window only goes away through destroyWindow(). */
-export function onCloseRequested(handler) {
+export function onCloseRequested(handler, label) {
   if (!isTauri()) return () => {};
   let un = () => {};
-  getCurrentWindow().onCloseRequested(handler).then((f) => { un = f; }).catch(() => {});
+  windowOf(label).onCloseRequested(handler).then((f) => { un = f; }).catch(() => {});
   return () => un();
 }
-/** Close this window for real (no close-requested round trip). */
-export async function destroyWindow() {
+/** Close a window for real (no close-requested round trip). */
+export async function destroyWindow(label) {
   if (!isTauri()) return;
-  await getCurrentWindow().destroy();
+  await windowOf(label).destroy();
+}
+export function setWindowTitle(title, label) {
+  if (isTauri()) windowOf(label).setTitle(title).catch(() => {});
 }
 export function onWindowResized(cb) {
   if (!isTauri()) return () => {};

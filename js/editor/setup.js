@@ -438,13 +438,18 @@ function persistPaneDoc(paneId) {
   }
 }
 
-/** Show a (text) document in a pane. Forks the state if a sibling pane already
+/** Show a (text) document in a pane (null = none). Forks the state if a sibling pane already
  * shows it, so each pane gets an independent cursor over the same text. */
 export function showDocInPane(paneId, docId) {
   const view = paneViews.get(paneId);
   if (!view) return;
   if (paneDocs.get(paneId) === docId) return;
   persistPaneDoc(paneId);
+  if (docId == null) { // nothing left to show: its document went to another window
+    paneDocs.delete(paneId);
+    view.setState(EditorState.create());
+    return;
+  }
   paneDocs.set(paneId, docId);
 
   const siblings = viewsOfDoc(docId, paneId);

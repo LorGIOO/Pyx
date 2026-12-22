@@ -19,12 +19,16 @@ import {
   askDialog,
   choiceDialog,
   messageDialog,
+  focusSelf,
 } from '../../core/platform.js';
 import { t } from '../../core/i18n.js';
 import {
   decodeBytes, encodeText, formatFromSetting, encodingLabel,
 } from '../../core/encoding.js';
 import { general } from './settingsStore.js';
+import {
+  openPaneWindow, closePaneWindow, raisePaneWindow, paneAtScreen,
+} from './detachStore.js';
 import { baseName, normalizePath, samePath } from '../../core/paths.js';
 import { parseCellsText, codeHashMap } from '../../editor/cell-parse.js';
 import { serializeDoc, hydrateDoc, clearDoc } from '../../editor/cell-outputs.js';
@@ -194,11 +198,30 @@ function activePane() {
   return state.panes.find((p) => p.id === state.activePaneId) || state.panes[0];
 }
 
+/** The panes of the main window (the others are windows of their own). */
+export const mainPanes = () => state.panes.filter((p) => !p.detached);
+
+/** The pane of the main window in use: where a document opens. */
+export function mainPane() {
+  const panes = mainPanes();
+  return panes.find((p) => p.id === state.mainPaneId) || panes[0];
+}
+
+/** The detached pane that holds a document, if its tab was taken out. */
+export const detachedPaneOf = (docId) => state.panes.find((p) => p.detached && p.docId === docId);
+
+// Something opens in the main window: it is the one in use from now on.
+function goToMainPane() {
+  const pane = mainPane();
+  if (activePane().detached) focusSelf();
+  state.activePaneId = pane.id;
+  return pane;
+}
+
 function syncActiveIndex() {
   const pane = activePane();
-  state.activeIndex = pane && pane.docId != null
-    ? state.documents.findIndex((d) => d.id === pane.docId)
-    : (state.documents.length ? 0 : -1);
+  if (!pane.detached) state.mainPaneId = pane.id;
+  state.activeIndex = state.documents.findIndex((d) => d.id === pane.docId);
 }
 
 /** Move the tab at `from` so that it ends up at index `to` (tab reordering).
@@ -224,8 +247,52 @@ export function showInPane(paneId, docId) {
   const doc = state.documents.find((d) => d.id === docId);
   if (!pane || !doc) return;
   pane.docId = docId;
+  if (pane.detached) leaveMain(docId);
   state.activePaneId = paneId;
   syncActiveIndex();
+}
+
+// A tab is in ONE window: the main one shows a neighbour in its place.
+function leaveMain(docId) {
+  const from = state.documents.findIndex((d) => d.id === docId);
+  const stays = (d) => d && d.id !== docId && !detachedPaneOf(d.id);
+  const next = state.documents.slice(from).find(stays) || state.documents.slice(0, from).findLast(stays);
+  for (const p of mainPanes()) if (p.docId === docId) p.docId = next ? next.id : null;
+}
+
+/** Take a tab out of Pyx, to a window of its own. `at` is the point of the
+ *  screen it was dropped on: over a window already out, it goes in there. */
+export function detachDocument(docId, at) {
+  const doc = state.documents.find((d) => d.id === docId);
+  if (!doc) return;
+  const out = detachedPaneOf(docId);
+  if (out) { raisePaneWindow(out.id); return; }
+  const over = at && paneAtScreen(at.x, at.y);
+  if (over) { showInPane(over, docId); return; }
+  const id = nextPaneId++;
+  if (!openPaneWindow(id, at, () => attachPane(id))) {
+    messageDialog(t('El sistema no dejó abrir otra ventana.', 'The system did not allow another window.'),
+      { title: doc.fileName, kind: 'warning' }).catch(() => {});
+    return;
+  }
+  state.panes.push({ id, docId, detached: true });
+  showInPane(id, docId);
+}
+
+/** Bring a detached tab back to the main window (also when its window closes). */
+export function attachPane(paneId) {
+  const pane = state.panes.find((p) => p.id === paneId);
+  if (!pane) return;
+  const { docId } = pane;
+  closePane(paneId); // first: the editor keeps its cursor and undo history
+  showInPane(mainPane().id, docId);
+}
+
+/** The active tab goes out, or comes back if it was out. */
+export function toggleDetached() {
+  const pane = activePane();
+  if (pane.detached) attachPane(pane.id);
+  else if (pane.docId != null) detachDocument(pane.docId);
 }
 
 /** Split: add a new pane right of `afterPaneId` showing `docId`. */
@@ -239,17 +306,17 @@ export function splitPane(afterPaneId, docId) {
 }
 
 export function splitActivePane() {
-  splitPane(state.activePaneId);
+  splitPane(mainPane().id);
 }
 
 export function closePane(paneId) {
-  if (state.panes.length <= 1) return;
-  const idx = state.panes.findIndex((p) => p.id === paneId);
-  if (idx < 0) return;
+  const pane = state.panes.find((p) => p.id === paneId);
+  if (!pane || (!pane.detached && mainPanes().length <= 1)) return;
+  const idx = state.panes.indexOf(pane);
   state.panes.splice(idx, 1);
-  if (state.activePaneId === paneId) {
-    state.activePaneId = state.panes[Math.max(0, idx - 1)].id;
-  }
+  if (pane.detached) closePaneWindow(paneId);
+  if (state.mainPaneId === paneId) state.mainPaneId = state.panes[Math.max(0, idx - 1)].id;
+  if (state.activePaneId === paneId) state.activePaneId = mainPane().id;
   syncActiveIndex();
 }
 
@@ -283,8 +350,7 @@ export function newDocument(content = '', fileName = 'sin-título.pltx', path = 
   // A file a collaborator opened opens on the host in the BACKGROUND: the
   // host keeps looking at what they were looking at.
   if (!activate) return id;
-  const pane = activePane();
-  pane.docId = id;
+  goToMainPane().docId = id;
   syncActiveIndex();
   return id;
 }
@@ -297,8 +363,7 @@ export function openImageTab(src, title) {
     id, fileName: title || `figura-${viewerSeq++}.png`, path: null,
     modified: false, kind: 'image', payload: { src },
   });
-  const pane = activePane();
-  pane.docId = id;
+  goToMainPane().docId = id;
   syncActiveIndex();
   return id;
 }
@@ -310,8 +375,7 @@ export function openHtmlTab(html, title) {
     id, fileName: title || `salida-${viewerSeq++}.html`, path: null,
     modified: false, kind: 'html', payload: { html },
   });
-  const pane = activePane();
-  pane.docId = id;
+  goToMainPane().docId = id;
   syncActiveIndex();
   return id;
 }
@@ -429,9 +493,12 @@ export function pathRemoved(path) {
 export function switchTo(index) {
   if (index < 0 || index >= state.documents.length) return;
   const doc = state.documents[index];
-  const pane = activePane();
-  pane.docId = doc.id;
-  state.activeIndex = index;
+  const out = detachedPaneOf(doc.id);
+  if (out) {
+    raisePaneWindow(out.id);
+    state.activePaneId = out.id;
+  } else goToMainPane().docId = doc.id;
+  syncActiveIndex();
   // The viewer follows the document you are looking at: its project's PDF, if
   // there is a current one. Without this, switching to another project left
   // the previous one's PDF on screen with nothing saying so. (A chapter and
@@ -701,9 +768,11 @@ export async function closeDocument(index) {
   // Re-point every pane that showed this document.
   for (const pane of [...state.panes]) {
     if (pane.docId !== doc.id) continue;
-    const fallback = state.documents[Math.min(index, state.documents.length - 1)];
-    if (fallback) pane.docId = fallback.id;
-    else if (state.panes.length > 1) closePane(pane.id);
+    const left = state.documents.filter((d) => !detachedPaneOf(d.id));
+    const fallback = left.find((d) => state.documents.indexOf(d) >= index) || left.at(-1);
+    if (pane.detached) closePane(pane.id);
+    else if (fallback) pane.docId = fallback.id;
+    else if (mainPanes().length > 1) closePane(pane.id);
     else pane.docId = null;
   }
   // A shared session lets go of it (guest: stop receiving its edits; host:

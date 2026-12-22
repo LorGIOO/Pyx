@@ -1,11 +1,12 @@
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { state } from '../../core/state.js';
 import { t } from '../../core/i18n.js';
-import { switchTo, closeDocument, moveDocument } from '../stores/docStore.js';
+import { switchTo, closeDocument, moveDocument, mainPane, detachDocument, detachedPaneOf } from '../stores/docStore.js';
 import { openNewDoc } from './NewDocDialog.jsx';
 import { icons } from './ribbon/icons.js';
 import { gv } from '../stores/settingsStore.js';
-import { withKey } from '../stores/keysStore.js';
+import { withKey, comboOf } from '../stores/keysStore.js';
+import { showContextMenu } from './ContextMenu.jsx';
 import CompileLed from './CompileLed.jsx';
 
 const DOC_MIME = 'application/x-calc-doc';
@@ -24,8 +25,7 @@ export default function DocumentTabs() {
   // Done by hand on the strip's own scrollLeft: scrollIntoView() would also
   // scroll every scrollable ancestor it can find.
   const reveal = () => {
-    const i = state.activeIndex;
-    void state.documents.length;
+    const i = state.documents.findIndex((d) => d.id === mainPane().docId);
     if (!scrollEl) return;
     const tab = scrollEl.children[i];
     if (!tab || !tab.classList.contains('doc-tab')) return;
@@ -52,7 +52,7 @@ export default function DocumentTabs() {
       <For each={state.documents}>
         {(doc, i) => (
           <div
-            class={`doc-tab${i() === state.activeIndex ? ' active' : ''}${doc.modified ? ' modified' : ''}`}
+            class={`doc-tab${doc.id === mainPane().docId ? ' active' : ''}${doc.modified ? ' modified' : ''}${detachedPaneOf(doc.id) ? ' is-hidden' : ''}`}
             classList={{
               dragging: dragFrom() === i(),
               'drop-before': dropAt()?.index === i() && !dropAt().after,
@@ -94,7 +94,17 @@ export default function DocumentTabs() {
               moveDocument(from, to);
               setDragFrom(-1); setDropAt(null);
             }}
-            onDragEnd={() => { setDragFrom(-1); setDropAt(null); }}
+            onDragEnd={(e) => {
+              setDragFrom(-1); setDropAt(null);
+              // Let go outside the window: the tab comes out, as in VS Code.
+              const out = e.clientX < 0 || e.clientY < 0 || e.clientX > window.innerWidth || e.clientY > window.innerHeight;
+              if (out && e.dataTransfer.dropEffect === 'none') detachDocument(doc.id, { x: e.screenX, y: e.screenY });
+            }}
+            onContextMenu={(e) => showContextMenu(e, [
+              { label: t('Abrir en una ventana nueva', 'Open in a new window'), icon: icons.newWindow, shortcut: comboOf('view.detach'), onClick: () => detachDocument(doc.id) },
+              { separator: true },
+              { label: t('Cerrar', 'Close'), icon: icons.close, onClick: () => closeDocument(i()) },
+            ])}
           >
             <span class="doc-tab-name">{doc.fileName}</span>
             {/* codicon: close */}

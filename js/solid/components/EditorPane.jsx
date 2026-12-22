@@ -1,9 +1,13 @@
+import { Portal } from 'solid-js/web';
 import { onMount, onCleanup, createEffect, createSignal, createMemo, on, For, Show } from 'solid-js';
 import { forceLinting } from '@codemirror/lint';
 import { setProblemsSource } from '../../editor/latex-extras.js';
 import { state, activeDoc } from '../../core/state.js';
 import { mountPane, unmountPane, showDocInPane } from '../../editor/setup.js';
-import { focusPane, showInPane, splitPane, closePane, isPyxDoc } from '../stores/docStore.js';
+import {
+  focusPane, showInPane, splitPane, closePane, isPyxDoc, mainPanes, attachPane, detachDocument, detachedPaneOf,
+} from '../stores/docStore.js';
+import { paneBody, titlePaneWindow } from '../stores/detachStore.js';
 import {
   clip, pasteClipboard, selectAll, doUndo, doRedo, openFind, insertCell, gotoLine,
 } from '../../editor/commands.js';
@@ -20,6 +24,9 @@ import { setLastArea } from '../stores/previewStore.js';
 import { comboOf } from '../stores/keysStore.js';
 import ImageViewerPane from './viewers/ImageViewerPane.jsx';
 import HtmlViewerPane from './viewers/HtmlViewerPane.jsx';
+import { appDialogOpen } from './AppDialog.jsx';
+import { anyDialogOpen } from '../stores/dialogStore.js';
+import { focusSelf } from '../../core/platform.js';
 import TerminalPanel from './TerminalPanel.jsx';
 
 const DOC_MIME = 'application/x-calc-doc';
@@ -121,6 +128,10 @@ function editorMenu(e) {
   if (isPyxDoc(activeDoc())) {
     items.push({ label: t('Nueva celda Python', 'New Python cell'), icon: icons.cell, shortcut: comboOf('calc.newCell'), onClick: () => insertCell() });
   }
+  const out = detachedPaneOf(activeDoc()?.id);
+  items.push({ separator: true }, out
+    ? { label: t('Devolver a la ventana principal', 'Move back to the main window'), icon: icons.newWindow, onClick: () => attachPane(out.id) }
+    : { label: t('Abrir en una ventana nueva', 'Open in a new window'), icon: icons.newWindow, onClick: () => detachDocument(activeDoc().id) });
   showContextMenu(e, items);
 }
 
@@ -140,14 +151,14 @@ function Pane(props) {
   // Show the pane's document in its editor whenever it changes (text docs only).
   createEffect(() => {
     const d = doc();
-    if (d && !d.kind) showDocInPane(props.pane.id, d.id);
+    if (!d || !d.kind) showDocInPane(props.pane.id, d ? d.id : null);
   });
 
   const onDragOver = (e) => {
     if (!e.dataTransfer.types.includes(DOC_MIME)) return;
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
-    setDropZone(e.clientX > rect.right - rect.width * 0.25 ? 'right' : 'center');
+    setDropZone(!props.pane.detached && e.clientX > rect.right - rect.width * 0.25 ? 'right' : 'center');
   };
   const onDrop = (e) => {
     const id = parseInt(e.dataTransfer.getData(DOC_MIME), 10);
@@ -168,12 +179,16 @@ function Pane(props) {
       onDragLeave={() => setDropZone(null)}
       onDrop={onDrop}
     >
-      <Show when={state.panes.length > 1}>
+      <Show when={!props.pane.detached && mainPanes().length > 1}>
         <button class="split-close" title={t('Cerrar panel', 'Close pane')}
           onClick={(e) => { e.stopPropagation(); closePane(props.pane.id); }}>×</button>
       </Show>
 
-      <div class="editor-host" ref={hostRef} style={{ display: isViewer() ? 'none' : 'block' }}></div>
+      <div class="editor-host" ref={hostRef} style={{ display: !doc() || isViewer() ? 'none' : 'block' }}></div>
+
+      <Show when={!doc() && state.panes.some((p) => p.detached)}>
+        <div class="split-empty">{t('Las pestañas abiertas están en otras ventanas. Al cerrarlas vuelven aquí.', 'The open tabs are in other windows. They come back here when those close.')}</div>
+      </Show>
 
       <Show when={isViewer()}>
         <Show when={doc().kind === 'image'}>
@@ -188,6 +203,31 @@ function Pane(props) {
         <div class={`drop-hint ${dropZone()}`}></div>
       </Show>
     </div>
+  );
+}
+
+/** The tabs taken out of Pyx, each drawn in its own window. */
+export function DetachedPanes() {
+  // Pyx's dialogs are in the main window: it comes forward with them.
+  createEffect(() => {
+    if ((appDialogOpen() || anyDialogOpen()) && !document.hasFocus() && state.panes.some((p) => p.detached)) focusSelf();
+  });
+  return (
+    <For each={state.panes.filter((p) => p.detached)}>
+      {(pane) => (
+        <Show when={paneBody(pane.id)} keyed>
+          {(body) => {
+            const win = body.ownerDocument.defaultView;
+            win.addEventListener('focus', () => focusPane(pane.id));
+            createEffect(() => {
+              const d = state.documents.find((x) => x.id === pane.docId);
+              if (d) titlePaneWindow(pane.id, `${d.modified ? '• ' : ''}${d.fileName} — Pyx`);
+            });
+            return <Portal mount={body}><Pane pane={pane} /></Portal>;
+          }}
+        </Show>
+      )}
+    </For>
   );
 }
 
@@ -274,7 +314,7 @@ export default function EditorPane() {
         </For>
       </div>
       <div class="editor-splits">
-        <For each={state.panes}>{(pane) => <Pane pane={pane} />}</For>
+        <For each={mainPanes()}>{(pane) => <Pane pane={pane} />}</For>
       </div>
       <Show when={state.logVisible}>
         <div class="log-panel">

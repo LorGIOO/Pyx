@@ -6,6 +6,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Añadido
 
+- **Pestañas en ventanas independientes**: arrastra una pestaña fuera de Pyx (o
+  clic derecho → «Abrir en una ventana nueva», `Ctrl+Alt+Mayús+W`, o el botón
+  de la cinta *Ver*) y se convierte en una ventana aparte, que puedes llevar a
+  otro monitor. Es el mismo documento: se escribe, se deshace, se ejecutan las
+  celdas y se compila igual. Al cerrar la ventana, la pestaña vuelve a Pyx.
 - **Recordar u olvidar la sesión**: en *Configuración → General → Sesión*, «Al
   abrir Pyx» deja elegir entre **continuar donde lo dejaste** (los documentos y
   la carpeta de la última vez) y **empezar de cero**. Antes la carpeta del

@@ -4,7 +4,7 @@ import TitleBar from './components/TitleBar.jsx';
 import Ribbon from './components/ribbon/Ribbon.jsx';
 import Backstage from './components/Backstage.jsx';
 import DocumentTabs from './components/DocumentTabs.jsx';
-import EditorPane from './components/EditorPane.jsx';
+import EditorPane, { DetachedPanes } from './components/EditorPane.jsx';
 import PreviewPane from './components/PreviewPane.jsx';
 import SidePanel from './components/SidePanel.jsx';
 import StatusBar from './components/StatusBar.jsx';
@@ -124,6 +124,7 @@ export default function App() {
       </div>
 
       <div class="keep-mounted" classList={{ 'is-hidden': state.zenMode }}><StatusBar /></div>
+      <DetachedPanes />
       <ConfigDialog />
       <CommandPalette />
       <ContextMenu />

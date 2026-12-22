@@ -586,11 +586,7 @@ pub fn run() {
             workspace::purge_stale();
             // Old kernel scripts, off the main thread.
             std::thread::spawn(runtime::tidy_data);
-            // The version in the window's own title: the taskbar and Alt+Tab
-            // say which Pyx is running, not only the title bar drawn inside.
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_title(&format!("Pyx {}", env!("CARGO_PKG_VERSION")));
-            }
+            cmd_system::open_main_window(app.handle())?;
             // …and on the desktop: its shortcut is called «Pyx 2.2.1».
             #[cfg(windows)]
             if let Ok(desk) = app.path().desktop_dir() {
@@ -694,8 +690,10 @@ pub fn run() {
                         if let Some(state) = window.try_state::<KernelState>() {
                             let _ = kernel::shutdown(&state.handle());
                         }
-                        if let Some(v) = window.app_handle().get_webview_window("pdf-viewer") {
-                            let _ = v.close();
+                        // The PDF viewer and the detached tabs: nothing of
+                        // Pyx stays open without its main window.
+                        for w in window.app_handle().webview_windows().values() {
+                            let _ = w.destroy();
                         }
                         // The session's LaTeX working files go with it.
                         workspace::purge_all();

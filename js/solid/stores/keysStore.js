@@ -116,6 +116,7 @@ export const KEY_ACTIONS = [
   { id: 'view.log', group: 'Vista', label: 'Mostrar/ocultar el registro de compilación', en: 'Show/hide the compile log', def: 'Ctrl+Alt+L' },
   { id: 'view.split', group: 'Vista', label: 'Dividir el editor', en: 'Split the editor', def: 'Ctrl+Alt+D' },
   { id: 'view.closePane', group: 'Vista', label: 'Cerrar el panel del editor', en: 'Close the editor pane', def: 'Ctrl+Alt+N' },
+  { id: 'view.detach', group: 'Vista', label: 'Sacar la pestaña a otra ventana / devolverla', en: 'Move the tab to its own window / back', def: 'Ctrl+Alt+Shift+W' },
   { id: 'view.sidebar', group: 'Vista', label: 'Mostrar/ocultar la barra lateral', en: 'Show/hide the side bar', def: 'Ctrl+Alt+B' },
   { id: 'view.ribbon', group: 'Vista', label: 'Mostrar/ocultar la cinta de herramientas', en: 'Show/hide the ribbon', def: 'Ctrl+F1' },
   { id: 'view.explorer', group: 'Vista', label: 'Panel: Explorador', en: 'Panel: Explorer', def: 'Ctrl+Shift+E' },

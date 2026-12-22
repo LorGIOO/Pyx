@@ -41,6 +41,9 @@
 }
 .editor-split:first-child { border-left: none; }
 .editor-split .editor-host { flex: 1; min-height: 0; }
+.split-empty { margin: auto; padding: 24px; max-width: 340px; text-align: center; color: var(--theme-text-secondary); }
+/* A tab in a window of its own (public/detached.html): the pane is all of it. */
+body > div > .editor-split { height: 100vh; }
 .split-close {
   position: absolute;
   top: 3px; right: 6px;

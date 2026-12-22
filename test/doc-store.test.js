@@ -77,6 +77,7 @@ beforeEach(() => {
   state.documents.splice(0);
   state.panes.splice(0, state.panes.length, { id: 1, docId: null });
   state.activePaneId = 1;
+  state.mainPaneId = 1;
   state.activeIndex = -1;
   h.texts.clear(); h.disk.clear();
   h.writes.length = 0; h.choice.length = 0; h.asked.length = 0;
@@ -440,5 +441,75 @@ describe('F1 · leaving with unsaved documents', () => {
     await store.closeDocument(0);
     expect(state.documents).toHaveLength(0);
     expect(h.disk.has('C:\\p\\b.tex')).toBe(false);
+  });
+});
+
+describe('pestañas en ventanas independientes', () => {
+  const open = (n) => Array.from({ length: n }, (_, i) => store.newDocument(`${i}`, `${i}.tex`, `/p/${i}.tex`));
+  const shown = () => store.mainPane().docId;
+  let win;
+  beforeEach(() => {
+    win = { focus: vi.fn(), close: vi.fn(), document: {}, screenX: 2000, screenY: 0, outerWidth: 900, outerHeight: 700 };
+    window.open = vi.fn(() => win);
+    return () => { for (const p of state.panes.filter((x) => x.detached)) store.closePane(p.id); };
+  });
+
+  it('sale de la ventana principal, que enseña la vecina, y vuelve', () => {
+    const [a, b, c] = open(3);
+    store.detachDocument(c);
+    expect(store.detachedPaneOf(c)).toBeTruthy();
+    expect(shown()).toBe(b);
+    expect(state.documents[state.activeIndex].id).toBe(c); // it has the focus
+    store.toggleDetached();
+    expect(store.detachedPaneOf(c)).toBeUndefined();
+    expect(win.close).toHaveBeenCalled();
+    expect(shown()).toBe(c);
+    expect(a).not.toBe(b);
+  });
+
+  it('abrir o elegir otra pestaña no toca la ventana sacada', () => {
+    const [a, b] = open(2);
+    store.detachDocument(b);
+    store.switchTo(0);
+    const n = store.newDocument('n', 'n.tex', '/p/n.tex');
+    expect(shown()).toBe(n);
+    expect(store.detachedPaneOf(b)).toBeTruthy();
+    store.switchTo(1); // the detached one: its window comes to the front
+    expect(win.focus).toHaveBeenCalled();
+    expect(shown()).toBe(n);
+    expect(a).toBe(state.documents[0].id);
+  });
+
+  it('con todas fuera, la principal queda vacía; soltada sobre otra ventana, entra en ella', () => {
+    const [a, b] = open(2);
+    store.detachDocument(a);
+    store.detachDocument(b, { x: 2100, y: 50 });
+    expect(window.open).toHaveBeenCalledTimes(1);
+    expect(store.detachedPaneOf(b)).toBeTruthy();
+    expect(shown()).toBe(a); // its place was taken: it is back in Pyx
+    store.toggleDetached();
+    store.detachDocument(a);
+    store.detachDocument(b);
+    expect(shown()).toBe(null);
+  });
+
+  it('cerrar el documento cierra su ventana, y la principal nunca enseña uno de fuera', async () => {
+    const [a, b, c] = open(3);
+    store.detachDocument(b);
+    store.switchTo(2);
+    await store.closeDocument(2);
+    expect(shown()).toBe(a);
+    await store.closeDocument(state.documents.findIndex((d) => d.id === b));
+    expect(win.close).toHaveBeenCalled();
+    expect(state.panes).toHaveLength(1);
+    expect(c).toBeGreaterThan(b);
+  });
+
+  it('si el sistema no deja abrir la ventana, la pestaña se queda y se dice', () => {
+    const [a] = open(1);
+    window.open = () => null;
+    store.detachDocument(a);
+    expect(shown()).toBe(a);
+    expect(h.messages).toHaveLength(1);
   });
 });

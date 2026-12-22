@@ -13,6 +13,7 @@
     "withGlobalTauri": false,
     "windows": [
       {
+        "create": false,
         "title": "Pyx",
         "width": 1280,
         "height": 820,

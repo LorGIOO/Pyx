@@ -20,6 +20,8 @@ export function registerDialog(isOpen, close) {
   return () => dialogs.delete(entry);
 }
 
+export const anyDialogOpen = () => [...dialogs].some((d) => d.isOpen());
+
 /** Close every open dialog. Returns true if any was open. */
 export function closeDialogs() {
   let closed = false;

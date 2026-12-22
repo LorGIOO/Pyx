@@ -11,8 +11,10 @@ export const state = createMutable({
 
   // Editor split panes (VSCode-style). Each pane shows one open document and
   // hosts its own editor view; several panes may show the same document.
+  // A `detached` pane is a tab taken out to a window of its own (detachStore).
   panes: [{ id: 1, docId: null }],
   activePaneId: 1,
+  mainPaneId: 1, // the pane of the main window that was last in use
 
   // UI
   // 'light' | 'dark' | 'custom' (the custom one paints over its base theme,

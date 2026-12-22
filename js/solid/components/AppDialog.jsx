@@ -13,6 +13,7 @@ const [current, setCurrent] = createSignal(null);
 const queue = [];
 let mounted = false;
 export const appDialogReady = () => mounted;
+export const appDialogOpen = () => !!current();
 
 /**
  * Show a dialog. `buttons`: [{ id, label, primary?, danger? }]; the answer

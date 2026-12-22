@@ -17,6 +17,7 @@ import { compileActive, scheduleLiveCompile, reloadLastPdf } from './compile/com
 import { loadPdf, pdfSearch } from './pdf/preview.js';
 import { gotoLineCol, buildLineToSource } from './editor/commands.js';
 import { openPath } from './solid/stores/docStore.js';
+import { onPaneWindow } from './solid/stores/detachStore.js';
 import { projectFolder } from './solid/stores/projectStore.js';
 import { closeDialogs } from './solid/stores/dialogStore.js';
 import { setPdfSearchOpen, setAuxOpen } from './solid/stores/previewStore.js';
@@ -37,21 +38,26 @@ if (import.meta.env.VITE_PYX_QA) {
   window.__pyxQA = { state, compileActive, saveActive, openPath, runAction, getViewOfDoc, pdfSearch };
 }
 
-// No web-style right-click menu anywhere (removes "Inspeccionar elemento", etc.).
-window.addEventListener('contextmenu', (e) => e.preventDefault());
-
 // Links produced by Python (or anywhere in the UI) open in the system browser,
 // never inside the app. And NO link navigates the app's own window: a
 // relative `href="informe.html"` or a `file:///…` in an output used to replace
 // the editor (and the unsaved text in it) with that page.
-window.addEventListener('click', (e) => {
+function onLinkClick(e) {
   const a = e.target.closest && e.target.closest('a[href]');
   if (!a) return;
   const href = (a.getAttribute('href') || '').trim();
   if (href.startsWith('#')) return; // in-page anchor: harmless
   e.preventDefault();
   if (/^(https?:\/\/|mailto:)/i.test(href)) openExternal(href);
-}, true);
+}
+
+/** What makes a window an app and not a web page: this one and every tab's
+ *  own window (no web right-click menu, no "Inspeccionar elemento"). */
+function guardWindow(win) {
+  win.addEventListener('contextmenu', (e) => e.preventDefault());
+  win.addEventListener('click', onLinkClick, true);
+}
+guardWindow(window);
 
 // Apply any saved syntax-highlight customizations.
 initSettings();
@@ -182,7 +188,7 @@ if (viewerBoot) {
 
   // Ctrl+wheel / touchpad pinch must zoom the PDF (or do nothing), never the
   // whole interface (WebView2's page zoom would scale every panel).
-  window.addEventListener('wheel', (e) => {
+  const onWheel = (e) => {
     if (!e.ctrlKey) return;
     e.preventDefault();
     // Over the editor it zooms the TEXT (Configuración → Editor → «Zoom con
@@ -195,7 +201,12 @@ if (viewerBoot) {
     const cur = +gv('fontSize') || 13.5;
     const next = Math.min(40, Math.max(6, +(cur + (e.deltaY < 0 ? 0.5 : -0.5)).toFixed(1)));
     if (next !== cur) setGeneral({ fontSize: next });
-  }, { passive: false, capture: true });
+  };
+  window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+  onPaneWindow((win) => {
+    guardWindow(win);
+    win.addEventListener('wheel', onWheel, { passive: false, capture: true });
+  });
 
   // Documents the OS hands us: a double-clicked .pltx (the bundle registers
   // the file type), "Open with…", or a second launch while the app is already

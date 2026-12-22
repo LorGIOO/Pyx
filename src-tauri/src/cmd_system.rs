@@ -33,6 +33,42 @@ pub(crate) fn open_external(path: String) -> Result<(), String> {
 pub(crate) const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-smooth-scrolling";
 
+/// The main window, built here from tauri.conf.json (`create: false`) because
+/// `on_new_window` can only be set on a builder.
+///
+/// A tab taken out of Pyx is a `window.open("/detached.html#doc-N")` of the
+/// main window: an empty page of the app's own origin where the main window
+/// draws an editor, so both share one document, one kernel and one compile
+/// (js/solid/stores/detachStore.js). Every other `window.open` is refused.
+pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::webview::NewWindowResponse;
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let config = app.config().app.windows[0].clone();
+    let handle = app.clone();
+    WebviewWindowBuilder::from_config(app, &config)?
+        // The version in the window's own title: the taskbar and Alt+Tab
+        // say which Pyx is running, not only the title bar drawn inside.
+        .title(format!("Pyx {}", env!("CARGO_PKG_VERSION")))
+        .on_new_window(move |url, features| {
+            let label = url.fragment().unwrap_or_default();
+            let ours = matches!(url.host_str(), Some("localhost" | "tauri.localhost"))
+                && url.path() == "/detached.html";
+            if !ours || !label.starts_with("doc-") {
+                return NewWindowResponse::Deny;
+            }
+            WebviewWindowBuilder::new(&handle, label, WebviewUrl::App("detached.html".into()))
+                .additional_browser_args(BROWSER_ARGS)
+                .window_features(features)
+                .min_inner_size(360.0, 240.0)
+                .title("Pyx")
+                .build()
+                .map(|window| NewWindowResponse::Create { window })
+                .unwrap_or(NewWindowResponse::Deny)
+        })
+        .build()?;
+    Ok(())
+}
+
 /// Detach the app's OWN PDF viewer into an auxiliary window: a second webview
 /// running the same bundle, which renders only the viewer UI and loads the PDF.
 ///

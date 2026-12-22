@@ -1,4 +1,5 @@
 import { createSignal, createEffect, onCleanup, For, Show } from 'solid-js';
+import { Portal } from 'solid-js/web';
 
 // App-wide right-click menu, modelled on VSCode's: a hairline panel, a fixed
 // icon column on the left so every label starts at the same x, the shortcut
@@ -13,7 +14,7 @@ import { createSignal, createEffect, onCleanup, For, Show } from 'solid-js';
 //                                    WORDS never read as one more command
 //
 // `icon` is an inline SVG string (js/solid/components/ribbon/icons.js).
-const [menu, setMenu] = createSignal(null);   // { x, y, items } — where the click was
+const [menu, setMenu] = createSignal(null);   // { x, y, items, win } — where the click was
 const [placed, setPlaced] = createSignal(null); // { x, y } — where it actually fits
 
 export function showContextMenu(e, items) {
@@ -22,7 +23,8 @@ export function showContextMenu(e, items) {
   // The click point is all we know here. Fitting it to the screen needs the
   // menu's REAL size, which only exists once it is in the DOM — see `place`.
   setPlaced(null);
-  setMenu({ x: e.clientX, y: e.clientY, items });
+  // `win`: the main window or a detached tab's.
+  setMenu({ x: e.clientX, y: e.clientY, items, win: e.target.ownerDocument.defaultView });
 }
 
 function hideContextMenu() {
@@ -43,14 +45,15 @@ export default function ContextMenu() {
   // key never reaches the editor underneath and cancels a selection as well.
   createEffect(() => {
     if (!menu()) return;
+    const { win } = menu();
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
       hideContextMenu();
     };
-    window.addEventListener('keydown', onKey, true);
-    onCleanup(() => window.removeEventListener('keydown', onKey, true));
+    win.addEventListener('keydown', onKey, true);
+    onCleanup(() => win.removeEventListener('keydown', onKey, true));
   });
 
   // Fit the menu to the window using its measured box, not a guess. The old
@@ -66,15 +69,15 @@ export default function ContextMenu() {
       const r = el.getBoundingClientRect();
       let x = m.x;
       let y = m.y;
-      if (x + r.width > window.innerWidth - PAD) x = m.x - r.width;
-      if (y + r.height > window.innerHeight - PAD) y = window.innerHeight - r.height - PAD;
+      if (x + r.width > m.win.innerWidth - PAD) x = m.x - r.width;
+      if (y + r.height > m.win.innerHeight - PAD) y = m.win.innerHeight - r.height - PAD;
       setPlaced({ x: Math.max(PAD, x), y: Math.max(PAD, y) });
     });
   };
 
   return (
-    <Show when={menu()}>
-      <div class="ctx-overlay"
+    <Show when={menu()} keyed>
+      {(m) => <Portal mount={m.win.document.body}><div class="ctx-overlay"
         onMouseDown={(e) => { if (e.target === e.currentTarget) hideContextMenu(); }}
         onContextMenu={(e) => { e.preventDefault(); hideContextMenu(); }}>
         {/* Hidden for the one frame it takes to measure it, so it never blinks
@@ -103,7 +106,7 @@ export default function ContextMenu() {
             }}
           </For>
         </div>
-      </div>
+      </div></Portal>}
     </Show>
   );
 }

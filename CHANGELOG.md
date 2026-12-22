@@ -20,6 +20,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Marcas transversales con la regla**: empieza junto al borde y tira hacia
   fuera; la marca sale perpendicular y en la raya más próxima. Al acercar el
   lápiz a la regla se lee en qué medida caería.
+- **Menú Archivo como el de Word**: *Archivo* abre una página completa con los
+  comandos a la izquierda. *Inicio* y *Abrir* muestran los documentos y carpetas
+  recientes, con buscador; *Información*, los datos del documento y la
+  comparación de versiones; *Exportar* reúne el PDF y Word. Se abre con Alt+F,
+  se recorre con las flechas y se cierra con Esc.
 - **Un atajo de teclado para cada herramienta**: antes solo unas cuantas
   acciones tenían atajo, y los de negrita, cursiva, comentar, marcadores o
   macros no se podían cambiar. Ahora toda la cinta, la barra del visor, las
@@ -77,6 +82,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Eliminado
 
+- **Botón de Word en Inicio**: exportar a Word está en *Archivo → Exportar*.
 - **Versión para macOS**: Pyx se publica para Windows y Linux.
 
 ## [2.8.1] — 2026-12-12

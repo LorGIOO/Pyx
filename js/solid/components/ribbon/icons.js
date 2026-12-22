@@ -27,6 +27,11 @@ export const icons = {
   saveAs: svg('<path d="M2.5 3.4a.9.9 0 0 1 .9-.9h6.9l2.6 2.6v2.7"/><path d="M2.5 3.4v9.2a.9.9 0 0 0 .9.9h3.5"/><path d="M5.2 2.5v3.3h4.6V2.5"/><path d="m13.2 8.4 1.4 1.4-4.2 4.2-1.9.5.5-1.9z"/>'),
   folder: svg('<path d="M1.5 12.6V3.4a.9.9 0 0 1 .9-.9h3.2l1.6 1.7h6.4a.9.9 0 0 1 .9.9v7.5a.9.9 0 0 1-.9.9H2.4a.9.9 0 0 1-.9-.9z"/>'),
 
+  file: svg('<path d="M9 1.5H3.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V5.2z"/><path d="M9 1.5v3.7h4.5"/><path d="M5 8h6M5 10.8h6"/>'),
+  home: svg('<path d="M2 7.6 8 2.4l6 5.2"/><path d="M3.6 6.4v7.1h3.2V9.8h2.4v3.7h3.2V6.4"/>'),
+  info: svg('<circle cx="8" cy="8" r="6"/><path d="M8 7.3v3.9M8 4.9h.01"/>'),
+  back: svg('<path d="M13.2 8H2.8M7.2 3.6 2.8 8l4.4 4.4"/>'),
+
   /* ---- edit (codicon: discard, redo, copy, clippy, search) ---- */
   undo: svg('<path d="M2.5 6.4h7a3.8 3.8 0 0 1 0 7.6H6"/><path d="M5.6 3.3 2.5 6.4l3.1 3.1"/>'),
   redo: svg('<path d="M13.5 6.4h-7a3.8 3.8 0 0 0 0 7.6H10"/><path d="m10.4 3.3 3.1 3.1-3.1 3.1"/>'),

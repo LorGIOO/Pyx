@@ -2,6 +2,7 @@ import { Show } from 'solid-js';
 import { state } from '../core/state.js';
 import TitleBar from './components/TitleBar.jsx';
 import Ribbon from './components/ribbon/Ribbon.jsx';
+import Backstage from './components/Backstage.jsx';
 import DocumentTabs from './components/DocumentTabs.jsx';
 import EditorPane from './components/EditorPane.jsx';
 import PreviewPane from './components/PreviewPane.jsx';
@@ -60,6 +61,7 @@ export default function App() {
           <Ribbon />
         </div>
       </div>
+      <Backstage />
       <DocumentTabs />
 
       <div class="content">

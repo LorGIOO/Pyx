@@ -3,6 +3,7 @@
 // EditorState (managed by editor/setup); viewer documents (kind 'image'/'html')
 // are tabs that render a viewer component instead of the editor.
 
+import { addRecent, forgetRecent } from './recentStore.js';
 import { state, activeDoc } from '../../core/state.js';
 import {
   registerDoc, getDocContent, disposeDoc, getViewOfDoc, broadcastCellRefresh,
@@ -341,19 +342,21 @@ export async function openFromOs(paths) {
 const opening = new Map(); // normalized path -> Promise of the open in flight
 const pathKey = (p) => normalizePath(p).replace(/\\/g, '/').toLowerCase();
 
-export function openPath(path, { background = false } = {}) {
+/** `remember: false`: not a document the user just opened (the session coming back). */
+export function openPath(path, { background = false, remember = !background } = {}) {
   if (!path) return Promise.resolve();
   const key = pathKey(path);
   const flying = opening.get(key);
   if (flying) return flying;
-  const p = openPathNow(path, background);
+  const p = openPathNow(path, background, remember);
   opening.set(key, p);
   const done = () => { if (opening.get(key) === p) opening.delete(key); };
   p.then(done, done);
   return p;
 }
 
-async function openPathNow(path, background = false) {
+async function openPathNow(path, background, remember) {
+  if (remember) addRecent(path);
   const existing = state.documents.findIndex((d) => !d.kind && samePath(d.path, path));
   if (existing >= 0) {
     if (!background) switchTo(existing);
@@ -378,6 +381,7 @@ async function openPathNow(path, background = false) {
   // first compile does not wait for scipy and matplotlib to load.
   if (!background) import('../../compile/compiler.js').then((m) => { m.showSavedPdf(); m.prewarmActive(); }).catch(() => {});
   } catch (e) {
+    if (remember) forgetRecent(path);
     // Say why. A damaged .pltx used to open silently as raw bytes.
     await messageDialog(t(`No se pudo abrir «${baseName(path)}».\n\n${String((e && e.message) || e)}`, `Could not open “${baseName(path)}”.\n\n${String((e && e.message) || e)}`),
       { title: t('No se pudo abrir el documento', 'Could not open the document'), kind: 'error' }).catch(() => {});
@@ -581,6 +585,7 @@ async function writeAs(doc) {
   }
   doc.path = path;
   doc.fileName = baseName(path);
+  addRecent(path);
   markSavedIfUnchanged(doc, content);
   return true;
 }

@@ -8,6 +8,7 @@
 import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { openFolderDialog, pathExists } from '../../core/platform.js';
+import { addRecent } from './recentStore.js';
 import { getSessionFolder, setSessionFolder } from './settingsStore.js';
 
 export const [projectFolder, setProjectFolderSignal] = createSignal(getSessionFolder());
@@ -22,6 +23,7 @@ export async function openProjectFolder(dir = null) {
   const folder = dir || await openFolderDialog(projectFolder() || undefined);
   if (!folder) return false;
   remember(folder);
+  addRecent(folder, true);
   state.sidePanelTab = 'files';
   return true;
 }

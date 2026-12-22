@@ -60,7 +60,7 @@ registerKeyHandlers({
   'file.close': () => { docs.closeActive(); },
   'file.saveAs': () => { docs.saveActiveAs(); },
   'file.word': () => { docs.saveActiveAsWord(); },
-  'file.pdf': onPdf(() => { exportPdfCopy(); }),
+  'file.pdf': () => { exportPdfCopy(); },
   'file.saveAll': () => {
     for (const d of state.documents) if (!d.kind && d.modified && d.path) docs.saveDocument(d, { interactive: false });
   },

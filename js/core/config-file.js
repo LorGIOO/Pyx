@@ -11,7 +11,7 @@ import { invoke, isTauri } from './platform.js';
 // Per-document data (annotations of each PDF, …) stays out: settings only.
 // theme.css is a file of its own (pyx-theme-css only caches it); pyx-uf:* are
 // the browser build's stand-ins for those files.
-const SKIP = /^(pyx-annot:|pyx-annot-doc|pdf-annots|pyx-dd-mem$|pyx-theme-css$|pyx-uf:)/;
+const SKIP = /^(pyx-annot:|pyx-annot-doc|pdf-annots|pyx-dd-mem$|pyx-theme-css$|pyx-uf:|pyx-recent$)/;
 const MAX_VALUE = 256 * 1024;
 const MARK = 'pyx-config-restored';
 

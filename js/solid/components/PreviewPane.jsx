@@ -1,5 +1,5 @@
 import { onMount, onCleanup, createSignal, createEffect, Show, For } from 'solid-js';
-import { state } from '../../core/state.js';
+import { state, activeDoc } from '../../core/state.js';
 import {
   setPreviewContainer, goToPage, getPdfPath, pdfSearch,
   pdfFindNext,
@@ -126,8 +126,8 @@ async function copyCorrections() {
 /** Save a copy of the PDF. With marks on it, the copy can carry them drawn
  *  into its pages (`marks`: true = with them, false = without, null = ask). */
 export async function exportPdfCopy(marks = null) {
-  const p = getPdfPath();
-  if (!p) return;
+  const p = getPdfPath() || state.lastPdfPath; // compiled with the viewer hidden
+  if (!p) { messageDialog(tr('Aún no hay PDF: compila el documento primero.', 'No PDF yet: compile the document first.')); return; }
   let withMarks = marks;
   if (withMarks === null && hasAnnotations()) {
     const ans = await choiceDialog(tr('Este PDF tiene anotaciones. ¿Guardar la copia con ellas dibujadas en las páginas?', 'This PDF has annotations. Save the copy with them drawn on the pages?'),
@@ -136,7 +136,7 @@ export async function exportPdfCopy(marks = null) {
     withMarks = ans === 'yes';
   }
   if (withMarks && !hasAnnotations()) { messageDialog(tr('No hay anotaciones en este PDF.', 'There are no annotations in this PDF.')); return; }
-  const stem = (previewFile() || 'documento.pdf').replace(/\.[^.]*$/, '');
+  const stem = (previewFile() || activeDoc()?.fileName || 'documento.pdf').replace(/\.[^.]*$/, '');
   const dest = await savePdfDialog(`${stem}${withMarks ? tr(' (anotado)', ' (annotated)') : ''}.pdf`);
   if (!dest) return;
   try {

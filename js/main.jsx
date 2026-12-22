@@ -235,7 +235,7 @@ if (viewerBoot) {
       // for, but a session of ten files on an unplugged drive greeted the
       // user with ten error dialogs before the window was usable.
       if (!(await pathExists(p))) continue;
-      try { await openPath(p); } catch (_) { /* unreadable — skip it */ }
+      try { await openPath(p, { remember: false }); } catch (_) { /* unreadable — skip it */ }
     }
     // …and the tab that was in front comes back to the front.
     const act = getSessionActive();

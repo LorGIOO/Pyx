@@ -1,19 +1,19 @@
 import { Switch, Match, Show, createEffect, on, onCleanup } from 'solid-js';
 import RibbonTab from './RibbonTab.jsx';
-import { activeTab, setActiveTab } from '../../stores/ribbonStore.js';
+import { activeTab, setActiveTab, filePage } from '../../stores/ribbonStore.js';
+import { runAction } from '../../stores/keysStore.js';
 import { activeDoc } from '../../../core/state.js';
 import { t, lang } from '../../../core/i18n.js';
 import { isPyxDoc } from '../../stores/docStore.js';
 import { RibbonLayoutContext, createRibbonLayout } from './ribbonLayout.js';
-import FileTab from './tabs/FileTab.jsx';
 import HomeTab, { HOME_LAYOUT } from './tabs/HomeTab.jsx';
 import MathTab, { MATH_LAYOUT } from './tabs/MathTab.jsx';
 import CalcTab, { CALC_LAYOUT } from './tabs/CalcTab.jsx';
 import ViewTab from './tabs/ViewTab.jsx';
 
 // How each tab gives way when the window is narrower than its groups (see
-// ribbonLayout.js). Archivo and Ver are short enough to declare nothing: if a
-// window ever is too narrow for them, their groups collapse from the right.
+// ribbonLayout.js). Ver is short enough to declare nothing: if a
+// window ever is too narrow for it, its groups collapse from the right.
 const LAYOUTS = { home: HOME_LAYOUT, math: MATH_LAYOUT, calc: CALC_LAYOUT };
 
 export default function Ribbon() {
@@ -35,7 +35,7 @@ export default function Ribbon() {
   return (
     <RibbonLayoutContext.Provider value={layout}>
       <div class="ribbon-tabs">
-        <RibbonTab label={t('Archivo', 'File')} fileTab active={activeTab() === 'file'} onClick={() => setActiveTab('file')} />
+        <RibbonTab label={t('Archivo', 'File')} fileTab active={!!filePage()} onClick={() => runAction('file.menu')} />
         <RibbonTab label={t('Inicio', 'Home')} active={activeTab() === 'home'} onClick={() => setActiveTab('home')} />
         <RibbonTab label={t('Matemáticas', 'Math')} active={activeTab() === 'math'} onClick={() => setActiveTab('math')} />
         <Show when={showCalc()}>
@@ -46,7 +46,6 @@ export default function Ribbon() {
 
       <div class="ribbon-content" ref={layout.setRoot}>
         <Switch>
-          <Match when={activeTab() === 'file'}><FileTab /></Match>
           <Match when={activeTab() === 'home'}><HomeTab /></Match>
           <Match when={activeTab() === 'math'}><MathTab /></Match>
           <Match when={activeTab() === 'calc'}><CalcTab /></Match>

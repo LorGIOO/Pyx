@@ -367,9 +367,10 @@ export function resetGeneralAll() {
 /* ---------- session (Configuración → General → Sesión) ---------- */
 const SESSION_KEY = 'pyx-session';
 const FOLDER_KEY = 'pyx-project-folder';
+export const RECENT_KEY = 'pyx-recent'; // recentStore.js
 /** «Empezar de cero»: nothing of what was open stays written down. */
 export function forgetSession() {
-  try { for (const k of [SESSION_KEY, SESSION_KEY + '-active', FOLDER_KEY]) localStorage.removeItem(k); } catch (_) { /* no storage */ }
+  try { for (const k of [SESSION_KEY, SESSION_KEY + '-active', FOLDER_KEY, RECENT_KEY]) localStorage.removeItem(k); } catch (_) { /* no storage */ }
 }
 /** The folder open in the explorer, for the next launch. */
 export function setSessionFolder(dir) {

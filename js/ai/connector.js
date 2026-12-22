@@ -22,6 +22,10 @@ async function startMcp() {
   if (!isTauri() || !aiEnabled()) return { running: false };
   let token = general.mcpToken;
   if (!token) { token = await invoke('mcp_new_token'); setGeneral({ mcpToken: token }); }
+  // listening before the door opens: a call that came first would wait for
+  // ever, and the assistant with it
+  const { startMcpBridge } = await import('../mcp/tools.js');
+  await startMcpBridge();
   try {
     await invoke('mcp_start', { port: +general.mcpPort || DEFAULT_PORT, token });
   } catch (_) {
@@ -30,8 +34,6 @@ async function startMcp() {
   }
   const s = await invoke('mcp_status');
   setStatus(s);
-  const { startMcpBridge } = await import('../mcp/tools.js');
-  startMcpBridge();
   return s;
 }
 async function stopMcp() {

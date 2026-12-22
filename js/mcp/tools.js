@@ -23,21 +23,44 @@ export function listTools() {
   return [...TOOLS.values()].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, ...(annotations ? { annotations } : {}) }));
 }
 
-// Who is calling (its name and colour, for the caret and the marks): the
-// MCP client's name, or the local model of the chat.
-let caller = { name: 'IA', color: '#8b5cf6' };
-const callerInfo = () => caller;
+// «\begin», «\frac», «\textbf», «\ref» or «\newpage» written in JSON with a
+// single bar arrive as a control character and the rest of the word: the
+// commonest slip of a model that writes LaTeX.
+const ESCAPED = [
+  [/[\b](?=[a-z])/g, 'b'], [/\f(?=[a-z])/g, 'f'], [/\r(?=[a-z])/g, 'r'],
+  [/\t(?=(ext[a-z]*|itle|ilde)\{|(imes|heta|extwidth)\b)/g, 't'],
+  [/\n(?=(ewcommand|ewpage|ewline|oindent|abla|ormalsize)\b)/g, 'n'],
+];
+const latex = (s) => ESCAPED.reduce((x, [re, c]) => x.replace(re, `\\${c}`), s);
+
+/** The arguments as the tool declares them. Small models write "12" for 12
+ *  and "true" for true, and forget the ones that are required: say which, so
+ *  the next call is right. */
+function checkArgs({ name, inputSchema: { properties = {}, required = [] } }, args) {
+  const out = {};
+  for (const [k, v] of Object.entries(args || {})) {
+    const { type, enum: options } = properties[k] || {};
+    if (!type || v == null) continue;
+    out[k] = type === 'string' ? (typeof v === 'string' ? latex(v) : JSON.stringify(v))
+      : type === 'boolean' ? v === true || v === 'true'
+      : Number(v);
+    if (Number.isNaN(out[k])) throw new Error(`${name}: «${k}» tiene que ser un número.`);
+    if (type === 'integer') out[k] = Math.trunc(out[k]);
+    if (options && !options.includes(v)) throw new Error(`${name}: «${k}» tiene que ser uno de: ${options.join(', ')}.`);
+  }
+  const missing = required.filter((k) => out[k] === undefined);
+  if (missing.length) throw new Error(`${name}: falta ${missing.map((k) => `«${k}»`).join(' y ')}.`);
+  return out;
+}
 
 /** Run a tool as the bridge does (also what the tests use and the chat).
- *  `who` = the AI's name (Claude, Codex, Ollama · qwen…). */
-export async function callTool(name, args = {}, who = null) {
+ *  `who` = the AI's name (Claude, Codex, Ollama · qwen…), which its caret and
+ *  its marks carry: several can work at once. */
+export async function callTool(name, args, who = 'IA') {
   const tool = TOOLS.get(name);
-  if (!tool) throw new Error(`Herramienta desconocida: ${name}`);
-  if (who) {
-    const { aiColor } = await import('../editor/ai-marks.js');
-    caller = { name: who, color: aiColor(who) };
-  }
-  return tool.run(args || {});
+  if (!tool) throw new Error(`Herramienta desconocida: ${name}. Las que hay: ${[...TOOLS.keys()].join(', ')}.`);
+  const { aiColor } = await import('../editor/ai-marks.js');
+  return tool.run(checkArgs(tool, args), { name: who, color: aiColor(who) });
 }
 
 const text = (t) => [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }];
@@ -48,6 +71,12 @@ async function projectDir() {
   if (root) return root;
   const d = state.documents[state.activeIndex];
   return d && d.path ? dirOf(d.path) : null;
+}
+// Files whose text is not theirs to read or write.
+const BINARY = /\.(xls[xmb]?|docx?|pptx?|pdf|png|jpe?g|gif|webp|ico|zip|7z|exe|dll|ttf|otf|woff2?|pkl|npy|npz|parquet)$/i;
+function textPath(p) {
+  if (BINARY.test(p || '')) throw new Error(`${p} no es un archivo de texto. Un Excel se lee con read_excel; el PDF compilado, con pdf_page.`);
+  return resolvePath(p);
 }
 async function resolvePath(p) {
   if (!p) return null;
@@ -65,9 +94,11 @@ async function targetDoc(path) {
     if (!d || d.kind) throw new Error('No hay ningún documento activo. Indica «path».');
     return d;
   }
-  const abs = await resolvePath(path);
+  const abs = await textPath(path);
   let d = docByPath(abs);
   if (!d) {
+    // said here: Pyx would tell the person, and wait for them
+    if (!(await pathExists(abs))) throw new Error(`No existe ${abs}. Mira los archivos con list_files, o créalo con write_document.`);
     // in a tab of its own, behind: the person stays where they are
     const ds = await import('../solid/stores/docStore.js');
     await ds.openPath(abs, { background: true });
@@ -80,12 +111,29 @@ async function docText(d) {
   const { getDocContent } = await import('../editor/setup.js');
   return getDocContent(d.id) || '';
 }
-const aiName = () => (callerInfo() && callerInfo().name) || 'IA';
-async function aiApply(d, changes) {
+const aiName = (who) => who?.name || 'IA';
+async function aiApply(d, changes, who) {
   const { applyAiChanges } = await import('../editor/setup.js');
-  if (!applyAiChanges(d.id, changes, callerInfo())) throw new Error('El documento ya no está abierto.');
-  if (d.path) historyNote(d.path, { by: aiName() }); // the next save is the AI's
+  if (!applyAiChanges(d.id, changes, who)) throw new Error('El documento ya no está abierto.');
+  if (d.path) historyNote(d.path, { by: aiName(who) }); // the next save is the AI's
 }
+/** Where line `n` starts. */
+const lineStart = (lines, n) => lines.slice(0, n - 1).reduce((pos, l) => pos + l.length + 1, 0);
+const numberLines = (lines, a, b) => lines.slice(a - 1, b).map((l, i) => `${String(a + i).padStart(5)}  ${l}`).join('\n');
+const lf = (s) => s.replace(/\r\n?/g, '\n');
+const clip = (s, max) => (s.length > max ? `${s.slice(0, max)}\n…(recortado)` : s);
+
+const lastCompile = () => ({ true: 'ok', warn: 'pdf con avisos/errores', false: 'falló' }[state.lastCompileOk] || 'sin compilar');
+/** «Avisos de Pyx» in the last log. */
+const pyxWarnings = () => (String(state.lastLog || '').match(/===== Avisos de Pyx =====[\s\S]*?(?:\n\n|$)/) || [''])[0].trim();
+/** The last compile's problems as lines, the errors first. */
+async function problemLines(max) {
+  const { problems } = await import('../solid/stores/problemsStore.js');
+  const rank = { error: 0, warning: 1 };
+  return [...(problems() || [])].sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2)).slice(0, max)
+    .map((p) => `${p.severity} ${p.file ? `${String(p.file).split(/[\\/]/).pop()}:` : ''}${p.line || ''} ${p.message}`);
+}
+
 const waitIdle = async (max = 600000) => {
   const t0 = Date.now();
   await new Promise((r) => setTimeout(r, 80));
@@ -103,7 +151,7 @@ registerTool({
       project: await projectDir(),
       active: state.documents[state.activeIndex]?.path || null,
       documents: state.documents.filter((d) => !d.kind).map((d) => ({ path: d.path || `(sin guardar) ${d.fileName}`, modified: !!d.modified })),
-      lastCompile: state.lastCompileOk === true ? 'ok' : state.lastCompileOk === 'warn' ? 'pdf con avisos/errores' : state.lastCompileOk === false ? 'falló' : 'sin compilar',
+      lastCompile: lastCompile(),
       pdf: state.lastPdfPath || null,
       kernel: state.kernelStatus,
     });
@@ -117,7 +165,8 @@ registerTool({
   inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Carpeta' } } },
   annotations: { readOnlyHint: true },
   async run({ path }) {
-    const dir = path ? await resolvePath(path) : await projectDir();
+    const dir = await resolvePath(path) || await projectDir();
+    if (!dir) throw new Error('No hay proyecto abierto: da una ruta absoluta.');
     const items = await readDir(dir);
     return text(items.map((i) => (i.is_dir ? `${i.name}/` : i.name)).join('\n') || '(vacía)');
   },
@@ -126,29 +175,56 @@ registerTool({
 registerTool({
   name: 'read_document',
   title: 'Leer documento',
-  description: 'El texto de un documento (.pltx, .tex, .bib, .py…): el abierto en Pyx con sus cambios sin guardar, o el del disco. Sin «path», el activo. Con from_line/to_line, solo esas líneas. Las líneas van numeradas.',
-  inputSchema: { type: 'object', properties: { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } } },
+  description: 'El texto de un documento (.pltx, .tex, .bib, .py…): el abierto en Pyx con sus cambios sin guardar, o el del disco. Sin «path», el activo. Con from_line/to_line, solo esas líneas. Las líneas van numeradas (numbered=false: tal cual).',
+  inputSchema: { type: 'object', properties: { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' }, numbered: { type: 'boolean' } } },
   annotations: { readOnlyHint: true },
-  async run({ path, from_line, to_line }) {
+  async run({ path, from_line, to_line, numbered = true }, who) {
     let content;
-    const abs = path ? await resolvePath(path) : null;
+    const abs = await textPath(path);
     const open = abs ? docByPath(abs) : state.documents[state.activeIndex];
     if (open && !open.kind) content = await docText(open);
     else if (abs && /\.pltx$/i.test(abs)) content = (await invoke('pltx_read', { path: abs, restore: false })).source || '';
     else if (abs) content = await readTextFile(abs);
     else throw new Error('No hay documento activo.');
     const lines = content.split('\n');
-    const a = Math.max(1, from_line || 1), b = Math.min(lines.length, to_line || lines.length);
+    const a = Math.min(lines.length, Math.max(1, from_line || 1)), b = Math.min(lines.length, Math.max(a, to_line || lines.length));
     if (open && !open.kind && from_line) {
       // the AI's caret shows where it is reading
       const { moveAiCaret } = await import('../editor/setup.js');
-      let pos = 0;
-      for (let k = 0; k < a - 1; k++) pos += lines[k].length + 1;
-      moveAiCaret(open.id, pos, callerInfo());
+      moveAiCaret(open.id, lineStart(lines, a), who);
     }
-    return text(lines.slice(a - 1, b).map((l, i) => `${String(a + i).padStart(5)}  ${l}`).join('\n'));
+    return text(numbered ? numberLines(lines, a, b) : lines.slice(a - 1, b).join('\n'));
   },
 });
+
+/** Where `old` is in `content`: [{from, to}]. Exactly; or, if it is not
+ *  there, by whole lines without minding the blank ones nor the spaces at the
+ *  end of the others. */
+function occurrences(content, old) {
+  const out = [];
+  for (let i = content.indexOf(old); i >= 0; i = content.indexOf(old, i + old.length)) out.push({ from: i, to: i + old.length });
+  if (out.length) return out;
+  const written = (s) => {
+    let from = 0;
+    return s.split('\n').map((l) => { const x = { from, to: from + l.length, text: l.trimEnd() }; from = x.to + 1; return x; }).filter((x) => x.text);
+  };
+  const lines = written(content), want = written(old);
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    if (!want.every((w, k) => lines[i + k].text === w.text)) continue;
+    out.push({ from: lines[i].from, to: lines[i + want.length - 1].to });
+    i += want.length - 1;
+  }
+  return out;
+}
+// What models add when they copy: the numbers read_document puts before each
+// line, and line breaks written as «\n» (not \nu, \newline, \nLeftarrow…).
+const NUMBERED = /^ *\d+ {2}/;
+const REPAIRS = [
+  (s) => s.split('\n').map((l) => l.replace(NUMBERED, '')).join('\n'),
+  (s) => s.replace(/\\n(?![a-z]|Left|Right|V)/g, '\n'),
+];
+// \py{} is for the text: in a cell it is a syntax error, and models do it.
+const PY_IN_CELL = /^[^#'"\n]*\\py(if)?\*?\{/m;
 
 registerTool({
   name: 'edit_document',
@@ -159,16 +235,34 @@ registerTool({
     properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } },
     required: ['old_text', 'new_text'],
   },
-  async run({ path, old_text: oldText, new_text: newText, replace_all: all }) {
+  async run({ path, old_text, new_text, replace_all: all }, who) {
+    let newText = lf(new_text);
+    const oldText = lf(old_text);
+    if (!oldText.trim()) throw new Error('old_text está vacío. Para añadir texto, pon en old_text la línea de al lado y repítela en new_text; para un archivo nuevo, write_document.');
+    if (oldText === newText) throw new Error('old_text y new_text son iguales: no hay nada que cambiar.');
     const d = await targetDoc(path);
     const content = await docText(d);
-    const hits = [];
-    for (let i = content.indexOf(oldText); i >= 0 && oldText; i = content.indexOf(oldText, i + oldText.length)) hits.push(i);
-    if (!hits.length) throw new Error('old_text no aparece en el documento (copia el texto exacto con read_document).');
+    let hits = occurrences(content, oldText);
+    for (const repair of REPAIRS) {
+      if (hits.length) break;
+      hits = occurrences(content, repair(oldText));
+      if (hits.length) newText = repair(newText);
+    }
+    if (!hits.length) {
+      const first = oldText.split('\n').map((l) => l.trim()).find((l) => l.length > 3);
+      const at = first ? content.split('\n').findIndex((l) => l.includes(first)) + 1 : 0;
+      throw new Error(`old_text no aparece así en el documento${at ? ` (su primera línea está en la ${at}, pero lo demás no coincide)` : ''}. Léelo con read_document y copia el texto exacto.`);
+    }
     if (hits.length > 1 && !all) throw new Error(`old_text aparece ${hits.length} veces: amplíalo para que sea único, o usa replace_all.`);
-    const changes = (all ? hits : [hits[0]]).map((from) => ({ from, to: from + oldText.length, insert: newText }));
-    await aiApply(d, changes);
-    return text(`Hecho: ${changes.length} cambio(s) en ${d.path || d.fileName}. Sin guardar todavía.`);
+    const changes = hits.map((h) => ({ ...h, insert: newText }));
+    const { parseCellsText } = await import('../editor/cell-parse.js');
+    const wrong = (text) => parseCellsText(text).filter((c) => PY_IN_CELL.test(c.code)).length;
+    const after = hits.reduceRight((t, h) => t.slice(0, h.from) + newText + t.slice(h.to), content);
+    if (wrong(after) > wrong(content)) throw new Error('\\py{} no va dentro de una celda de Python (%#python … %#end): ahí se usa la variable sola. \\py{} se escribe en el texto, fuera de la celda.');
+    await aiApply(d, changes, who);
+    const line = (s) => s.split('\n').length;
+    const now = after.split('\n'), at = line(content.slice(0, hits[0].from));
+    return text(`Hecho: ${changes.length} cambio(s) en ${d.path || d.fileName}, sin guardar. Ha quedado así:\n${numberLines(now, Math.max(1, at - 1), at + Math.min(30, line(newText)))}`);
   },
 });
 
@@ -177,20 +271,15 @@ registerTool({
   title: 'Escribir documento',
   description: 'Crea un documento nuevo en el disco o reemplaza TODO el texto de uno (abierto o no) y lo abre en Pyx. Solo se marcan las líneas que cambian. Para cambios parciales usa edit_document.',
   inputSchema: { type: 'object', properties: { path: { type: 'string' }, text: { type: 'string' } }, required: ['path', 'text'] },
-  async run({ path, text: body }) {
-    const abs = await resolvePath(path);
-    let open = docByPath(abs);
-    if (!open && (await pathExists(abs))) {
-      const ds = await import('../solid/stores/docStore.js');
-      await ds.openPath(abs, { background: true });
-      open = docByPath(abs);
-    }
-    if (open) {
+  async run({ path, text: raw }, who) {
+    const abs = await textPath(path), body = lf(raw);
+    if (docByPath(abs) || await pathExists(abs)) {
+      const open = await targetDoc(abs);
       const changes = diffChanges(await docText(open), body);
-      if (changes.length) await aiApply(open, changes);
+      if (changes.length) await aiApply(open, changes, who);
       return text(`Reemplazado el texto de ${abs}: ${changes.length} bloque(s) cambiado(s), sin guardar.`);
     }
-    await historyNote(abs, { by: aiName() });
+    await historyNote(abs, { by: aiName(who) });
     if (/\.pltx$/i.test(abs)) await invoke('pltx_write', { path: abs, source: body, outputs: null });
     else await writeTextFile(abs, body);
     const ds = await import('../solid/stores/docStore.js');
@@ -207,7 +296,7 @@ registerTool({
   async run({ path }) {
     const d = await targetDoc(path);
     const ds = await import('../solid/stores/docStore.js');
-    await ds.saveDocument(d, { interactive: false });
+    if (!(await ds.saveDocument(d, { interactive: false }))) throw new Error('No se ha guardado: el documento aún no tiene archivo, o tiene celdas de Python y hay que guardarlo como .pltx. Pide a la persona que lo guarde (Ctrl+S).');
     return text(`Guardado: ${d.path || d.fileName}`);
   },
 });
@@ -218,19 +307,17 @@ registerTool({
   description: 'Compila el documento activo (ejecuta sus celdas de Python, lee sus celdas de Excel y genera el PDF) y devuelve el resultado: si hay PDF, los errores y avisos con su archivo y línea. fresh=true recompila desde cero.',
   inputSchema: { type: 'object', properties: { fresh: { type: 'boolean' } } },
   async run({ fresh }) {
+    await targetDoc();
     const cm = await import('../compile/compiler.js');
     await waitIdle();
     await cm.compileActive(true, { force: true, fresh: !!fresh });
     await waitIdle();
-    const { problems } = await import('../solid/stores/problemsStore.js');
-    const list = (problems() || []).slice(0, 40).map((p) => `${p.severity || p.level || ''} ${p.file ? `${String(p.file).split(/[\\/]/).pop()}:` : ''}${p.line || ''} ${p.message || p.text || ''}`.trim());
-    const avisos = (String(state.lastLog || '').match(/===== Avisos de Pyx =====[\s\S]*?\n\n/) || [''])[0].trim();
     return text({
       result: state.lastCompileOk === true ? 'PDF generado sin errores' : state.lastCompileOk === 'warn' ? 'PDF generado, con errores o avisos' : 'sin PDF',
       pdf: state.lastPdfPath || null,
       reason: state.compileReason || undefined,
-      problems: list,
-      pyxWarnings: avisos || undefined,
+      problems: await problemLines(40),
+      pyxWarnings: pyxWarnings() || undefined,
     });
   },
 });
@@ -242,11 +329,11 @@ registerTool({
   inputSchema: { type: 'object', properties: {} },
   annotations: { readOnlyHint: true },
   async run() {
-    const { problems } = await import('../solid/stores/problemsStore.js');
-    return text((problems() || []).slice(0, 80));
+    return text((await problemLines(80)).join('\n') || 'Sin errores ni avisos.');
   },
 });
 
+const PYTHON_MS = 240000; // before the assistant's app stops waiting (5 min)
 registerTool({
   name: 'run_python',
   title: 'Ejecutar Python',
@@ -256,10 +343,15 @@ registerTool({
     if (!isTauri()) throw new Error('Solo en la app de escritorio.');
     const cr = await import('../editor/cell-runner.js');
     const cwd = await projectDir();
-    const res = await cr.withKernelLock(() => cr.runCellCode(code, { cwd }));
+    // Nobody is watching this run: a loop without end would keep the kernel,
+    // and every cell of the person, waiting for ever.
+    const res = await cr.withKernelLock(() => {
+      const timer = setTimeout(() => cr.interruptKernel(), PYTHON_MS);
+      return cr.runCellCode(code, { cwd }).finally(() => clearTimeout(timer));
+    });
     const out = [];
     const body = [res.stdout, res.result != null ? `→ ${typeof res.result === 'string' ? res.result : JSON.stringify(res.result)}` : '', res.stderr].filter(Boolean).join('\n');
-    out.push({ type: 'text', text: (res.ok ? '' : 'ERROR\n') + (body || '(sin salida)') });
+    out.push({ type: 'text', text: (res.ok ? '' : 'ERROR\n') + clip(body || '(sin salida)', 30000) });
     for (const img of (res.images || []).slice(0, 4)) {
       const data = typeof img === 'string' ? img : img.data || img.png;
       if (data) out.push({ type: 'image', data: String(data).replace(/^data:image\/\w+;base64,/, ''), mimeType: 'image/png' });
@@ -333,7 +425,7 @@ function outputText(out, max = 1500) {
   if (out.stderr) parts.push('ERROR:\n' + String(out.stderr));
   if (Array.isArray(out.images) && out.images.length) parts.push(`(${out.images.length} figura(s))`);
   const t = parts.join('\n').replace(/\x1b\[[0-9;]*m/g, '');
-  return t.length > max ? t.slice(0, max) + '\n…' : t;
+  return clip(t, max);
 }
 
 async function cellsOf(d) {
@@ -366,7 +458,7 @@ registerTool({
       app: 'Pyx', project: await projectDir(),
       openDocuments: state.documents.filter((x) => !x.kind).map((x) => ({ path: x.path || `(sin guardar) ${x.fileName}`, modified: !!x.modified })),
       kernel: state.kernelStatus,
-      lastCompile: state.lastCompileOk === true ? 'ok' : state.lastCompileOk === 'warn' ? 'pdf con avisos/errores' : state.lastCompileOk === false ? 'falló' : 'sin compilar',
+      lastCompile: lastCompile(),
       pdf: state.lastPdfPath || null,
     };
     if (d && !d.kind) {
@@ -380,7 +472,7 @@ registerTool({
         out.cursor = { line: v.state.doc.lineAt(sel.head).number, column: sel.head - v.state.doc.lineAt(sel.head).from + 1 };
         if (!sel.empty) {
           const t = v.state.sliceDoc(sel.from, sel.to);
-          out.selection = { fromLine: lineA.number, toLine: lineB.number, text: t.length > 6000 ? t.slice(0, 6000) + '\n…(recortado: lee esas líneas con read_document)' : t };
+          out.selection = { fromLine: lineA.number, toLine: lineB.number, text: clip(t, 6000) };
         }
         const outline = outlineOf(content);
         const cur = out.cursor.line;
@@ -395,13 +487,10 @@ registerTool({
         if (failed.length) out.cellsWithErrors = failed.slice(0, 5);
       }
     }
-    try {
-      const { problems } = await import('../solid/stores/problemsStore.js');
-      const list = problems() || [];
-      if (list.length) out.problems = list.slice(0, 12).map((p) => `${p.severity || p.level || ''} ${p.file ? `${String(p.file).split(/[\\/]/).pop()}:` : ''}${p.line || ''} ${p.message || p.text || ''}`.trim());
-    } catch (_) { /* none */ }
-    const avisos = (String(state.lastLog || '').match(/===== Avisos de Pyx =====[\s\S]*?\n\n/) || [''])[0].trim();
-    if (avisos) out.pyxWarnings = avisos.slice(0, 2000);
+    const list = await problemLines(12);
+    if (list.length) out.problems = list;
+    const avisos = pyxWarnings();
+    if (avisos) out.pyxWarnings = clip(avisos, 2000);
     return text(out);
   },
 });
@@ -417,7 +506,7 @@ registerTool({
     if (!log) return text('No hay registro: todavía no se ha compilado (usa compile).');
     let lines = log.split('\n');
     if (errs) {
-      const avisosBlock = (log.match(/===== Avisos de Pyx =====[\s\S]*?\n\n/) || [''])[0];
+      const avisosBlock = pyxWarnings();
       lines = log.replace(avisosBlock, '').split('\n');
       const keep = new Set();
       lines.forEach((l, i) => {
@@ -425,7 +514,7 @@ registerTool({
       });
       const picked = [...keep].sort((a, b) => a - b).map((i) => lines[i]);
       if (!picked.length && !avisosBlock) return text('Sin errores en el registro.');
-      lines = [avisosBlock.trim(), ...picked].filter(Boolean);
+      lines = [avisosBlock, ...picked].filter(Boolean);
     }
     if (grep) { const g = grep.toLowerCase(); lines = lines.filter((l) => l.toLowerCase().includes(g)); }
     if (tail) lines = lines.slice(-Math.max(1, tail));
@@ -454,16 +543,12 @@ registerTool({
   title: 'Señalar una línea',
   description: 'Lleva tu cursor (visible para la persona, con tu nombre) a una línea de un documento y, si quieres, deja una nota breve junto a él («aquí falta la unidad»). Úsala para señalar dónde está un error o lo que vas a cambiar.',
   inputSchema: { type: 'object', properties: { path: { type: 'string' }, line: { type: 'integer' }, note: { type: 'string' }, reveal: { type: 'boolean', description: 'Llevar también la vista de la persona a esa línea' } }, required: ['line'] },
-  async run({ path, line, note, reveal }) {
+  async run({ path, line, note, reveal }, who) {
     const d = await targetDoc(path);
-    const content = await docText(d);
-    const lines = content.split('\n');
+    const lines = (await docText(d)).split('\n');
     const ln = Math.max(1, Math.min(lines.length, line));
-    let pos = 0;
-    for (let k = 0; k < ln - 1; k++) pos += lines[k].length + 1;
     const { moveAiCaret } = await import('../editor/setup.js');
-    const who = callerInfo();
-    moveAiCaret(d.id, pos, note ? { ...who, name: `${who.name} · ${String(note).slice(0, 80)}` } : who);
+    moveAiCaret(d.id, lineStart(lines, ln), note ? { ...who, name: `${who.name} · ${String(note).slice(0, 80)}` } : who);
     if (reveal) {
       try { (await import('../ai/marks-commands.js')).locateAi(); } catch (_) { /* no view */ }
     }
@@ -555,22 +640,20 @@ registerTool({
 let started = false;
 /** Answer the calls mcp.rs passes on (once, at start-up). */
 export function startMcpBridge() {
-  if (started || !isTauri()) return;
+  if (started || !isTauri()) return undefined;
   started = true;
   // the tools, for the stdio bridge to answer «tools/list» while Pyx is
   // closed (the AI app sees them before Pyx opens)
   invoke('mcp_cache_tools', { tools: listTools() }).catch(() => {});
-  onAppEvent('mcp:call', async (msg) => {
+  return onAppEvent('mcp:call', async (msg) => {
     const { id, method, params, client } = msg || {};
     let result;
     try {
       if (method === 'tools/list') result = { tools: listTools() };
       else if (method === 'tools/call') {
-        const tool = TOOLS.get(params && params.name);
-        if (!tool) throw new Error(`Herramienta desconocida: ${params && params.name}`);
-        state.mcpActivity = `${client ? `${client} · ` : ''}${tool.title || tool.name}…`;
-        const content = await callTool(tool.name, params && params.arguments, client || 'IA');
-        result = { content };
+        const { name, arguments: args } = params || {};
+        state.mcpActivity = `${client ? `${client} · ` : ''}${TOOLS.get(name)?.title || name}…`;
+        result = { content: await callTool(name, args, client || 'IA') };
       } else throw new Error(`Método no admitido: ${method}`);
     } catch (e) {
       result = method === 'tools/call'

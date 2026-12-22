@@ -35,12 +35,12 @@ export { marksShown };
 // bar and the commands): bumps when marks come or go.
 const [aiTick, setAiTick] = createSignal(0);
 export { aiTick };
-let lastBump = 0;
+let bumping = false;
 function bump() {
-  const now = Date.now();
-  if (now - lastBump < 50) { queueMicrotask(() => setAiTick((n) => n + 1)); return; }
-  lastBump = now;
-  setAiTick((n) => n + 1);
+  // after the transaction: whoever listens reads the new state, not the old
+  if (bumping) return;
+  bumping = true;
+  queueMicrotask(() => { bumping = false; setAiTick((n) => n + 1); });
 }
 
 let nextId = 1;

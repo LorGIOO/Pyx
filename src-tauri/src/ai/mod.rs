@@ -11,13 +11,12 @@
 //! * Local AI services (Ollama, LM Studio's server, Jan, llama.cpp, vLLM,
 //!   KoboldCpp, GPT4All, LocalAI…): found by asking the usual local ports for
 //!   their models (OpenAI-compatible `/v1/models`). Pyx chats with them itself
-//!   (js/ai/local-chat.js) through `http_stream`, a small HTTP client — the
-//!   page cannot reach http://localhost (CSP) and some servers send no CORS.
+//!   (js/ai/transport.js) through `http_stream`, and with any provider on the
+//!   internet: the page cannot reach http://localhost (CSP), and many servers
+//!   refuse requests from a page (CORS).
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;

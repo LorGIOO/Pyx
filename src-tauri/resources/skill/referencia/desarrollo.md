@@ -82,10 +82,11 @@ src-tauri/python/kernel/    el kernel en capítulos numerados que se unen en un 
                             privados (01), módulo pyx (02), _fmt de \py (05), cuadernos (07, 08), handcalcs, restauración de estado, read tracking)
 js/mcp/tools.js             herramientas del servidor MCP (callTool(name, args, quién)); el servidor es
                             src-tauri/src/mcp.rs (HTTP + puente stdio que abre Pyx si está cerrado)
-src-tauri/src/ai.rs         conector: escribe Pyx en la config de cada app de IA, la abre/cierra,
+src-tauri/src/ai/           conector: escribe Pyx en la config de cada app de IA, la abre/cierra,
                             sondea servidores locales (/v1/models) y hace el streaming HTTP del chat
-js/ai/                      catalog (apps), connector (servidor, conectar y abrir), chat (bucle
-                            OpenAI con tool calling), chat-store, marks-commands, diff (por líneas)
+js/ai/                      catalog (apps), connector (servidor, conectar y abrir), transport (peticiones,
+                            formato OpenAI y el nativo de Ollama, errores), chat (bucle de
+                            herramientas; también lo usa Word), chat-store, marks-commands, diff (por líneas)
 js/editor/ai-marks.js       cursor y marcas de la IA (StateField: se mapean con las ediciones del
                             usuario); setup.js: applyAiChanges/acceptAi/revertAi (fuera del historial)
 js/solid/components/AiDialog.jsx, AiChat.jsx   la ventana «Conectar una IA» y el panel de chat

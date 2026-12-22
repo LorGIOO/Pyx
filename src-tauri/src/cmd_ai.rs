@@ -56,8 +56,12 @@ pub(crate) fn ai_launch(id: String, folder: Option<String>) -> Result<bool, Stri
     ai::launch(&id, folder)
 }
 #[tauri::command]
-pub(crate) async fn ai_probe_local(extra: Vec<String>) -> serde_json::Value {
-    tauri::async_runtime::spawn_blocking(move || ai::probe_local(extra)).await.unwrap_or_default()
+pub(crate) async fn ai_probe_local() -> serde_json::Value {
+    ai::probe_local().await
+}
+#[tauri::command]
+pub(crate) async fn ai_models(base: String, key: String) -> Result<Vec<String>, String> {
+    ai::models(&base, &key, std::time::Duration::from_secs(15)).await.map_err(|(_, why)| why)
 }
 #[tauri::command]
 pub(crate) async fn ai_local_installed() -> serde_json::Value {

@@ -44,7 +44,7 @@ fn clients() -> &'static Mutex<HashMap<String, String>> {
 /// What every assistant is told about Pyx when it connects.
 const INSTRUCTIONS: &str = "Pyx es un editor LaTeX con celdas de Python tipo Jupyter (documentos .pltx) que compila a PDF; también lee Excel con \\hoja y \\celda. Trabajas DENTRO de la app, a la vez que la persona: tus cambios se ven al momento, con tu cursor y marcados para que los acepte o revierta. Forma de trabajar: 1) pyx_context: qué documento tiene abierto, la línea del cursor, el TEXTO SELECCIONADO, la celda y la sección donde está, los errores de la última compilación. 2) Antes de escribir Pyx por primera vez, pyx_guide (resumen; luego sintaxis o funciones si hace falta): reglas que evitan errores (imports en las celdas, raw strings, \\py evaluado al final). 3) Lee el documento entero con read_document para entender el contexto, y cambia SOLO lo que se pide con edit_document (texto exacto); si te piden mejorar lo seleccionado, edita esas líneas y nada más. 4) Compila con compile y comprueba: get_problems, get_log (errors_only) y list_cells te dicen qué falló y dónde; señala con point_at y corrige. 5) pyx_app dice dónde están el manual, los ejemplos y la carpeta de configuración (ajustes, tema, plantillas, macros), que también puedes leer y, si te lo piden, editar. Responde en el idioma de la persona.";
 
-const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub fn set_app(app: tauri::AppHandle) {
     let _ = APP.set(app);
@@ -95,6 +95,9 @@ pub fn start(port: u16, token: String) -> Result<u16, String> {
     let gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let _ = std::fs::create_dir_all(crate::config::user_dir());
     let _ = std::fs::write(door_file(), json!({ "port": port, "token": token }).to_string());
+    // the token is this user's alone
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(door_file(), std::os::unix::fs::PermissionsExt::from_mode(0o600));
     listener.set_nonblocking(true).ok();
     std::thread::spawn(move || {
         while RUNNING.load(Ordering::SeqCst) && GENERATION.load(Ordering::SeqCst) == gen {
@@ -148,37 +151,21 @@ fn ask_app(method: &str, params: Value, client: &str) -> Result<Value, String> {
 }
 
 /// One JSON-RPC message → its answer (None for a notification).
-#[allow(dead_code)]
-pub fn dispatch(msg: &Value) -> Option<Value> {
-    dispatch_in(msg, "")
-}
-
-/// The same, knowing the session (so a tool call carries its app's name).
-pub fn dispatch_in(msg: &Value, session: &str) -> Option<Value> {
+/// `session` and `client` say who asks: its name goes with each tool call.
+pub fn dispatch(msg: &Value, session: &str, client: Option<&str>) -> Option<Value> {
     let id = msg.get("id").cloned();
     let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
     id.as_ref()?;
     let result: Result<Value, (i64, String)> = match method {
         "initialize" => {
-            let info = params.get("clientInfo");
-            let name = info.and_then(|i| i.get("title").or_else(|| i.get("name"))).and_then(|n| n.as_str()).unwrap_or("IA");
-            if !session.is_empty() {
-                clients().lock().unwrap().insert(session.to_string(), client_label(name));
-            }
-            let asked = params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOLS[0]);
-            let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] };
-            Ok(json!({
-                "protocolVersion": version,
-                "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "pyx", "title": "Pyx", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": INSTRUCTIONS
-            }))
+            clients().lock().unwrap().insert(session.to_string(), client_of(&params));
+            Ok(welcome(&params))
         }
         "ping" => Ok(json!({})),
         "tools/list" => ask_app("tools/list", params, "").map_err(|e| (-32603, e)),
         "tools/call" => {
-            let who = clients().lock().unwrap().get(session).cloned().unwrap_or_else(|| "IA".into());
+            let who = client.map(String::from).or_else(|| clients().lock().unwrap().get(session).cloned()).unwrap_or_else(|| "IA".into());
             ask_app("tools/call", params, &who).map_err(|e| (-32603, e))
         }
         "resources/list" => Ok(json!({ "resources": [] })),
@@ -189,6 +176,22 @@ pub fn dispatch_in(msg: &Value, session: &str) -> Option<Value> {
         Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
         Err((code, m)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": m } }),
     })
+}
+
+/// The answer to «initialize».
+fn welcome(params: &Value) -> Value {
+    let asked = params["protocolVersion"].as_str().unwrap_or(PROTOCOLS[0]);
+    json!({
+        "protocolVersion": if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] },
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "pyx", "title": "Pyx", "version": env!("CARGO_PKG_VERSION") },
+        "instructions": INSTRUCTIONS
+    })
+}
+
+fn client_of(params: &Value) -> String {
+    let info = &params["clientInfo"];
+    client_label(info["title"].as_str().or(info["name"].as_str()).unwrap_or("IA"))
 }
 
 /// A short, recognisable name for the app («claude-ai» → «Claude»).
@@ -205,7 +208,7 @@ pub fn client_label(raw: &str) -> String {
             return v.to_string();
         }
     }
-    let t: String = raw.chars().take(24).collect();
+    let t: String = raw.chars().filter(|c| !c.is_control()).take(24).collect();
     if t.trim().is_empty() { "IA".into() } else { t }
 }
 
@@ -265,7 +268,10 @@ fn handle(stream: TcpStream, token: &str) -> std::io::Result<()> {
     }
     match method.as_str() {
         "GET" => return respond(&mut out, 405, "Method Not Allowed", "", "Allow: POST, DELETE\r\n"),
-        "DELETE" => return respond(&mut out, 200, "OK", "", ""),
+        "DELETE" => {
+            clients().lock().unwrap().remove(headers.get("mcp-session-id").map_or("", |s| s));
+            return respond(&mut out, 200, "OK", "", "");
+        }
         "POST" => {}
         _ => return respond(&mut out, 405, "Method Not Allowed", "", "Allow: POST\r\n"),
     }
@@ -279,13 +285,14 @@ fn handle(stream: TcpStream, token: &str) -> std::io::Result<()> {
         return respond(&mut out, 400, "Bad Request", &json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "JSON no válido" } }).to_string(), "");
     };
     let session = headers.get("mcp-session-id").cloned().unwrap_or_else(|| new_token()[..32].to_string());
+    let client = headers.get("x-pyx-client").map(|s| s.as_str());
     let extra = format!("Mcp-Session-Id: {session}\r\n");
     let answer = match &msg {
         Value::Array(list) => {
-            let v: Vec<Value> = list.iter().filter_map(|m| dispatch_in(m, &session)).collect();
+            let v: Vec<Value> = list.iter().filter_map(|m| dispatch(m, &session, client)).collect();
             if v.is_empty() { None } else { Some(Value::Array(v)) }
         }
-        one => dispatch_in(one, &session),
+        one => dispatch(one, &session, client),
     };
     match answer {
         Some(a) => respond(&mut out, 200, "OK", &a.to_string(), &extra),
@@ -300,25 +307,23 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 /* ---------------- the stdio door (`Pyx --mcp-stdio`) ---------------- */
 
 /// POST one message to the running server; the answer body ('' for 202).
-fn post(port: u16, token: &str, session: &mut Option<String>, body: &str) -> Result<String, String> {
+/// `client`: the assistant's name, with every message, so a Pyx opened later
+/// knows it too.
+fn post(port: u16, token: &str, client: &str, body: &str) -> Result<String, String> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|_| "Pyx no está abierto, o su servidor MCP está apagado (Pyx → Inicio → Conectar IA).".to_string())?;
     s.set_read_timeout(Some(Duration::from_secs(320))).ok();
-    let sid = session.as_ref().map(|x| format!("Mcp-Session-Id: {x}\r\n")).unwrap_or_default();
-    write!(s, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nAuthorization: Bearer {token}\r\n{sid}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).map_err(|e| e.to_string())?;
+    write!(s, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nAuthorization: Bearer {token}\r\nX-Pyx-Client: {client}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
     s.read_to_end(&mut raw).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&raw).to_string();
     let (head, rest) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
-    for h in head.lines() {
-        if let Some(v) = h.strip_prefix("Mcp-Session-Id:").or_else(|| h.strip_prefix("mcp-session-id:")) {
-            *session = Some(v.trim().to_string());
-        }
+    match head.split_whitespace().nth(1).unwrap_or("") {
+        "200" | "202" => Ok(rest.to_string()),
+        "401" => Err("El token guardado no coincide: abre Pyx → Inicio → Conectar IA y vuelve a conectar la aplicación.".into()),
+        // never silence: the assistant would wait for ever
+        "" => Err("Pyx se cerró antes de responder. Vuelve a intentarlo.".into()),
+        code => Err(format!("Pyx rechazó la petición ({code}).")),
     }
-    let status = head.split_whitespace().nth(1).unwrap_or("");
-    if status == "401" {
-        return Err("El token guardado no coincide: abre Pyx → Inicio → Conectar IA y vuelve a conectar la aplicación.".into());
-    }
-    Ok(rest.to_string())
 }
 
 fn read_door() -> Option<(u16, String)> {
@@ -349,63 +354,43 @@ const CLOSED: &str = "Pyx no está abierto, o el conector de IA está desactivad
 pub fn stdio_bridge() {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
-    let mut session: Option<String> = None;
-    let mut last_init: Option<String> = None;
+    let mut client = String::from("IA");
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
+        let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+        let method = msg["method"].as_str().unwrap_or("");
+        if method == "initialize" {
+            client = client_of(&msg["params"]);
         }
-        let msg: Value = match serde_json::from_str(&line) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("").to_string();
         let mut door = read_door();
         if door.is_none() && method == "tools/call" {
             door = open_pyx_and_wait();
         }
-        // a new Pyx: its server has never seen this client
-        if door.is_some() && session.is_none() && method != "initialize" {
-            if let Some(init) = &last_init {
-                if let Some((port, token)) = &door {
-                    let _ = post(*port, token, &mut session, init);
-                }
-            }
-        }
-        if method == "initialize" {
-            last_init = Some(line.clone());
-        }
         let answer = match door {
-            Some((port, token)) => post(port, &token, &mut session, &line),
+            Some((port, token)) => post(port, &token, &client, &line),
             None => Err(CLOSED.to_string()),
         };
-        match answer {
-            Ok(body) if !body.trim().is_empty() => {
+        match (answer, msg.get("id")) {
+            (Ok(body), _) if !body.trim().is_empty() => {
                 let _ = writeln!(stdout, "{}", body.trim());
             }
-            Ok(_) => {}
-            Err(e) => {
-                if let Some(id) = msg.get("id") {
-                    // initialize must still succeed, or the client gives up
-                    // before the user can open Pyx; the tools then say why
-                    let ans = if msg.get("method").and_then(|m| m.as_str()) == Some("initialize") {
-                        {
-                        let asked = msg.pointer("/params/protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOLS[0]);
-                        let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] };
-                        json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": version, "capabilities": { "tools": { "listChanged": false } }, "serverInfo": { "name": "pyx", "title": "Pyx", "version": env!("CARGO_PKG_VERSION") }, "instructions": INSTRUCTIONS } })
-                    }
-                    } else if msg.get("method").and_then(|m| m.as_str()) == Some("tools/list") {
-                        // the list Pyx gave last time: the assistant sees the tools, and
-                        // the first call opens Pyx
-                        let tools = std::fs::read_to_string(tools_file()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_else(|| json!([]));
-                        json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } })
-                    } else {
-                        json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": e } })
-                    };
-                    let _ = writeln!(stdout, "{ans}");
-                }
+            (Err(e), Some(id)) => {
+                let result = match method {
+                    // must succeed, or the client gives up before the person can
+                    // open Pyx; the tools then say why
+                    "initialize" => Ok(welcome(&msg["params"])),
+                    // the list Pyx gave last time: the assistant sees the tools, and
+                    // the first call opens Pyx
+                    "tools/list" => Ok(json!({ "tools": std::fs::read_to_string(tools_file()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_else(|| json!([])) })),
+                    _ => Err(e),
+                };
+                let ans = match result {
+                    Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+                    Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": e } }),
+                };
+                let _ = writeln!(stdout, "{ans}");
             }
+            _ => {}
         }
         let _ = stdout.flush();
     }
@@ -433,11 +418,11 @@ mod tests {
 
     #[test]
     fn initialize_and_unknown_methods() {
-        let r = dispatch(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
+        let r = dispatch(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } }), "s", None).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(r["result"]["serverInfo"]["name"], "pyx");
-        assert!(dispatch(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
-        let e = dispatch(&json!({ "jsonrpc": "2.0", "id": 2, "method": "nada" })).unwrap();
+        assert!(dispatch(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), "s", None).is_none());
+        let e = dispatch(&json!({ "jsonrpc": "2.0", "id": 2, "method": "nada" }), "s", None).unwrap();
         assert_eq!(e["error"]["code"], -32601);
     }
 
@@ -463,6 +448,12 @@ mod tests {
         let note = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
         let acc = raw(port, &format!("POST /mcp HTTP/1.1\r\nAuthorization: Bearer secreto\r\nContent-Length: {}\r\n\r\n{note}", note.len()));
         assert!(acc.starts_with("HTTP/1.1 202"), "{acc}");
+        // the stdio door: an answer, silence for a notification, and a reason
+        // when it is refused
+        assert!(post(port, "secreto", "Claude", body).unwrap().contains("serverInfo"));
+        assert_eq!(post(port, "secreto", "Claude", note).unwrap(), "");
+        assert!(post(port, "otro", "Claude", body).unwrap_err().contains("token"));
+        assert!(post(port, "secreto", "Claude", "{ roto").unwrap_err().contains("400"));
         stop();
     }
 }

@@ -48,6 +48,11 @@ pub(crate) fn first_existing(list: &[PathBuf]) -> Option<PathBuf> {
     list.iter().find(|p| p.exists()).cloned()
 }
 
+/// Pyx itself. An AppImage runs from a folder that changes every time: its
+/// own file is the one that lasts.
 pub(crate) fn exe() -> String {
+    if let Ok(image) = std::env::var("APPIMAGE") {
+        return image;
+    }
     std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| "Pyx".into())
 }

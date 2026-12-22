@@ -463,7 +463,7 @@ body.ft-dragging, body.ft-dragging * { cursor: grabbing !important; }
 .aichat-hint { margin: 4px 0 0; font-size: 11px; color: var(--theme-text-secondary); line-height: 1.4; }
 .aichat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .aichat-empty { color: var(--theme-text-secondary); line-height: 1.5; font-size: 12px; }
-.aichat-empty a { color: var(--theme-accent); }
+.aichat-empty a, .aichat-label a { color: var(--theme-accent); }
 .aichat-msg { padding: 6px 9px; border-radius: 8px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; user-select: text; }
 .aichat-user { align-self: flex-end; max-width: 88%; background: var(--theme-accent); color: #fff; border-bottom-right-radius: 2px; }
 .aichat-assistant { align-self: stretch; background: var(--theme-panel-bg); border: 1px solid var(--theme-border); border-bottom-left-radius: 2px; }
@@ -474,6 +474,9 @@ body.ft-dragging, body.ft-dragging * { cursor: grabbing !important; }
 .aichat-toolcall.is-ok .aichat-toolicon { color: #16a34a; }
 .aichat-toolcall.is-error .aichat-toolicon { color: #dc2626; }
 .aichat-toolcall.is-run .aichat-toolicon { color: var(--theme-accent); animation: aichat-spin 1s linear infinite; }
+.aichat-msg > .ctl-btn { display: block; margin-top: 6px; }
+.aichat-msg code { font-family: "Cascadia Code", Consolas, monospace; font-size: .92em; }
+.aichat-code { margin: 6px 0 4px; padding: 6px 8px; overflow-x: auto; background: var(--theme-bg); border: 1px solid var(--theme-border); border-radius: 4px; font: 11.5px/1.45 "Cascadia Code", Consolas, monospace; white-space: pre; user-select: text; }
 @keyframes aichat-spin { to { transform: rotate(360deg); } }
 .aichat-typing { display: flex; gap: 4px; padding: 6px 4px; }
 .aichat-typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--theme-text-secondary); animation: aichat-dot 1.2s infinite ease-in-out; }

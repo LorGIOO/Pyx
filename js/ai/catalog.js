@@ -64,3 +64,13 @@ export const LOCAL_DOWNLOADS = [
   { id: 'lmstudio', name: 'LM Studio', url: 'https://lmstudio.ai/download' },
   { id: 'jan', name: 'Jan', url: 'https://jan.ai/download' },
 ];
+
+// Providers on the internet, used with the person's own key (`url`: where to
+// get it).
+export const PROVIDERS = [
+  { name: 'Claude', base: 'https://api.anthropic.com/v1', url: 'https://console.anthropic.com/settings/keys' },
+  { name: 'OpenAI', base: 'https://api.openai.com/v1', url: 'https://platform.openai.com/api-keys' },
+  { name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', url: 'https://aistudio.google.com/apikey' },
+  { name: 'Mistral', base: 'https://api.mistral.ai/v1', url: 'https://console.mistral.ai/api-keys' },
+  { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', url: 'https://openrouter.ai/keys' },
+];

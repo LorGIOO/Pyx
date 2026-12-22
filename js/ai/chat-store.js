@@ -2,25 +2,47 @@
 // it lives here, not in the component, so closing the panel or switching
 // tabs keeps it.
 import { createSignal } from 'solid-js';
-import { createStore, produce } from 'solid-js/store';
+import { createStore } from 'solid-js/store';
 import { state } from '../core/state.js';
 import { general, setGeneral } from '../solid/stores/settingsStore.js';
-import { lang as getLang } from '../core/i18n.js';
+import { lang as getLang, t } from '../core/i18n.js';
 import { runTurn, SYSTEM } from './chat.js';
+import { explainError } from './transport.js';
 
-// What the panel shows: { role: 'user'|'assistant'|'tool'|'error'|'note', text, name?, state? }
+// What the panel shows: { role: 'user'|'assistant'|'tool'|'error'|'note', text, name?, state?, retry? }
 const [items, setItems] = createStore([]);
 export { items };
 const [busy, setBusy] = createSignal(false);
 export { busy };
+// What is being written to the AI: here, so it survives a closed panel and
+// the editor's menu can start a request.
+const [draft, setDraft] = createSignal('');
+export { draft, setDraft };
 let history = [];
 let controller = null;
+const add = (it) => { setItems(items.length, it); return items.length - 1; };
 
-/** Open the «IA» panel. */
-export function openAiChat() { state.sidePanelTab = 'ai'; }
+/** Open the «IA» panel, with `text` already written if given. */
+export function openAiChat(text) {
+  if (text) setDraft(text);
+  state.sidePanelHidden = false;
+  state.sidePanelTab = 'ai';
+}
+
+/* ---------------- the model ---------------- */
 
 export const chatConfig = () => general.aiChat || {};
-export const setChatConfig = (patch) => setGeneral({ aiChat: { ...chatConfig(), ...patch } });
+/** The key saved for an address: each provider has its own, and one never
+ *  gets another's. */
+export const keyFor = (base) => {
+  const c = chatConfig();
+  return c.keys?.[base] ?? (base === c.base ? c.key || '' : '');
+};
+/** Use a model from now on: {base, model, label, key?, ctx?, think?}. */
+export function setModel({ base, model, label, key = keyFor(base), ctx = 0, think = false }) {
+  const { keys, key: old, base: before } = chatConfig();
+  setGeneral({ aiChat: { base, model, label, key, ctx, think, keys: { ...(old ? { [before]: old } : {}), ...keys, [base]: key } } });
+}
 /** The AI's name, for its caret and marks («Ollama · qwen2.5»). */
 export const chatName = () => {
   const c = chatConfig();
@@ -28,83 +50,105 @@ export const chatName = () => {
   return c.label ? `${c.label.split(' ')[0]}${m ? ` · ${m}` : ''}` : (m || 'IA');
 };
 
+/* ---------------- the conversation ---------------- */
+
 export function clearChat() {
   stopChat();
   history = [];
   setItems([]);
 }
 export function stopChat() {
-  if (controller) controller.abort();
-  controller = null;
-  setBusy(false);
+  if (!controller) return;
+  controller.abort();
+  // what the AI left running stops with it
+  const at = items.findLastIndex((x) => x.role === 'tool' && x.state === 'run');
+  if (at < 0) return;
+  setItems(at, 'state', 'error');
+  const { name } = items[at];
+  if (name === 'run_python') import('../editor/cell-runner.js').then((m) => m.interruptKernel());
+  if (name === 'compile') import('../compile/compiler.js').then((m) => m.cancelCompile());
 }
 
-/** What the person has in front of them, appended to each message (they do
- *  not see it): document, cursor, selection, cell, section, errors. */
-async function contextNote(en) {
+/** What the person has in front of them, for the message being sent (they do
+ *  not see it): document, cursor, selection, cell, section, errors, and the
+ *  text itself (around the cursor, if it is long): small models then change
+ *  it at once instead of losing themselves looking for it. */
+async function contextNote() {
   try {
     const { callTool } = await import('../mcp/tools.js');
-    const res = await callTool('pyx_context', {});
-    const ctx = JSON.parse(res[0].text);
-    delete ctx.outline; delete ctx.openDocuments;
-    if (ctx.cell) { delete ctx.cell.headerLine; delete ctx.cell.endLine; }
-    let s = JSON.stringify(ctx);
-    if (s.length > 8000) s = s.slice(0, 8000) + '…';
-    return `\n\n[${en ? 'Pyx context (automatic)' : 'Contexto de Pyx (automático)'}: ${s}]`;
+    const { outline, ...ctx } = JSON.parse((await callTool('pyx_context'))[0].text);
+    const app = `[${t('Contexto de Pyx (automático)', 'Pyx context (automatic)')}: ${JSON.stringify(ctx).slice(0, 8000)}]\n\n`;
+    const request = `[${t('Petición', 'Request')}]\n`;
+    if (!ctx.active) return app + request;
+    const long = ctx.active.lines > 150, line = ctx.cursor?.line || 1;
+    const [near] = await callTool('read_document', { numbered: false, ...(long ? { from_line: line - 60, to_line: line + 60 } : {}) });
+    return `${app}[${long ? t('Texto del documento cerca del cursor', 'Document text near the cursor') : t('Texto del documento', 'Document text')}]\n${near.text.slice(0, 8000)}\n\n${request}`;
   } catch (_) {
     return '';
   }
 }
 
+// What a model must know to write Pyx: these parts of the guide bundled with
+// the app. The rest is for assistants of another kind, and a small model has
+// little memory (pyx_guide gives it if needed).
+const GUIDE_PARTS = /^## (Reglas de oro|Sintaxis esencial|Lo que solo llega al PDF)/;
+async function instructions() {
+  const { readGuide } = await import('../mcp/tools.js');
+  const guide = await readGuide('resumen').catch(() => null);
+  const parts = (guide || '').split(/^(?=## )/m).filter((p) => GUIDE_PARTS.test(p));
+  return [SYSTEM(getLang()), ...parts].join('\n\n');
+}
+
 export async function sendChat(text) {
   const c = chatConfig();
-  if (!text.trim() || busy()) return;
-  if (!c.base || !c.model) {
-    setItems(items.length, { role: 'error', text: getLang() === 'en' ? 'Choose a model first (Settings above).' : 'Elige primero un modelo (Ajustes, arriba).' });
-    return;
-  }
-  const en = getLang() === 'en';
-  if (!history.length) {
-    // The first message of a conversation: the model studies Pyx before
-    // answering — the guide bundled with the app (resources/skill: the golden
-    // rules and the essential syntax), so it does not invent the syntax.
-    let guide = null;
-    try { guide = await (await import('../mcp/tools.js')).readGuide('resumen'); } catch (_) { guide = null; }
-    history.push({
-      role: 'system',
-      content: SYSTEM(getLang()) + (guide
-        ? `\n\n${en ? '# Pyx guide (study it before answering; pyx_guide gives the rest)' : '# Guía de Pyx (estúdiala antes de responder; pyx_guide da el resto)'}\n\n${guide.replace(/^---[\s\S]*?---\n/, '')}`
-        : ''),
-    });
-    if (guide) setItems(items.length, { role: 'note', text: en ? 'The AI has read the Pyx guide (syntax, rules and functions) before answering.' : 'La IA ha leído la guía de Pyx (sintaxis, reglas y funciones) antes de responder.' });
-  }
-  history.push({ role: 'user', content: text + (await contextNote(en)) });
-  setItems(items.length, { role: 'user', text });
+  if (!text.trim() || busy() || !c.model) return false;
+  const conversation = history;
+  const stop = controller = new AbortController();
+  const live = () => conversation === history && !stop.signal.aborted;
   setBusy(true);
-  controller = new AbortController();
+  add({ role: 'user', text });
   let cur = -1; // the assistant item being written
+  const msg = { role: 'user', content: text };
   try {
+    if (!conversation.length) conversation.push({ role: 'system', content: await instructions() });
+    msg.content = await contextNote() + text;
+    conversation.push(msg);
     await runTurn({
-      base: c.base, model: c.model, apiKey: c.key || '', messages: history, name: chatName(), signal: controller.signal,
+      base: c.base, model: c.model, apiKey: c.key || '', ctx: c.ctx, think: c.think, messages: conversation, name: chatName(), signal: stop.signal,
       cb: {
         onStart: () => { cur = -1; },
-        onText: (t) => {
-          if (cur < 0) { cur = items.length; setItems(cur, { role: 'assistant', text: '' }); }
-          setItems(cur, 'text', t);
+        onText: (x) => {
+          if (!live()) return;
+          if (cur < 0) cur = add({ role: 'assistant', text: x });
+          else setItems(cur, 'text', x);
         },
-        onTool: (ev) => {
-          const at = items.findIndex((x) => x.role === 'tool' && x.callId === ev.id);
-          if (at < 0) setItems(items.length, { role: 'tool', callId: ev.id, name: ev.name, args: ev.args, state: ev.state });
-          else setItems(produce((arr) => { arr[at].state = ev.state; arr[at].result = ev.result; }));
-          cur = -1;
+        onTool: ({ id, name, args, state: st, result }) => {
+          if (!live()) return;
+          const at = items.findIndex((x) => x.callId === id);
+          if (at < 0) add({ role: 'tool', callId: id, name, args, state: st, result });
+          else setItems(at, { state: st, result });
         },
-        onNoTools: () => setItems(items.length, { role: 'note', text: getLang() === 'en' ? 'This model cannot use tools: it can answer, but not edit or compile. Try qwen2.5, llama3.1, mistral-nemo…' : 'Este modelo no sabe usar herramientas: puede responder, pero no editar ni compilar. Prueba qwen2.5, llama3.1, mistral-nemo…' }),
+        onNote: (x) => live() && add({ role: 'note', text: x }),
+        onNoTools: () => live() && add({ role: 'note', text: t('Este modelo no sabe usar herramientas: responde, pero no edita ni compila. Puedes insertar tú su código con un botón, o elegir otro modelo (qwen3, gpt-oss, llama3.1…).', 'This model cannot use tools: it answers, but does not edit or compile. You can insert its code with a button, or choose another model (qwen3, gpt-oss, llama3.1…).') }),
       },
     });
   } catch (e) {
-    setItems(items.length, { role: 'error', text: String((e && e.message) || e) });
+    if (live()) add({ role: 'error', text: explainError(e), retry: text });
   } finally {
-    controller = null;
-    setBusy(false);
+    // the context was of that moment: only the last message carries it
+    msg.content = text;
+    if (conversation.at(-1) === msg) conversation.pop(); // never answered
+    if (controller === stop) { controller = null; setBusy(false); }
   }
+  return true;
+}
+/** Send again a message that failed. */
+export function retryChat(item) {
+  const at = items.indexOf(item);
+  const text = item.retry;
+  // from its bubble on
+  const from = items.findLastIndex((x, i) => i < at && x.role === 'user' && x.text === text);
+  if (busy() || from < 0) return;
+  setItems((list) => list.slice(0, from));
+  sendChat(text);
 }

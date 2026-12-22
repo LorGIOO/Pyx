@@ -23,7 +23,7 @@ pub(crate) fn json_key(format: Format) -> &'static str {
 /// The text of a JSON configuration with Pyx added (or `None` to remove it),
 /// every other server and setting kept.
 pub fn json_with_pyx(old: Option<&str>, format: Format, command: Option<&str>) -> Result<String, String> {
-    let mut cfg: Value = match old.map(str::trim) {
+    let mut cfg: Value = match old.map(|t| t.trim_start_matches('\u{feff}').trim()) {
         Some(t) if !t.is_empty() => serde_json::from_str(t).map_err(|e| format!("El archivo no es JSON válido ({e}): no lo toco."))?,
         _ => json!({}),
     };
@@ -45,8 +45,9 @@ pub fn json_with_pyx(old: Option<&str>, format: Format, command: Option<&str>) -
     serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())
 }
 
-pub(crate) fn json_has_pyx(text: &str, format: Format) -> bool {
-    serde_json::from_str::<Value>(text).ok().and_then(|v| v.get(json_key(format)).and_then(|s| s.get("pyx")).cloned()).is_some()
+/// Is Pyx there, and is it the one at `command`? (One that moved is not.)
+pub(crate) fn json_has_pyx(text: &str, format: Format, command: &str) -> bool {
+    serde_json::from_str::<Value>(text).is_ok_and(|v| v[json_key(format)]["pyx"]["command"] == command)
 }
 
 pub(crate) fn toml_str(s: &str) -> String {
@@ -55,9 +56,9 @@ pub(crate) fn toml_str(s: &str) -> String {
 
 /// Is this line the header of Pyx's table (or one of its sub-tables)?
 pub(crate) fn toml_is_pyx_header(line: &str) -> bool {
-    let t = line.trim();
-    let t = t.trim_start_matches('[').trim_end_matches(']').trim();
-    t == "mcp_servers.pyx" || t.starts_with("mcp_servers.pyx.") || t == "mcp_servers.\"pyx\""
+    // without the quotes a name may carry, nor a comment after the bracket
+    let name: String = line.trim().trim_start_matches('[').split(']').next().unwrap_or("").chars().filter(|c| !matches!(c, '"' | '\'' | ' ')).collect();
+    name == "mcp_servers.pyx" || name.starts_with("mcp_servers.pyx.")
 }
 
 /// config.toml without Pyx's table.
@@ -93,8 +94,8 @@ pub fn toml_with_pyx(text: &str, command: &str) -> String {
     s
 }
 
-pub(crate) fn toml_has_pyx(text: &str) -> bool {
-    text.lines().any(|l| l.trim_start().starts_with('[') && toml_is_pyx_header(l))
+pub(crate) fn toml_has_pyx(text: &str, command: &str) -> bool {
+    text.lines().any(|l| l.trim_start().starts_with('[') && toml_is_pyx_header(l)) && text.contains(&toml_str(command))
 }
 
 pub(crate) fn write_file(file: &Path, text: &str) -> Result<(), String> {
@@ -108,9 +109,15 @@ pub(crate) fn write_file(file: &Path, text: &str) -> Result<(), String> {
             let _ = std::fs::copy(file, &bak);
         }
     }
-    let tmp = PathBuf::from(format!("{}.pyx-tmp", file.display()));
+    // the file a link points to (dotfiles), with its own permissions: these
+    // files hold keys
+    let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let tmp = PathBuf::from(format!("{}.pyx-tmp", real.display()));
     std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", file.display()))?;
-    std::fs::rename(&tmp, file).map_err(|e| {
+    if let Ok(m) = std::fs::metadata(&real) {
+        let _ = std::fs::set_permissions(&tmp, m.permissions());
+    }
+    std::fs::rename(&tmp, &real).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("{}: {e}", file.display())
     })
@@ -124,7 +131,12 @@ pub(crate) fn set_pyx(c: &Client, on: bool) -> Result<Vec<String>, String> {
         if i > 0 && !f.parent().map(|p| p.exists()).unwrap_or(false) {
             continue;
         }
-        let old = std::fs::read_to_string(f).ok();
+        // a file that is there but cannot be read is not an empty one
+        let old = match std::fs::read_to_string(f) {
+            Ok(t) => Some(t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("{}: {e}. No lo toco.", f.display())),
+        };
         if !on && old.is_none() {
             continue;
         }
@@ -142,11 +154,12 @@ pub(crate) fn set_pyx(c: &Client, on: bool) -> Result<Vec<String>, String> {
 }
 
 pub(crate) fn connected(c: &Client) -> bool {
+    let command = exe();
     c.files.iter().any(|f| {
         std::fs::read_to_string(f)
             .map(|t| match c.format {
-                Format::Toml => toml_has_pyx(&t),
-                fmt => json_has_pyx(&t, fmt),
+                Format::Toml => toml_has_pyx(&t, &command),
+                fmt => json_has_pyx(&t, fmt, &command),
             })
             .unwrap_or(false)
     })

@@ -19,6 +19,8 @@ import { spellInfoAt, addToUserDict, grammarInfoAt, silenceGrammar } from '../..
 import { forEachDiagnostic } from '@codemirror/lint';
 import { showContextMenu } from './ContextMenu.jsx';
 import { aiMarkAt } from '../../ai/marks-commands.js';
+import { aiEnabled } from '../../ai/connector.js';
+import { openAiChat } from '../../ai/chat-store.js';
 import { icons } from './ribbon/icons.js';
 import { setLastArea } from '../stores/previewStore.js';
 import { comboOf } from '../stores/keysStore.js';
@@ -128,6 +130,9 @@ function editorMenu(e) {
   // Python cells are a Pyx (.pltx) capability — hidden for plain .tex.
   if (isPyxDoc(activeDoc())) {
     items.push({ label: t('Nueva celda Python', 'New Python cell'), icon: icons.cell, shortcut: comboOf('calc.newCell'), onClick: () => insertCell() });
+  }
+  if (aiEnabled() && view && !view.state.selection.main.empty) {
+    items.push({ label: t('Pedir a la IA sobre la selección…', 'Ask the AI about the selection…'), icon: icons.ai, onClick: () => openAiChat(t('Con lo seleccionado: ', 'With the selection: ')) });
   }
   const out = detachedPaneOf(activeDoc()?.id);
   items.push({ separator: true }, out

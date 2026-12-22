@@ -34,7 +34,7 @@ function Badge(p) {
 
 function Dialog() {
   const [clients, { refetch }] = createResource(() => listClients().catch(() => []));
-  const [locals, { refetch: reprobe }] = createResource(() => (isTauri() ? invoke('ai_probe_local', { extra: [] }).catch(() => []) : Promise.resolve([])));
+  const [locals, { refetch: reprobe }] = createResource(() => (isTauri() ? invoke('ai_probe_local').catch(() => []) : Promise.resolve([])));
   const [installedLocal] = createResource(() => (isTauri() ? invoke('ai_local_installed').catch(() => []) : Promise.resolve([])));
   const [busy, setBusy] = createSignal('');
   const [msg, setMsg] = createSignal('');
@@ -57,16 +57,16 @@ function Dialog() {
     await invoke('ai_start_local', { id });
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 500));
-      const found = await invoke('ai_probe_local', { extra: [] });
+      const found = await invoke('ai_probe_local');
       if ((found || []).some((f) => f.id === id)) break;
     }
     await reprobe();
     return '';
   });
   const chatWith = async (svc, model) => {
-    setGeneral({ aiChat: { ...(general.aiChat || {}), base: svc.base, model: model || svc.models[0] || '', label: svc.name } });
     setOpen(false);
-    const { openAiChat } = await import('../../ai/chat-store.js');
+    const { openAiChat, setModel } = await import('../../ai/chat-store.js');
+    setModel({ base: svc.base, model, label: svc.name });
     openAiChat();
   };
 
@@ -154,7 +154,7 @@ function Dialog() {
                     <span class="ai-dot" />
                     <b>{svc.name}</b>
                     <span class="ai-local-url">{svc.base.replace(/^http:\/\//, '')}</span>
-                    <Show when={svc.models.length} fallback={<span class="ai-note">{tr('sin modelos cargados', 'no models loaded')}</span>}>
+                    <Show when={svc.models.length} fallback={<span class="ai-note">{svc.needsKey ? tr('pide una clave: ponla en el panel IA → modelo', 'asks for a key: enter it in the AI panel → model') : tr('sin modelos cargados', 'no models loaded')}</span>}>
                       <select class="cfg-select" value={model()} onChange={(e) => setModel(e.target.value)}>
                         <For each={svc.models}>{(m) => <option value={m}>{m}</option>}</For>
                       </select>
@@ -166,8 +166,8 @@ function Dialog() {
             </div>
           </Show>
           <p class="ai-note">{tr(
-            'Cualquier servidor compatible con la API de OpenAI sirve, también remoto (https) con su clave: escríbelo en el panel IA → Ajustes.',
-            'Any server compatible with the OpenAI API works, also a remote one (https) with its key: enter it in the AI panel → Settings.')}</p>
+            'Cualquier servidor compatible con la API de OpenAI sirve, también remoto (https) con su clave: elígelo en el panel IA → modelo (Claude, OpenAI, Gemini… con tu clave).',
+            'Any server compatible with the OpenAI API works, also a remote one (https) with its key: choose it in the AI panel → model (Claude, OpenAI, Gemini… with your key).')}</p>
 
           <details class="ai-advanced">
             <summary>{tr('Avanzado', 'Advanced')}</summary>

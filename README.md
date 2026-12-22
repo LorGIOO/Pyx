@@ -90,7 +90,7 @@ La IA edita el documento mientras tú escribes: ves su cursor con su nombre y lo
 
 **Con tu IA**
 
-Elige Claude, ChatGPT (Codex), Cursor, Copilot… y pulsa un botón: Pyx se configura en esa app y la abre, sin tocar archivos. Con Ollama, LM Studio, Jan o cualquier servidor local compatible con OpenAI, chateas dentro de Pyx. La IA lee y edita tus documentos, compila y ejecuta Python. Se oculta desde Configuración.
+Elige Claude, ChatGPT (Codex), Cursor, Copilot… y pulsa un botón: Pyx se configura en esa app y la abre, sin tocar archivos. Con Ollama, LM Studio, Jan o cualquier servidor compatible con OpenAI, o con tu clave de Claude, OpenAI, Gemini, Mistral u OpenRouter, chateas dentro de Pyx. La IA lee y edita tus documentos, compila y ejecuta Python. Se oculta desde Configuración.
 
 </td><td valign="top">
 

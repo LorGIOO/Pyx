@@ -6,6 +6,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Añadido
 
+- **Chat con IA, también con tu clave**: además de los modelos locales, el
+  chat funciona con Claude, OpenAI, Gemini, Mistral y OpenRouter. Guarda una
+  clave por proveedor y ofrece la lista de modelos.
+- **Pedir a la IA desde el documento**: clic derecho sobre una selección →
+  «Pedir a la IA sobre la selección…», y peticiones rápidas en el chat para
+  mejorar lo seleccionado, arreglar errores, revisar la celda o resumir.
+- **Insertar lo que responde la IA**: cada bloque de código trae «Insertar»,
+  que lo pone en el cursor como un cambio marcado, y «Copiar».
 - **Pestañas en ventanas independientes**: arrastra una pestaña fuera de Pyx (o
   clic derecho → «Abrir en una ventana nueva», `Ctrl+Alt+Mayús+W`, o el botón
   de la cinta *Ver*) y se convierte en una ventana aparte, que puedes llevar a
@@ -63,6 +71,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Mejorado
 
+- **La IA conoce lo que tienes delante**: el chat recibe el texto del
+  documento junto a tu petición, y con Ollama se le reserva memoria
+  suficiente. Antes Ollama recortaba el documento sin avisar y el modelo
+  contestaba a ciegas. La memoria se puede cambiar en los ajustes del chat.
+- **Respuestas mucho más rápidas en Ollama**: el modelo ya no se pasa minutos
+  «pensando» salvo que lo actives.
 - **Exportar a Word, con cualquier estilo y estructura de documento**:
   - **Proyectos repartidos en archivos**: capítulos en carpetas, subarchivos,
     clases y paquetes propios que cargan otros, imágenes con su ruta por
@@ -84,6 +98,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Corregido
 
+- **Errores del chat con IA**: se quedaba bloqueado tras un fallo o al detener
+  una respuesta, repetía la misma acción sin fin y mostraba errores técnicos.
+  Ahora explica qué ha pasado, ofrece «Reintentar» y se detiene al momento,
+  también si la IA estaba ejecutando una celda o compilando.
+- **Ediciones de la IA que fallaban o estropeaban el texto**: órdenes como
+  `\frac` o `\beta` podían llegar rotas, y un espacio distinto impedía el
+  cambio. Ahora se corrigen, y la IA ve cómo ha quedado lo que edita.
+- **Conectar una IA no pierde su configuración**: si el archivo de la otra app
+  no se puede leer, Pyx no lo toca.
 - **El PDF ya no se apaga al abrir un archivo auxiliar**: un `.sty`, un `.bib`,
   un gráfico en `.tex` o `.tikz` o cualquier otro archivo del proyecto dejan el
   PDF del documento en el visor; solo cambia al pasar a otro proyecto. Además,

@@ -37,6 +37,9 @@ flate2 = "1"
 sha2 = "0.11"
 # Excel workbooks for \hoja / \celda (sheets.rs); already in the tree through Tauri.
 quick-xml = "0.42"
+# The chat with AI models (ai/stream.rs), over the system's own TLS; already in
+# the lock file through Tauri.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 
 # Windows: the clipboard read by Pyx itself (lib.rs, clipboard_read_text), so
 # a right-click «Pegar» does not make the WebView ask for permission.

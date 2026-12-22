@@ -624,6 +624,7 @@ pub fn run() {
             ai_quit,
             ai_launch,
             ai_probe_local,
+            ai_models,
             ai_local_installed,
             ai_start_local,
             ai_http_stream,

@@ -1,73 +1,88 @@
-//! Streaming HTTP for the chat panel.
+//! HTTP to the language models: local servers and the providers on the internet.
 
 use super::*;
 
-/* ---------------- streaming HTTP for the chat ---------------- */
-
 pub(crate) static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-pub(crate) static OPEN: OnceLock<Mutex<HashMap<u64, TcpStream>>> = OnceLock::new();
+/// The requests in flight; dropping one closes its connection, and the server
+/// stops writing.
+static FLYING: Mutex<Option<HashMap<u64, tauri::async_runtime::JoinHandle<()>>>> = Mutex::new(None);
 
 pub fn set_app(app: tauri::AppHandle) {
     let _ = APP.set(app);
 }
-pub(crate) fn open_streams() -> &'static Mutex<HashMap<u64, TcpStream>> {
-    OPEN.get_or_init(|| Mutex::new(HashMap::new()))
+
+/// The client for an address. A local server is never behind the system's proxy.
+pub(crate) fn client(url: &str) -> &'static reqwest::Client {
+    static CLIENTS: OnceLock<[reqwest::Client; 2]> = OnceLock::new();
+    let all = CLIENTS.get_or_init(|| {
+        let new = || reqwest::Client::builder().connect_timeout(Duration::from_secs(10));
+        [new().no_proxy().build().unwrap_or_default(), new().build().unwrap_or_default()]
+    });
+    &all[usize::from(url.starts_with("https:"))]
 }
 
-/// POST `body` to an http:// URL in the background. Server-sent events come
-/// as «ai:chunk» {id, data} (one per `data:` line); the end as «ai:done»
-/// {id, status, body?, error?}.
+/// A failed request in words.
+pub(crate) fn why(e: &reqwest::Error, url: &str) -> String {
+    let host = reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| format!("{h}:{}", u.port_or_known_default().unwrap_or(0)))).unwrap_or_else(|| url.into());
+    if e.is_connect() || e.is_timeout() {
+        format!("No se pudo conectar con {host}. ¿Está el servidor en marcha?")
+    } else if e.is_builder() {
+        format!("La dirección «{url}» no es válida.")
+    } else {
+        format!("Se cortó la conexión con {host} ({e}).")
+    }
+}
+
+/// POST `body` and hand over the answer: `each` gets every line of a streamed
+/// one; any other comes back whole.
+pub(crate) async fn post(url: &str, headers: &HashMap<String, String>, body: String, mut each: impl FnMut(&str)) -> Result<(u16, String), reqwest::Error> {
+    let mut req = client(url).post(url).header("Content-Type", "application/json");
+    for (k, v) in headers {
+        req = req.header(k, v);
+    }
+    let mut res = req.body(body).send().await?;
+    let status = res.status().as_u16();
+    let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    if status >= 300 || !(kind.contains("event-stream") || kind.contains("ndjson")) {
+        return Ok((status, res.text().await?));
+    }
+    let mut pending: Vec<u8> = vec![];
+    while let Some(piece) = res.chunk().await? {
+        pending.extend_from_slice(&piece);
+        // up to the last whole line: a character cut in two waits for the rest
+        if let Some(end) = pending.iter().rposition(|&c| c == b'\n') {
+            let whole: Vec<u8> = pending.drain(..=end).collect();
+            String::from_utf8_lossy(&whole).lines().filter(|l| !l.trim().is_empty()).for_each(&mut each);
+        }
+    }
+    each(&String::from_utf8_lossy(&pending));
+    Ok((status, String::new()))
+}
+
+/// `post` in the background. The lines come as «ai:chunk» {id, data}; the end
+/// as «ai:done» {id, status, body} or {id, error}.
 pub fn http_stream(id: u64, url: String, headers: HashMap<String, String>, body: String) -> Result<(), String> {
     let app = APP.get().ok_or("Pyx no está listo")?.clone();
-    let (host, port, path) = split_url(&url)?;
-    std::thread::spawn(move || {
-        let res = (|| -> Result<(u16, String), String> {
-            let mut s = connect_to(&host, port, Duration::from_secs(5)).map_err(|e| format!("No se pudo conectar con {host}:{port} ({e}). ¿Está el servidor en marcha?"))?;
-            if let Ok(c) = s.try_clone() {
-                open_streams().lock().unwrap().insert(id, c);
-            }
-            s.set_read_timeout(Some(Duration::from_secs(600))).ok();
-            let mut extra = String::new();
-            for (k, v) in &headers {
-                if !k.contains(['\r', '\n']) && !v.contains(['\r', '\n']) {
-                    extra.push_str(&format!("{k}: {v}\r\n"));
-                }
-            }
-            write!(s, "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nAccept: text/event-stream, application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).map_err(|e| e.to_string())?;
-            let mut r = BufReader::new(s);
-            let (status, h) = read_head(&mut r)?;
-            let sse = h.get("content-type").map(|v| v.contains("event-stream")).unwrap_or(false);
-            let mut whole = Vec::new();
-            let mut pending: Vec<u8> = Vec::new();
-            read_body(&mut r, &h, |b| {
-                if sse && status < 300 {
-                    pending.extend_from_slice(b);
-                    while let Some(i) = pending.iter().position(|&c| c == b'\n') {
-                        let line: Vec<u8> = pending.drain(..=i).collect();
-                        let line = String::from_utf8_lossy(&line).trim().to_string();
-                        if let Some(d) = line.strip_prefix("data:") {
-                            let _ = app.emit_to("main", "ai:chunk", json!({ "id": id, "data": d.trim() }));
-                        }
-                    }
-                } else {
-                    whole.extend_from_slice(b);
-                }
-                whole.len() < 32 * 1024 * 1024
-            })?;
-            Ok((status, String::from_utf8_lossy(&whole).to_string()))
-        })();
-        open_streams().lock().unwrap().remove(&id);
-        let _ = match res {
-            Ok((status, body)) => app.emit_to("main", "ai:done", json!({ "id": id, "status": status, "body": body })),
-            Err(e) => app.emit_to("main", "ai:done", json!({ "id": id, "status": 0, "error": e })),
+    let mut flying = FLYING.lock().unwrap();
+    let task = tauri::async_runtime::spawn(async move {
+        let res = post(&url, &headers, body, |line| {
+            let _ = app.emit_to("main", "ai:chunk", json!({ "id": id, "data": line }));
+        })
+        .await;
+        let end = match res {
+            Ok((status, body)) => json!({ "id": id, "status": status, "body": body }),
+            Err(e) => json!({ "id": id, "error": why(&e, &url) }),
         };
+        let _ = app.emit_to("main", "ai:done", end);
+        http_cancel(id);
     });
+    flying.get_or_insert_with(HashMap::new).insert(id, task);
     Ok(())
 }
 
-/// Stop a request (the «Detener» button of the chat).
+/// Stop a request (the «Detener» button of the chat), or forget it once done.
 pub fn http_cancel(id: u64) {
-    if let Some(s) = open_streams().lock().unwrap().remove(&id) {
-        let _ = s.shutdown(Shutdown::Both);
+    if let Some(task) = FLYING.lock().unwrap().as_mut().and_then(|f| f.remove(&id)) {
+        task.abort();
     }
 }

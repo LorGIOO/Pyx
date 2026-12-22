@@ -58,7 +58,7 @@ async function openHit(hit, view) {
   }
   // Forward slashes are what LaTeX sources use and what every OS accepts,
   // Windows included. Rewriting them to backslashes made Ctrl+click on an
-  // \input a Windows-only feature — on macOS and Linux the path never resolved.
+  // \input a Windows-only feature — on Linux the path never resolved.
   if (hit.cmd === 'pynotebook' || hit.cmd === 'pyfile') {
     // The file the COMPILE would use (root folder first, then this file's;
     // \pyfile{x} is x.py): Ctrl+click must not open a different one.

@@ -411,8 +411,8 @@ export default function ConfigDialog() {
                   </button>
                 </div>
                 <p class="cfg-hint">
-                  {state.updateStatus || tr('Si hay una versión nueva, Pyx la descarga, comprueba que es la publicada (SHA-256), la instala y se vuelve a abrir solo, en Windows, macOS y Linux (AppImage). Solo pregunta si hay documentos sin guardar.',
-                    'If there is a new version, Pyx downloads it, checks it is the published one (SHA-256), installs it and reopens by itself, on Windows, macOS and Linux (AppImage). It only asks if there are unsaved documents.')}
+                  {state.updateStatus || tr('Si hay una versión nueva, Pyx la descarga, comprueba que es la publicada (SHA-256), la instala y se vuelve a abrir solo, en Windows y Linux (AppImage). Solo pregunta si hay documentos sin guardar.',
+                    'If there is a new version, Pyx downloads it, checks it is the published one (SHA-256), installs it and reopens by itself, on Windows and Linux (AppImage). It only asks if there are unsaved documents.')}
                 </p>
                 <div class="cfg-section">{tr('Archivo de configuración', 'Settings file')}</div>
                 <div class="cfg-row" style={{ gap: '6px', 'flex-wrap': 'wrap' }}>

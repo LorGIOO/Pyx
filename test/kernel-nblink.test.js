@@ -40,7 +40,7 @@ describe.skipIf(!python)('\\pynotebook: los valores del cuaderno, sin ejecutarlo
       JUPYTER_RUNTIME_DIR: runtime, // empty: no Jupyter kernel to find
       LOCALAPPDATA: local, // Windows: Pyx's data folder
       XDG_DATA_HOME: local, // Linux
-      HOME: base, // macOS (~/Library/Application Support/Pyx)
+      HOME: base,
       MPLBACKEND: 'Agg',
     };
     proc = spawn(python, ['-u', KERNEL], { stdio: ['pipe', 'pipe', 'ignore'], env, cwd: base });
@@ -211,8 +211,7 @@ describe.skipIf(!python)('\\pynotebook: los valores del cuaderno, sin ejecutarlo
 
   it('todo queda en la carpeta privada de la prueba', () => {
     const dir = process.platform === 'win32' ? join(base, 'local', 'com.pyx.studio', 'jupyter')
-      : process.platform === 'darwin' ? join(base, 'Library', 'Application Support', 'Pyx', 'jupyter')
-        : join(base, 'local', 'pyx', 'jupyter');
+      : join(base, 'local', 'pyx', 'jupyter');
     expect(readdirSync(dir).length).toBeGreaterThan(0);
   });
 });

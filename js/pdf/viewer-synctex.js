@@ -245,7 +245,7 @@ export async function synctexJump(pageNo, xPt, yPt, word) {
 export async function synctexResolve(pdfPath, pageNo, xPt, yPt) {
   const hit = await synctexEdit(pdfPath, pageNo, xPt, yPt);
   // Keep the separators synctex reported. Rewriting them to backslashes made
-  // inverse search a Windows-only feature: on macOS and Linux the resulting
+  // inverse search a Windows-only feature: on Linux the resulting
   // path never existed, so Ctrl+click in the PDF silently did nothing.
   let p = String(hit.input || '');
   // The engine compiles the .build.tex copies, which live in the project's

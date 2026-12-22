@@ -79,7 +79,7 @@ const childPathCache = new Map();
 
 export async function resolveChildPath(rootDir, raw) {
   // Forward slashes work on every OS (Windows included) — converting them to
-  // backslashes broke \input resolution on Linux/macOS.
+  // backslashes broke \input resolution on Linux.
   const rel = raw.trim();
   const key = `${rootDir}\n${rel}`; // no path contains a newline
   const hit = childPathCache.get(key);

@@ -16,8 +16,7 @@
 // newest release, test versions included. Configuración → General can force
 // either.
 //
-// Windows replaces the program with its installer, macOS the Pyx.app, Linux
-// the AppImage. A .deb/.rpm install opens the release page instead (it
+// Windows replaces the program with its installer, Linux the AppImage. A .deb/.rpm install opens the release page instead (it
 // needs root to be replaced).
 import { state } from './state.js';
 import { invoke, isTauri, openExternal, messageDialog, askDialog } from './platform.js';

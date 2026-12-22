@@ -15,14 +15,7 @@ pub(crate) fn open_external(path: String) -> Result<(), String> {
         let target = if is_url { path.clone() } else { path.replace('/', "\\") };
         explorer(format!("\"{}\"", target.replace('"', "")))?;
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         std::process::Command::new("xdg-open")
             .arg(&path)
@@ -89,15 +82,7 @@ pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
         // Explorer only selects a path written with backslashes.
         explorer(format!("/select,\"{}\"", path.replace('"', "").replace('/', "\\")))?;
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         // No portable "select in file manager" on Linux — open the folder.
         let dir = std::path::Path::new(&path)

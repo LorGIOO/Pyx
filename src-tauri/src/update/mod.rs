@@ -18,8 +18,6 @@
 //! The packages:
 //!
 //!   Windows  the NSIS setup (`_x64-setup.exe`), run in passive mode;
-//!   macOS    the app bundle (`.app.tar.gz`), which replaces the running
-//!            `Pyx.app` once Pyx has closed;
 //!   Linux    the AppImage, which replaces the running one (`$APPIMAGE`).
 //!            A .deb/.rpm install needs root: the release page is opened.
 //!
@@ -27,7 +25,7 @@
 //! publishes (mandatory); `launch` installs what passed that check. They are
 //! separate so the download happens in the background while the user keeps
 //! working, and the install — which closes Pyx — happens when they close it
-//! or ask for it. Downloads use the system's `curl` (Windows 10+, macOS,
+//! or ask for it. Downloads use the system's `curl` (Windows 10+,
 //! Linux): no HTTP code here.
 
 use sha2::{Digest, Sha256};
@@ -43,7 +41,7 @@ pub struct Asset {
     pub size: u64,
     /// Hex SHA-256 when GitHub publishes it (`digest: "sha256:…"`).
     pub sha256: Option<String>,
-    /// How it is installed: "nsis" | "mac-app" | "appimage".
+    /// How it is installed: "nsis" | "appimage".
     #[serde(default)]
     pub kind: String,
 }
@@ -68,7 +66,6 @@ pub struct UpdateInfo {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Nsis,
-    MacApp,
     AppImage,
 }
 
@@ -76,14 +73,12 @@ impl Kind {
     fn as_str(self) -> &'static str {
         match self {
             Kind::Nsis => "nsis",
-            Kind::MacApp => "mac-app",
             Kind::AppImage => "appimage",
         }
     }
     fn parse(s: &str) -> Option<Kind> {
         match s {
             "nsis" | "" => Some(Kind::Nsis), // "" = an asset from an older window
-            "mac-app" => Some(Kind::MacApp),
             "appimage" => Some(Kind::AppImage),
             _ => None,
         }
@@ -92,7 +87,6 @@ impl Kind {
     fn matches(self, name: &str) -> bool {
         match self {
             Kind::Nsis => name.ends_with("_x64-setup.exe"),
-            Kind::MacApp => name.ends_with(".app.tar.gz"),
             Kind::AppImage => {
                 if cfg!(target_arch = "aarch64") {
                     name.ends_with("_aarch64.AppImage")
@@ -107,7 +101,7 @@ impl Kind {
 /// What this installation can update by itself.
 ///
 /// Each system's way of installing is COMPILED ONLY INTO THAT SYSTEM'S
-/// BUILD (`#[cfg]`, not `cfg!`). 2.0.2 carried the macOS and Linux code —
+/// BUILD (`#[cfg]`, not `cfg!`). 2.0.2 carried the Linux code —
 /// a shell script that waits for the process to end, `rm -rf`s and swaps the
 /// application — inside the Windows executable too, where it never runs; that
 /// is exactly the shape antivirus heuristics call a dropper, and the Windows
@@ -116,17 +110,13 @@ impl Kind {
 fn platform_kind() -> Option<Kind> {
     Some(Kind::Nsis)
 }
-#[cfg(target_os = "macos")]
-fn platform_kind() -> Option<Kind> {
-    app_bundle().map(|_| Kind::MacApp)
-}
 #[cfg(target_os = "linux")]
 fn platform_kind() -> Option<Kind> {
     std::env::var_os("APPIMAGE")
         .filter(|p| Path::new(p).is_file())
         .map(|_| Kind::AppImage)
 }
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn platform_kind() -> Option<Kind> {
     None
 }
@@ -430,12 +420,12 @@ static READY: std::sync::Mutex<Option<(Kind, PathBuf)>> = std::sync::Mutex::new(
 
 /// Where a download waits to be installed: a folder of THIS user.
 ///
-/// The system's temporary folder is per user on Windows and macOS, but on
+/// The system's temporary folder is per user on Windows, but on
 /// Linux `/tmp` is shared: the second person to update on the same computer
 /// found a `/tmp/pyx-update` that belonged to the first and could not write
 /// in it. There it goes under the user's own cache folder.
 fn work_dir() -> PathBuf {
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         let cache = std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
@@ -539,15 +529,6 @@ fn download_at(ep: &Endpoints, dir: &Path, asset: Asset) -> Result<(), String> {
     Ok(())
 }
 
-/// The running `Pyx.app` (macOS), from the executable's path.
-#[cfg(target_os = "macos")]
-fn app_bundle() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.ancestors()
-        .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
-        .map(|p| p.to_path_buf())
-}
-
 /// Install what `download` left ready. The caller closes Pyx right after.
 /// `reopen`: open the new version once installed (false when the user was
 /// closing Pyx anyway).
@@ -564,7 +545,6 @@ pub fn launch(reopen: bool) -> Result<(), String> {
     let done = match kind {
         Kind::Nsis => install_nsis(&file, reopen),
         Kind::AppImage => install_appimage(&file, reopen),
-        Kind::MacApp => install_mac_app(&file, reopen),
     };
     // It could not even start: the package is still good, keep it for the
     // next try instead of downloading it again.
@@ -646,10 +626,6 @@ fn install_nsis(_file: &Path, _reopen: bool) -> Result<(), String> {
 fn install_appimage(_file: &Path, _reopen: bool) -> Result<(), String> {
     Err(NOT_HERE.into())
 }
-#[cfg(not(target_os = "macos"))]
-fn install_mac_app(_file: &Path, _reopen: bool) -> Result<(), String> {
-    Err(NOT_HERE.into())
-}
 
 /// Replace the running AppImage with the new one (Linux build only). Renaming over it is
 /// atomic, and safe while it runs (the old file stays mounted until Pyx
@@ -675,53 +651,6 @@ fn install_appimage(file: &Path, reopen: bool) -> Result<(), String> {
         }
         c.spawn().map_err(|e| format!("Actualizado, pero no se pudo volver a abrir: {e}"))?;
     }
-    Ok(())
-}
-
-/// Unpack the new `Pyx.app` and swap it for the running one once Pyx has
-/// exited (a bundle in use cannot be replaced from inside). A small shell
-/// script waits for this process, moves the old bundle aside, puts the new
-/// one in its place (and puts the old one back if that fails), and reopens.
-/// Paths go to the script as arguments, never into its text.
-#[cfg(target_os = "macos")]
-fn install_mac_app(file: &Path, reopen: bool) -> Result<(), String> {
-    let bundle = app_bundle().ok_or("No se encontró la aplicación Pyx.app en uso.")?;
-    let unpack = work_dir().join("unpacked");
-    let _ = std::fs::remove_dir_all(&unpack);
-    std::fs::create_dir_all(&unpack).map_err(|e| e.to_string())?;
-    let st = Command::new("tar")
-        .arg("-xzf")
-        .arg(file)
-        .arg("-C")
-        .arg(&unpack)
-        .status()
-        .map_err(|e| format!("No se pudo descomprimir la actualización: {e}"))?;
-    if !st.success() {
-        return Err("No se pudo descomprimir la actualización.".into());
-    }
-    let new_app = std::fs::read_dir(&unpack)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
-        .ok_or("La actualización no contiene ninguna aplicación.")?;
-    let script = r#"pid="$1"; old="$2"; new="$3"; reopen="$4"
-while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
-bak="$old.pyx-anterior"; rm -rf "$bak"
-if mv "$old" "$bak"; then
-  if mv "$new" "$old"; then rm -rf "$bak"; else mv "$bak" "$old"; fi
-fi
-if [ "$reopen" = "1" ]; then open "$old"; fi"#;
-    Command::new("/bin/sh")
-        .arg("-c")
-        .arg(script)
-        .arg("pyx-update")
-        .arg(std::process::id().to_string())
-        .arg(&bundle)
-        .arg(&new_app)
-        .arg(if reopen { "1" } else { "0" })
-        .spawn()
-        .map_err(|e| format!("No se pudo preparar la instalación: {e}"))?;
     Ok(())
 }
 

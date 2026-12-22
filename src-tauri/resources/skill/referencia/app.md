@@ -53,8 +53,7 @@ Proyecto/
    cambió un índice/lista (`.toc`, `.lof`, `.tocA` de tocloft…).
 6. Se carga el PDF. El registro termina con «===== Tiempos de Pyx =====» (celdas, motor, total).
 
-**Carpeta de trabajo**: `%LOCALAPPDATA%\Pyx\build\<nombre>-<huella>\` (en Linux `~/.cache/Pyx`,
-en macOS `~/Library/Caches/Pyx`). Ahí están el PDF, el `.log`, el `.aux`, el SyncTeX, los
+**Carpeta de trabajo**: `%LOCALAPPDATA%\Pyx\build\<nombre>-<huella>\` (en Linux `~/.cache/Pyx`). Ahí están el PDF, el `.log`, el `.aux`, el SyncTeX, los
 `.build.tex` y `pyx-mapas.json`. Se empaqueta dentro del `.pltx` al guardar. Para exportar el
 PDF hay una acción explícita (copia: «Guardar una copia del PDF» del visor). **2.8.1**: con
 *Configuración → Compilación → El PDF → «Guardar el PDF junto al documento al compilar»*

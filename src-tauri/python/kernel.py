@@ -3901,8 +3901,6 @@ def _pyx_data_dir():
     if os.name == "nt":
         # Not the program folder (%LOCALAPPDATA%\\Pyx): the app's data folder.
         return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "com.pyx.studio")
-    if sys.platform == "darwin":
-        return os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Pyx")
     base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
     return os.path.join(base, "pyx")
 
@@ -4079,9 +4077,6 @@ def _jupyter_runtime_dirs():
     if os.name == "nt":
         out = [os.path.join(os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming"), "jupyter", "runtime"),
                os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local"), "Jupyter", "runtime")]
-    elif sys.platform == "darwin":
-        out = [os.path.join(home, "Library", "Jupyter", "runtime"),
-               os.path.join(home, "Library", "Application Support", "Jupyter", "runtime")]
     else:
         out = [os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share"), "jupyter", "runtime")]
         if os.environ.get("XDG_RUNTIME_DIR"):
@@ -5569,7 +5564,7 @@ def _request_lines(stream):
     So: ask the pipe what it already holds, read exactly that, and sleep. The
     sleep starts at 2 ms right after a message and grows to 20 ms while the
     app is quiet, so a compile's burst of requests is not paced at 20 ms per
-    round trip. Elsewhere (Linux, macOS) the plain blocking iteration is kept.
+    round trip. On Linux the plain blocking iteration is kept.
     """
     if os.name != "nt":
         for line in stream:

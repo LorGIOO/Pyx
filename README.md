@@ -133,10 +133,9 @@ Pyx incluye una skill para IAs (también [en la web](https://lorgioo.github.io/P
 | Sistema | Archivo |
 |---|---|
 | **Windows** 10/11 (64 bits) | [`Pyx_2.8.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
-| **macOS** 11+ (Intel y Apple Silicon) | [`Pyx_2.8.0_universal.dmg`](https://github.com/LorGIOO/Pyx/releases/latest) |
 | **Linux** | [`.deb`, `.rpm` o `.AppImage`](https://github.com/LorGIOO/Pyx/releases/latest) |
 
-Si ya tienes Python (Anaconda, python.org…) o LaTeX (MiKTeX, TeX Live, MacTeX), Pyx los usa. Si no, al arrancar ofrece prepararlos. Las versiones nuevas se instalan desde **Configuración → General → Buscar actualizaciones**.
+Si ya tienes Python (Anaconda, python.org…) o LaTeX (MiKTeX, TeX Live), Pyx los usa. Si no, al arrancar ofrece prepararlos. Las versiones nuevas se instalan desde **Configuración → General → Buscar actualizaciones**.
 
 El [manual de usuario](Manual%20de%20usuario/Manual%20de%20usuario%20de%20Pyx.pdf) explica cada función con capturas. Está escrito y compilado con Pyx.
 

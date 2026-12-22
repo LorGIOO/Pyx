@@ -22,8 +22,6 @@ pub enum Format {
 pub(crate) enum Launch {
     /// a program, given the project folder (editors)
     Exe(PathBuf, bool),
-    /// a macOS app by name
-    MacApp(&'static str),
     /// a command line assistant, in a terminal opened in the project folder
     Terminal(&'static str),
     /// a link the app registered (claude://)
@@ -84,8 +82,6 @@ pub(crate) fn catalog() -> Vec<Client> {
             let exes = [la.join("AnthropicClaude").join("claude.exe"), la.join("Programs").join("Claude").join("Claude.exe")];
             let l = exe_launch(&exes, false).unwrap_or(Launch::Url("claude://"));
             (has_msix || first_existing(&exes).is_some() || ad.join("Claude").exists(), l)
-        } else if cfg!(target_os = "macos") {
-            (Path::new("/Applications/Claude.app").exists() || ad.join("Claude").exists(), Launch::MacApp("Claude"))
         } else {
             let w = which("claude-desktop");
             (w.is_some() || ad.join("Claude").exists(), w.map(|p| Launch::Exe(p, false)).unwrap_or(Launch::Url("claude://")))
@@ -119,8 +115,8 @@ pub(crate) fn catalog() -> Vec<Client> {
     // Cursor
     {
         let exes = if cfg!(windows) { vec![la.join("Programs").join("cursor").join("Cursor.exe")] } else { which("cursor").into_iter().collect() };
-        let launch = if cfg!(target_os = "macos") { Launch::MacApp("Cursor") } else { exe_launch(&exes, true).unwrap_or(Launch::None) };
-        let installed = h.join(".cursor").exists() || first_existing(&exes).is_some() || (cfg!(target_os = "macos") && Path::new("/Applications/Cursor.app").exists());
+        let launch = exe_launch(&exes, true).unwrap_or(Launch::None);
+        let installed = h.join(".cursor").exists() || first_existing(&exes).is_some();
         v.push(Client { id: "cursor", files: vec![h.join(".cursor").join("mcp.json")], format: Format::Json("mcpServers"), installed, launch, restart: None });
     }
     // VS Code (GitHub Copilot, agent mode)
@@ -130,14 +126,14 @@ pub(crate) fn catalog() -> Vec<Client> {
         } else {
             which("code").into_iter().collect()
         };
-        let launch = if cfg!(target_os = "macos") { Launch::MacApp("Visual Studio Code") } else { exe_launch(&exes, true).unwrap_or(Launch::None) };
+        let launch = exe_launch(&exes, true).unwrap_or(Launch::None);
         let installed = ad.join("Code").exists() || first_existing(&exes).is_some();
         v.push(Client { id: "vscode", files: vec![ad.join("Code").join("User").join("mcp.json")], format: Format::VsCode, installed, launch, restart: None });
     }
     // Windsurf
     {
         let exes = if cfg!(windows) { vec![la.join("Programs").join("Windsurf").join("Windsurf.exe")] } else { which("windsurf").into_iter().collect() };
-        let launch = if cfg!(target_os = "macos") { Launch::MacApp("Windsurf") } else { exe_launch(&exes, true).unwrap_or(Launch::None) };
+        let launch = exe_launch(&exes, true).unwrap_or(Launch::None);
         let dir = h.join(".codeium").join("windsurf");
         v.push(Client { id: "windsurf", files: vec![dir.join("mcp_config.json")], format: Format::Json("mcpServers"), installed: dir.exists() || first_existing(&exes).is_some(), launch, restart: None });
     }
@@ -148,21 +144,21 @@ pub(crate) fn catalog() -> Vec<Client> {
         } else {
             vec![]
         };
-        let launch = if cfg!(target_os = "macos") { Launch::MacApp("LM Studio") } else { exe_launch(&exes, false).unwrap_or(Launch::None) };
+        let launch = exe_launch(&exes, false).unwrap_or(Launch::None);
         let dir = h.join(".lmstudio");
         v.push(Client { id: "lmstudio", files: vec![dir.join("mcp.json")], format: Format::Json("mcpServers"), installed: dir.exists() || first_existing(&exes).is_some(), launch, restart: Some("lmstudio") });
     }
     // Jan (local models)
     {
         let exes = if cfg!(windows) { vec![la.join("Programs").join("Jan").join("Jan.exe"), la.join("Programs").join("jan").join("Jan.exe")] } else { vec![] };
-        let launch = if cfg!(target_os = "macos") { Launch::MacApp("Jan") } else { exe_launch(&exes, false).unwrap_or(Launch::None) };
+        let launch = exe_launch(&exes, false).unwrap_or(Launch::None);
         let dir = ad.join("Jan");
         v.push(Client { id: "jan", files: vec![dir.join("data").join("mcp_config.json")], format: Format::Jan, installed: dir.exists() || first_existing(&exes).is_some(), launch, restart: Some("jan") });
     }
     // AnythingLLM Desktop (local models and documents)
     {
         let exes = if cfg!(windows) { vec![la.join("Programs").join("AnythingLLM").join("AnythingLLM.exe"), la.join("Programs").join("anythingllm-desktop").join("AnythingLLM.exe")] } else { vec![] };
-        let launch = if cfg!(target_os = "macos") { Launch::MacApp("AnythingLLM") } else { exe_launch(&exes, false).unwrap_or(Launch::None) };
+        let launch = exe_launch(&exes, false).unwrap_or(Launch::None);
         let dir = ad.join("anythingllm-desktop");
         v.push(Client {
             id: "anythingllm",

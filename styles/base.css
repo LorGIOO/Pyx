@@ -63,8 +63,7 @@ button {
   background-clip: padding-box;
 }
 /* There is deliberately NO `scrollbar-width` / `scrollbar-color` here.
-   In modern Chromium — which is every engine Pyx actually ships on, WebView2
-   on Windows and WKWebView on macOS — the standard properties WIN over the
+   In modern Chromium (WebView2, the engine on Windows) the standard properties WIN over the
    whole `::-webkit-scrollbar-*` block: a `* { scrollbar-width: thin }` silently
    replaced the pill above with the engine's own 10px bar, square corners and
    all, and `auto` does not bring it back either (it just gives you the 15px

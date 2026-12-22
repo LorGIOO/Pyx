@@ -140,7 +140,7 @@ pub(crate) fn now_ms() -> u64 {
 /// `\include{cap/uno}` makes TeX write `cap/uno.aux` *relative to the output
 /// directory*. MiKTeX creates the missing folder; TeX Live does not — it stops
 /// with "I can't write on file `cap/uno.aux'", which would make every
-/// chaptered document fail to build on Linux and macOS while working fine on
+/// chaptered document fail to build on Linux while working fine on
 /// the Windows machine it was written on. Creating the folders up front costs
 /// nothing and removes the difference.
 pub(crate) fn mirror_subdirs(src: &Path, dst: &Path, depth: u32) {

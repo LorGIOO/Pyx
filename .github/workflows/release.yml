@@ -1,8 +1,8 @@
 name: Release
 
-# Publica los instaladores de Windows, macOS y Linux cuando se empuja una
+# Publica los instaladores de Windows y Linux cuando se empuja una
 # etiqueta de versión (por ejemplo `v1.1.0`). Cada sistema se compila en su
-# runner nativo (Tauri no permite compilación cruzada) y los tres suben sus
+# runner nativo (Tauri no permite compilación cruzada) y los dos suben sus
 # instaladores al MISMO borrador de Release.
 #
 # Lanzado a mano con una versión que YA está publicada, la vuelve a construir:
@@ -28,7 +28,7 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
-  # UN solo borrador para los tres sistemas. Antes cada runner lo buscaba y,
+  # UN solo borrador para los dos sistemas. Antes cada runner lo buscaba y,
   # si no existía, lo creaba: dos que llegaban a la vez creaban DOS borradores
   # con la misma etiqueta y los instaladores se repartían entre ellos (la
   # 2.2.2 se quedó sin el de Windows en el suyo). Aquí se crea primero, se
@@ -43,11 +43,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BODY: |
-            Instaladores: Windows (`.exe`), macOS (`.dmg`, universal Intel+Apple Silicon) y Linux (`.deb` / `.rpm` / `.AppImage`), y el **manual de usuario** de esta versión en PDF, en español y en inglés (*user manual*).
+            Instaladores: Windows (`.exe`) y Linux (`.deb` / `.rpm` / `.AppImage`), y el **manual de usuario** de esta versión en PDF, en español y en inglés (*user manual*).
 
             Novedades de esta versión en el [CHANGELOG](https://github.com/LorGIOO/Pyx/blob/main/CHANGELOG.md).
 
-            No hace falta instalar nada más: si el equipo no tiene Python o LaTeX, Pyx ofrece prepararlos al arrancar (Python con uv, LaTeX con Tectonic), dentro de su propia carpeta. Si ya tienes Python, MiKTeX, MacTeX o TeX Live, Pyx los usa.
+            No hace falta instalar nada más: si el equipo no tiene Python o LaTeX, Pyx ofrece prepararlos al arrancar (Python con uv, LaTeX con Tectonic), dentro de su propia carpeta. Si ya tienes Python, MiKTeX o TeX Live, Pyx los usa.
         run: |
           api="repos/$GITHUB_REPOSITORY/releases"
           ids=$(gh api --paginate "$api?per_page=100" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")
@@ -74,12 +74,7 @@ jobs:
       matrix:
         include:
           - platform: 'windows-latest'
-            args: ''
           - platform: 'ubuntu-22.04'
-            args: ''
-          # Binario universal: un único .dmg para Macs Intel y Apple Silicon.
-          - platform: 'macos-latest'
-            args: '--target universal-apple-darwin'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
@@ -110,8 +105,6 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.99.1
-          # macOS universal necesita ambas arquitecturas.
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Dependencias del sistema (Linux)
         if: matrix.platform == 'ubuntu-22.04'
@@ -135,9 +128,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # El borrador que creó `prepare`: los tres sistemas suben al mismo.
+          # El borrador que creó `prepare`: los dos sistemas suben al mismo.
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          args: ${{ matrix.args }}
 
       # ---- Windows: firma y antivirus, antes de que nadie lo descargue ----
       #
@@ -217,8 +209,8 @@ jobs:
           if ($bad.Count) { Write-Host "::error::Defender detecta una amenaza en: $($bad -join ', ')"; exit 1 }
 
   # La release se crea en BORRADOR para que nadie descargue una versión a la
-  # que todavía le falta la mitad de los instaladores: los tres runners tardan
-  # cosas distintas y suben al mismo borrador. Cuando los tres han terminado
+  # que todavía le falta la mitad de los instaladores: los dos runners tardan
+  # cosas distintas y suben al mismo borrador. Cuando los dos han terminado
   # bien, este paso la publica. Si alguno falla, el borrador se queda sin
   # publicar, que es exactamente lo que debe pasar.
   publish:
@@ -271,7 +263,7 @@ jobs:
         run: |
           mkdir paquetes
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir paquetes \
-            --pattern '*_x64-setup.exe' --pattern '*.AppImage' --pattern '*.app.tar.gz'
+            --pattern '*_x64-setup.exe' --pattern '*.AppImage'
           ls -l paquetes
           # Sin el instalador de Windows no hay nada que anunciar: se para aquí
           # y la release se queda en borrador.

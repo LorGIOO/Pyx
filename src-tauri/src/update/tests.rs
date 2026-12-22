@@ -81,7 +81,7 @@ fn a_package_without_a_valid_digest_is_refused() {
     assert_eq!(verified_digest(&gh(), &foreign).unwrap_err(), "Instalador no reconocido.");
     let traversal = Asset { name: "..\\Pyx_x64-setup.exe".into(), ..good.clone() };
     assert!(verified_digest(&gh(), &traversal).is_err());
-    let wrong_kind = Asset { kind: "mac-app".into(), ..good.clone() };
+    let wrong_kind = Asset { kind: "appimage".into(), ..good.clone() };
     assert!(verified_digest(&gh(), &wrong_kind).is_err());
     let unknown = Asset { kind: "script".into(), ..good.clone() };
     assert!(verified_digest(&gh(), &unknown).is_err());
@@ -96,16 +96,12 @@ fn each_system_picks_its_own_package_of_this_repository() {
         {"name": "Pyx_2.0.2_x64_en-US.msi", "browser_download_url": format!("{base}Pyx_2.0.2_x64_en-US.msi"), "size": 1},
         {"name": "Pyx_2.0.2_x64-setup.exe", "browser_download_url": "https://evil.example/Pyx_2.0.2_x64-setup.exe", "size": 2},
         {"name": "Pyx_2.0.2_x64-setup.exe", "browser_download_url": format!("{base}Pyx_2.0.2_x64-setup.exe"), "size": 3, "digest": "sha256:ABCD"},
-        {"name": "Pyx_universal.app.tar.gz", "browser_download_url": format!("{base}Pyx_universal.app.tar.gz"), "size": 4, "digest": "sha256:01"},
-        {"name": "Pyx_2.0.2_universal.dmg", "browser_download_url": format!("{base}Pyx_2.0.2_universal.dmg"), "size": 5},
         {"name": "Pyx_2.0.2_amd64.AppImage", "browser_download_url": format!("{base}Pyx_2.0.2_amd64.AppImage"), "size": 6, "digest": "sha256:02"},
         {"name": "Pyx_2.0.2_amd64.deb", "browser_download_url": format!("{base}Pyx_2.0.2_amd64.deb"), "size": 7}
     ]);
     let a = assets.as_array().unwrap();
     let w = pick_asset_for(&gh(), Some(Kind::Nsis), a).unwrap();
     assert_eq!((w.size, w.sha256.as_deref(), w.kind.as_str()), (3, Some("abcd"), "nsis"));
-    let m = pick_asset_for(&gh(), Some(Kind::MacApp), a).unwrap();
-    assert_eq!((m.size, m.kind.as_str()), (4, "mac-app"));
     if !cfg!(target_arch = "aarch64") {
         let l = pick_asset_for(&gh(), Some(Kind::AppImage), a).unwrap();
         assert_eq!((l.size, l.kind.as_str()), (6, "appimage"));

@@ -2,6 +2,12 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Sin publicar]
+
+### Eliminado
+
+- **Versión para macOS**: Pyx se publica para Windows y Linux.
+
 ## [2.8.1] — 2026-12-12
 
 ### Añadido

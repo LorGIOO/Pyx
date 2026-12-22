@@ -50,7 +50,7 @@ export async function resolveRootPath(doc, content) {
   const magic = /^\s*%\s*!TEX\s+root\s*=\s*(.+?)\s*$/im.exec(content);
   if (magic) {
     // Keep forward slashes as-is: Windows accepts them in paths, and
-    // converting to backslashes would break Linux/macOS.
+    // converting to backslashes would break Linux.
     const rel = magic[1];
     const p = /^([a-zA-Z]:[\\/]|\/)/.test(rel) ? rel : joinPath(dir, rel);
     if (await pathExists(p)) root = p;

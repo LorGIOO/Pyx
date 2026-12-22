@@ -179,7 +179,7 @@ pub fn probe_local(extra: Vec<String>) -> Value {
 pub fn local_installed() -> Value {
     let la = localappdata();
     let mut out = vec![];
-    let ollama = which("ollama").or_else(|| first_existing(&[la.join("Programs").join("Ollama").join("ollama.exe"), PathBuf::from("/usr/local/bin/ollama"), PathBuf::from("/opt/homebrew/bin/ollama")]));
+    let ollama = which("ollama").or_else(|| first_existing(&[la.join("Programs").join("Ollama").join("ollama.exe"), PathBuf::from("/usr/local/bin/ollama")]));
     if ollama.is_some() {
         out.push(json!({ "id": "ollama", "name": "Ollama" }));
     }
@@ -196,7 +196,7 @@ pub fn start_local(id: &str) -> Result<(), String> {
     match id {
         "ollama" => {
             let p = which("ollama")
-                .or_else(|| first_existing(&[la.join("Programs").join("Ollama").join("ollama.exe"), PathBuf::from("/usr/local/bin/ollama"), PathBuf::from("/opt/homebrew/bin/ollama")]))
+                .or_else(|| first_existing(&[la.join("Programs").join("Ollama").join("ollama.exe"), PathBuf::from("/usr/local/bin/ollama")]))
                 .ok_or("Ollama no está instalado.")?;
             hidden(std::process::Command::new(p).arg("serve")).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
         }

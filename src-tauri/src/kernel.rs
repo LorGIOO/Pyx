@@ -197,15 +197,8 @@ fn candidate_pythons() -> Vec<std::path::PathBuf> {
         cands.push(p);
     }
     cands.extend(["python", "python3", "py"].iter().map(std::path::PathBuf::from));
-    // macOS: Finder-launched apps get a MINIMAL PATH that misses Homebrew —
-    // try the canonical absolute locations too. Linux: distro python3.
-    #[cfg(target_os = "macos")]
-    {
-        for p in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] {
-            cands.push(std::path::PathBuf::from(p));
-        }
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    // Linux: distro python3.
+    #[cfg(unix)]
     {
         for p in ["/usr/bin/python3", "/usr/local/bin/python3"] {
             cands.push(std::path::PathBuf::from(p));
@@ -303,13 +296,13 @@ pub fn kernel_file_name() -> String {
 
 /// The folder the kernel script is dropped in: one that belongs to THIS user.
 ///
-/// The system's temporary folder is per user on Windows and macOS. On Linux
+/// The system's temporary folder is per user on Windows. On Linux
 /// `/tmp` is shared by everybody: the file had a predictable name there, so
 /// on a computer with several accounts the second person could not write it
 /// (it belonged to the first) and, worse, anyone could leave a file with that
 /// name for someone else's Pyx to run. There it goes in the user's cache.
 pub fn kernel_dir() -> std::path::PathBuf {
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         let cache = std::env::var_os("XDG_CACHE_HOME")
             .map(std::path::PathBuf::from)

@@ -16,16 +16,15 @@ pub(crate) fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Comm
 
 /// The process names of an app that has to be restarted to see Pyx.
 pub(crate) fn process_names(tag: &str) -> &'static [&'static str] {
-    match (tag, cfg!(windows), cfg!(target_os = "macos")) {
-        ("claude", true, _) => &["claude.exe"],
-        ("claude", _, true) => &["Claude"],
-        ("claude", _, _) => &["claude-desktop", "Claude"],
-        ("lmstudio", true, _) => &["LM Studio.exe"],
-        ("lmstudio", _, _) => &["LM Studio"],
-        ("jan", true, _) => &["Jan.exe"],
-        ("jan", _, _) => &["Jan"],
-        ("anythingllm", true, _) => &["AnythingLLM.exe"],
-        ("anythingllm", _, _) => &["AnythingLLM"],
+    match (tag, cfg!(windows)) {
+        ("claude", true) => &["claude.exe"],
+        ("claude", _) => &["claude-desktop", "Claude"],
+        ("lmstudio", true) => &["LM Studio.exe"],
+        ("lmstudio", _) => &["LM Studio"],
+        ("jan", true) => &["Jan.exe"],
+        ("jan", _) => &["Jan"],
+        ("anythingllm", true) => &["AnythingLLM.exe"],
+        ("anythingllm", _) => &["AnythingLLM"],
         _ => &[],
     }
 }
@@ -63,8 +62,6 @@ pub fn quit(id: &str) -> Result<(), String> {
             if is_running_name(n) {
                 let _ = hidden(std::process::Command::new("taskkill").args(["/IM", n, "/F"])).output();
             }
-        } else if cfg!(target_os = "macos") {
-            let _ = std::process::Command::new("osascript").args(["-e", &format!("quit app \"{n}\"")]).output();
         } else {
             let _ = std::process::Command::new("pkill").args(["-x", n]).output();
         }
@@ -85,13 +82,7 @@ pub(crate) fn open_terminal(command: &str, folder: &Path) -> Result<(), String> 
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
-    #[cfg(target_os = "macos")]
-    {
-        let dir = folder.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
-        let script = format!("tell application \"Terminal\"\nactivate\ndo script \"cd \\\"{dir}\\\" && {command}\"\nend tell");
-        std::process::Command::new("osascript").args(["-e", &script]).spawn().map(|_| ()).map_err(|e| e.to_string())
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         let line = format!("cd \"{}\" && {command}; exec bash", folder.to_string_lossy().replace('"', "\\\""));
         for (term, flag) in [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("xterm", "-e")] {
@@ -115,14 +106,6 @@ pub fn launch(id: &str, folder: Option<String>) -> Result<bool, String> {
                 cmd.arg(&dir);
             }
             cmd.current_dir(&dir).spawn().map(|_| true).map_err(|e| format!("{}: {e}", p.display()))
-        }
-        Launch::MacApp(name) => {
-            let mut cmd = std::process::Command::new("open");
-            cmd.args(["-a", name]);
-            if matches!(id, "cursor" | "vscode" | "windsurf") {
-                cmd.arg(&dir);
-            }
-            cmd.spawn().map(|_| true).map_err(|e| e.to_string())
         }
         Launch::Terminal(command) => open_terminal(command, &dir).map(|_| true),
         Launch::Url(u) => crate::open_external(u.to_string()).map(|_| true),

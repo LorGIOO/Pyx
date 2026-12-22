@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// Root of every project's working directory.
 ///
 /// `%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` (or `~/.cache`) on Linux,
-/// `~/Library/Caches` on macOS, and the temp folder if none of them resolve.
+/// and the temp folder if none of them resolve.
 fn cache_root() -> PathBuf {
     // Windows: inside the app's data folder, never next to the program
     // (runtime.rs tools_dir).
@@ -34,9 +34,7 @@ fn cache_root() -> PathBuf {
     }
     #[cfg(windows)]
     let base: Option<PathBuf> = std::env::var_os("TEMP").map(PathBuf::from);
-    #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches"));
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));

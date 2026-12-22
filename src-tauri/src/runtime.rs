@@ -10,14 +10,14 @@
 //!   the "Instalar" button on a `ModuleNotFoundError`.
 //!
 //! Downloads use the system's own `curl` and `tar` (both ship with Windows 10
-//! and later, macOS and every Linux), so Pyx carries no HTTP or archive code.
+//! and later, and every Linux), so Pyx carries no HTTP or archive code.
 //! Progress is streamed to the window as `setup:line` events.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Pyx's own data folder: `%LOCALAPPDATA%\com.pyx.studio`, `~/Library/Application
-/// Support/Pyx`, `$XDG_DATA_HOME/pyx` (or `~/.local/share/pyx`).
+/// Pyx's own data folder: `%LOCALAPPDATA%\com.pyx.studio`,
+/// `$XDG_DATA_HOME/pyx` (or `~/.local/share/pyx`).
 pub fn tools_dir() -> PathBuf {
     #[cfg(windows)]
     {
@@ -29,13 +29,7 @@ pub fn tools_dir() -> PathBuf {
             return PathBuf::from(local).join(DATA_ID);
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home).join("Library/Application Support/Pyx");
-        }
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         if let Ok(x) = std::env::var("XDG_DATA_HOME") {
             if !x.is_empty() {
@@ -166,10 +160,6 @@ fn target() -> &'static str {
         "aarch64-pc-windows-msvc"
     } else if cfg!(windows) {
         "x86_64-pc-windows-msvc"
-    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        "aarch64-apple-darwin"
-    } else if cfg!(target_os = "macos") {
-        "x86_64-apple-darwin"
     } else if cfg!(target_arch = "aarch64") {
         "aarch64-unknown-linux-gnu"
     } else {

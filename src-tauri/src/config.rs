@@ -18,7 +18,6 @@
 //! Files, /usr/bin on Linux) the user's settings folder:
 //!
 //!   Windows  %APPDATA%\Pyx
-//!   macOS    ~/Library/Application Support/Pyx
 //!   Linux    $XDG_CONFIG_HOME/Pyx (~/.config/Pyx)
 //!
 //! Every write goes to BOTH places when they differ: an update or a reinstall
@@ -32,9 +31,7 @@ use std::sync::OnceLock;
 pub fn user_dir() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));

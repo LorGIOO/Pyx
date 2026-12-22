@@ -10,13 +10,11 @@ pub(crate) fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Where apps keep their settings: %APPDATA% (Windows), Application Support
-/// (macOS), $XDG_CONFIG_HOME or ~/.config (Linux).
+/// Where apps keep their settings: %APPDATA% (Windows), $XDG_CONFIG_HOME or
+/// ~/.config (Linux).
 pub(crate) fn appdata() -> PathBuf {
     if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Roaming"))
-    } else if cfg!(target_os = "macos") {
-        home().join("Library").join("Application Support")
     } else {
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"))
     }

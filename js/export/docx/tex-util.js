@@ -67,3 +67,6 @@ export function pdfPagesSpec(opts) {
   const m = /(?:^|,)\s*pages\s*=\s*(?:\{([^}]*)\}|([^,\]]*))/.exec(opts || '');
   return ((m && (m[1] ?? m[2])) || '1').replace(/\s+/g, '');
 }
+
+/** What a picture is filed under: the folder it is named from (import) and its name. */
+export const imageKey = (file, base = '') => `${base}|${String(file).replace(/\\/g, '/').replace(/"/g, '').trim().replace(/^\.\//, '')}`.toLowerCase();

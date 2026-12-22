@@ -172,6 +172,9 @@ export class Src {
 /** Remove comments, keeping line ends (and so line numbers). */
 export const stripComments = (s) => s.replace(/(^|[^\\])((?:\\\\)*)%.*$/gm, '$1$2');
 
+/** Remove comments as TeX does: the line end and the next line's indentation go too. */
+export const dropComments = (s) => s.replace(/(^|[^\\])((?:\\\\)*)%.*(?:\n[ \t]*|$)/gm, (all, a, b) => a + b);
+
 /** Split at top-level `sep` characters (& in a table row), braces and nested
  *  environments respected. */
 export function splitCells(s, sep = '&') {
@@ -194,9 +197,9 @@ export function splitCells(s, sep = '&') {
   return out;
 }
 
-/** Split at top-level `\\` (rows), returning [{text, after}] where `after` is
- *  what followed the break ([len] or *). */
-export function splitRows(s) {
+/** Split at top-level `\\` (rows). `gaps`, when given, receives the extra
+ *  space asked after each row: «\\[4pt]» → "4pt". */
+export function splitRows(s, gaps = []) {
   const rows = [];
   let depth = 0, env = 0, start = 0;
   for (let i = 0; i < s.length; i++) {
@@ -208,6 +211,7 @@ export function splitRows(s) {
         if (s[j] === '*') j++;
         const m = /^\s*\[[^\]]*\]/.exec(s.slice(j));
         if (m) j += m[0].length;
+        gaps.push(m ? m[0].trim().slice(1, -1) : null);
         start = j;
         i = j - 1;
         continue;

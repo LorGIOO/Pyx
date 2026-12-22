@@ -1,6 +1,7 @@
 /* Document structure: headings, title block, abstract, contents lists. */
 import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
+import { blocksText } from './h-tables.js';
 
 export const COVER = /overlay|remember picture|AddToShipout|eso-pic|pagecolor|textblock|current page|\\put\s*\(|wallpaper|background/;
 const LEVEL = { part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
@@ -19,7 +20,14 @@ handle({
   author(src) { src.readOpt(); this.docMeta.author = src.readArg(); },
   date(src) { this.docMeta.date = src.readArg(); },
   and() { this.text('  '); },
-  maketitle() { this.makeTitle(); },
+  maketitle() { this.section({ cols: null }, () => this.makeTitle()); },
+  twocolumn(src) { const head = src.readOpt(); if (head) this.section({ cols: null }, () => this.run(head)); },
+  onecolumn() {},
+  IEEEauthorblockN(src) { this.run(src.readArg()); this.put({ t: 'br' }); },
+  IEEEauthorblockA(src) { this.run(src.readArg()); },
+  IEEEauthorrefmark(src) { this.run(src.readArg(), { va: 'superscript' }); },
+  ...Object.fromEntries(['IEEEPARstart', 'lettrine'].map((n) => [n, function (src) { src.readOpt(); const a = src.readArg(), b = src.readArg(); this.run(`${a}${b}`); }])),
+  IEEEmembership(src) { this.run(src.readArg()); },
   tableofcontents() { this.contentsList('toc'); },
   // LaTeX's own list-writer, under any extension (\@starttoc{tocA})
   '@starttoc'(src) {
@@ -32,6 +40,8 @@ handle({
 
 env({
   abstract(src) { this.abstract(src.readEnv('abstract')); },
+  IEEEkeywords(src) { this.abstract(src.readEnv('IEEEkeywords'), 'Index Terms—'); },
+  keyword(src) { this.abstract(src.readEnv('keyword'), 'Keywords: '); },
   titlepage(src) {
     const body = src.readEnv('titlepage');
     this.endPar();
@@ -46,8 +56,7 @@ env({
       this.pending.pageBreak = true;
       return;
     }
-    this.run(body);
-    this.endPar();
+    this.section({ cols: null }, () => { const n = this.container.blocks.length; this.run(body); this.endPar(); for (const b of this.container.blocks.slice(n)) b.placed = true; });
     this.pending.pageBreak = true;
   },
 });
@@ -90,33 +99,37 @@ Object.assign(Converter.prototype, {
     // and the title runs to the end of the line when it is short
     const headingLike = (h) => {
       const pre = squash(pdf.prefixOf(h));
-      if (pre && !(num && pre.replace(/[.:]$/, '') === squash(num).replace(/[.:]$/, ''))) return false;
+      const p = pre.replace(/[.:)]$/, ''), n = squash(num).replace(/[.:]$/, '');
+      // («II.» for II, «A.» for II-A; any plain number where the .toc says none)
+      if (pre && !(n ? n.endsWith(p) || p.endsWith(n) : !star && /^(?:[a-z]?\d+(?:[.-]\d+)*|[ivxlc]+|[a-z])$/.test(p))) return false;
       return h.key.length >= 30 || h.line.key.length - h.at - h.key.length <= 1;
     };
     const hit = pdf ? pdf.find(plainTitle, { accept: headingLike }) : null;
     let prefix = hit ? pdf.prefixOf(hit) : '';
-    let prefixLine = '';
+    let prefixLine = '', label = null;
+    const labelStyle = kind === 'part' ? 'partLabel' : 'chapterLabel';
     if (hit && !prefix && !star) {
       const prev = pdf.lines[hit.line.i - 1];
       if (prev && prev.page === hit.line.page && hit.line.y - prev.y < hit.line.size * 4 && prev.text.length < 40 && (!num || squash(prev.text).includes(squash(num)))) {
         prefixLine = prev.text;
-        (this.measured.chapterLabel ||= []).push(pdf.styleAt({ line: prev, at: 0 }));
+        label = { ...pdf.styleAt({ line: prev, at: 0 }), after: null };
+        (this.measured[labelStyle] ||= []).push(label);
       }
     }
     if (!hit && num) prefix = kind === 'chapter' || kind === 'part' ? '' : num;
     if (!hit && num && (kind === 'chapter' || kind === 'part')) prefixLine = `${kind === 'part' ? this.names.part : this.inAppendix ? this.names.appendix : this.names.chapter} ${num}`;
-    if (hit) (this.measured[`h:${kind}`] ||= []).push({ ...pdf.styleAt(hit), titleX: prefix ? pdf.xAt(hit) : null });
+    if (hit) (this.measured[`h:${kind}`] ||= []).push({ ...pdf.styleAt(hit), ...(label ? { opens: label.atTop } : {}), titleX: prefix ? pdf.xAt(hit) : null });
     this.usedHeadings.add(kind);
 
     // the anchor a \label right after the heading names: the number
     const anchor = this.anchorStart('heading');
     if (prefixLine) {
-      const p = this.openPar('ChapterLabel');
+      const p = this.openPar(kind === 'part' ? 'PartLabel' : 'ChapterLabel');
       p.pPr.keepNext = true;
       if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
       // a number on a painted box: room on both sides, as the box has
       // (a joiner first, so the space is not dropped at the start of the line)
-      const boxed = this.measured.chapterLabel?.at(-1)?.bg;
+      const boxed = label?.bg;
       if (boxed) p.runs.push({ t: 'text', text: '\u200d\u2007', f: {} });
       this.numberRuns(prefixLine, num, anchor, p.runs);
       if (boxed) p.runs.push({ t: 'text', text: '\u2007', f: {} });
@@ -134,8 +147,9 @@ Object.assign(Converter.prototype, {
     }
     if (prefix) {
       this.numberRuns(prefix, num, anchor, p.runs);
-      const x = this.measured[`h:${kind}`]?.at(-1)?.titleX;
-      if (x && x > 0) { p.pPr.tabs = [{ val: 'left', pos: x }]; p.runs.push({ t: 'tab' }); } else p.runs.push({ t: 'text', text: ' ', f: {} });
+      const { titleX: x, size: sz, align } = this.measured[`h:${kind}`]?.at(-1) || {};
+      // (a tab only where the number leaves room for it, whatever font Word uses)
+      if (x > prefix.length * sz * 0.56 + sz * 0.3 && align !== 'center') { p.pPr.tabs = [{ val: 'left', pos: x }]; p.runs.push({ t: 'tab' }); } else p.runs.push({ t: 'text', text: ' ', f: {} });
     } else if (!prefixLine) {
       // no number shown: the label names the title itself
       p.runs.push(anchor.start);
@@ -151,7 +165,12 @@ Object.assign(Converter.prototype, {
     anchor.runs = p.runs;
     void before;
     this.endPar();
+    // (a \part of a book has its page to itself)
+    if (kind === 'part' && this.hasChapters) this.pending.pageBreak = true;
     this.headings.push({ kind, num, title: plainTitle, star });
+    // is the text under a heading indented here? (seen on the first pass)
+    const under = hit && pdf.lines[hit.line.i + 1];
+    if (under && under.page === hit.line.page && pdf.isBody(under) && under.x1 > pdf.edges(under).right - 3 && pdf.para.indent) (this.indentVotes ||= []).push(Math.abs(under.x0 - pdf.edges(under).left - pdf.para.indent) < 1.5);
     this.pending.noIndent = !this.indentAfterHeading;
     // a following \label names this heading
     this.anchor = anchor;
@@ -173,9 +192,12 @@ Object.assign(Converter.prototype, {
     this.endPar();
     const m = this.docMeta;
     const pdf = this.pdf;
+    const n0 = this.container.blocks.length;
+    let last = null;
     const measure = (role, tex) => {
       if (!pdf || !tex) return;
       const hit = pdf.find(this.plain(tex.split(/\\\\|\\and/)[0]));
+      if (hit && role !== 'title') last = hit.line;
       if (hit) (this.measured[role] ||= []).push({ ...pdf.styleAt(hit), yTop: hit.line.y });
     };
     if (m.title) {
@@ -200,28 +222,56 @@ Object.assign(Converter.prototype, {
       }
     }
     const date = m.date === null ? '\\today' : m.date;
-    if (date && this.plain(date) !== '' ) {
+    if (date && (date === '\\today' || this.plain(date) !== '')) {
       measure('date', date === '\\today' ? null : date);
-      if (date === '\\today' && pdf && this.measured.author?.length) {
-        // the date line LaTeX printed (not today's): the line after the author
-        const a = this.measured.author.at(-1).line;
-        const next = pdf.lines[a.i + 1];
-        if (next && next.page === a.page && next.y - a.y < 80) {
+      if (date === '\\today' && pdf) {
+        // the date LaTeX printed (not today's), if the class prints one: a line of the title block
+        const a = last || this.measured.title?.at(-1)?.line;
+        const next = a && pdf.lines.slice(a.i + 1, a.i + 9).find((l) => l.page === a.page && l.text.length < 40 && /\d{4}/.test(l.text) && /\p{L}{3}|\d[-/.]\d/u.test(l.text));
+        if (next) {
           (this.measured.date ||= []).push({ ...pdf.styleAt({ line: next, at: 0 }), yTop: next.y });
           this.openPar('Date');
           this.text(next.text);
           this.endPar();
-          this.pending.noIndent = true;
-          return;
         }
+      } else {
+        this.openPar('Date');
+        this.run(date);
+        this.endPar();
       }
-      this.openPar('Date');
-      this.run(date);
-      this.endPar();
     }
     this.pending.noIndent = true;
     // a title page of its own (report, book, KOMA, the titlepage option)
-    if (this.titlePageAlone()) this.pending.pageBreak = true;
+    if (this.titlePageAlone()) { this.pending.pageBreak = true; for (const b of this.container.blocks.slice(n0)) b.placed = true; }
+  },
+
+  /** The paragraphs of a title page (and those after a \\vfill) at the height
+   *  the PDF has them: the space over each, from its baseline and the one before. */
+  place(blocks) {
+    const pdf = this.pdf;
+    if (!pdf) return;
+    if (!blocks.some((b) => b.placed)) return;
+    let from = 0, last = null; // the paragraph before: { page, below }
+    for (const [k, b] of blocks.entries()) {
+      if (b.t !== 'p') { if (b.t !== 'sect') last = null; continue; }
+      const text = blocksText([b]).trim();
+      const hit = text.length > 1 ? pdf.find(text, { move: false, from }) : null;
+      if (!hit || hit.at > 2) { last = null; continue; }
+      const l = hit.line, up = pdf.lines[l.i - 1];
+      const size = Math.max(...b.runs.map((r) => r.f?.size || 0), 0) || l.size;
+      const line = b.pPr.spacing?.line || Math.max(this.para.pitch, size * 1.2);
+      if (b.placed) {
+        let before = null;
+        if (last && up && up.page === l.page && last.page === l.page) before = l.y - up.y - line * 0.8 - last.line * 0.2;
+        else if (up && up.page === l.page && !pdf.isHeader(up)) before = l.y - up.y - line * 0.8 - this.para.pitch * 0.35;
+        else before = l.y - pdf.geometry.top - line * 0.8;
+        // (Word keeps the whole line inside the page's text, TeX only its baseline)
+        if (before != null) before -= Math.max(0, l.y + line * 0.2 + 6 - (pdf.geometry.h - pdf.geometry.bottom));
+        if (before != null) b.pPr.spacing = { ...(b.pPr.spacing || {}), before: Math.max(0, before), after: blocks[k + 1]?.t === 'table' ? b.pPr.spacing?.after || 0 : 0, line, rule: 'exact' };
+      }
+      from = l.i + 1;
+      last = { page: l.page, line };
+    }
   },
 
   titlePageAlone() {
@@ -261,32 +311,49 @@ Object.assign(Converter.prototype, {
     return blocks;
   },
 
-  abstract(body) {
+  /** An abstract, or keywords: its title on a line of its own, or running in (`lead`). */
+  abstract(body, lead = '') {
     this.endPar();
     const pdf = this.pdf;
     const first = this.plain(body).slice(0, 40);
     const hit = pdf ? pdf.find(first, { move: false }) : null;
-    let title = this.names.abstract;
+    let title = lead ? '' : this.names.abstract;
     let ind = { left: this.bodySize * 2.5, right: this.bodySize * 2.5 };
     if (hit) {
       const st = pdf.styleAt(hit);
       (this.measured.abstract ||= []).push(st);
+      if (lead) st.after = null;
       const prev = pdf.lines[hit.line.i - 1];
-      if (prev && prev.page === hit.line.page && prev.text.length < 40 && hit.line.y - prev.y < 60) {
+      const { left: x0, right: x1 } = pdf.edges(hit.line);
+      const pre = pdf.prefixOf(hit);
+      if (pre) { lead = pre; title = ''; } else if (lead) lead = '';
+      else if (prev && prev.page === hit.line.page && prev.text.length < 40 && !/\d/.test(prev.text) && hit.line.y - prev.y < 60) {
         title = prev.text;
         (this.measured.abstractTitle ||= []).push(pdf.styleAt({ line: prev, at: 0 }));
       } else title = '';
-      const left = hit.line.x0 - pdf.geometry.left - (pdf.para.indent && hit.line.x0 - pdf.geometry.left > pdf.para.indent ? pdf.para.indent : 0);
-      // its lines' right edge
-      const lines = pdf.lines.slice(hit.line.i, hit.line.i + 6).filter((l) => l.page === hit.line.page);
-      const right = pdf.geometry.right - Math.max(...lines.map((l) => l.x1));
+      // its lines' edges
+      const lines = pdf.lines.slice(hit.line.i, hit.line.i + 4).filter((l) => l.page === hit.line.page && l.col === hit.line.col);
+      const left = Math.min(...lines.map((l) => l.x0)) - x0 - (lines.length < 2 && pdf.para.indent && hit.line.x0 - x0 > pdf.para.indent ? pdf.para.indent : 0);
+      const right = lines.length < 2 ? left : x1 - Math.max(...lines.map((l) => l.x1));
+      st.x0 = Math.max(0, left);
       if (left > 2 || right > 2) ind = { left: Math.max(0, Math.round(left)), right: Math.max(0, Math.round(right)) };
       else ind = null;
       pdf.find(first);
     }
     if (title) { this.openPar('AbstractTitle'); this.text(title); this.endPar(); }
-    this.cont.push({ blocks: this.container.blocks, kind: 'abstract', parStyle: 'Abstract', ind, width: this.geom.textWidth - (ind ? ind.left + ind.right : 0) });
-    try { this.run(body); this.endPar(); } finally { this.cont.pop(); }
+    this.cont.push({ blocks: this.container.blocks, kind: 'abstract', parStyle: 'Abstract', ind, width: (this.container.width || this.geom.textWidth) - (ind ? ind.left + ind.right : 0) });
+    try {
+      if (lead) {
+        const f = hit ? hit.line.items[0].font : { italic: true, bold: true };
+        const p = this.openPar();
+        const up = hit && pdf.lines[hit.line.i - 1];
+        if (up && up.page === hit.line.page) p.pPr.spacing = { before: Math.max(0, Math.min(60, hit.line.y - up.y - hit.line.size * 1.2)) };
+        this.text(/[—–]$/.test(lead) ? lead : `${lead.trim()} `);
+        this.par.runs.at(-1).f = { b: f.bold, i: f.italic };
+      }
+      this.run(body);
+      this.endPar();
+    } finally { this.cont.pop(); }
     this.pending.noIndent = true;
   },
 
@@ -359,7 +426,7 @@ Object.assign(Converter.prototype, {
       const style = kind === 'toc' ? `TOC${Math.min(lvl, 6)}` : 'TableofFigures';
       const p = { t: 'p', style, pPr: {}, runs: [] };
       const prefix = hit ? pdf.prefixOf(hit) : e.num;
-      const numX = hit ? hit.line.x0 - pdf.geometry.left : (lvl - 1) * 15;
+      const numX = hit ? hit.line.x0 - pdf.edges(hit.line).left : (lvl - 1) * 15;
       let titleX = hit && prefix ? pdf.xAt(hit) : numX + (e.num ? 23 : 0);
       // Word moves text that overruns a tab stop to the next one: leave room for the number
       const sz = hit ? hit.line.size : this.bodySize;

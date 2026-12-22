@@ -47,15 +47,11 @@ function around(pdf, line, before, after) {
   return L.slice(a, b).filter((l) => l.page === line.page || l.page === line.page + 1);
 }
 
-/** A table's Word cells (`grid`, rows of texts) checked on the PDF: the
- *  region where its first rows are printed, and the cells whose text is not
- *  there. { pdf: text | null, miss: [] }. */
-export function tableCheck(pdf, grid, latexHasText) {
-  const miss = [];
-  const cells = grid ? grid.flat() : [];
-  if (!grid) return { pdf: null, miss: ['la tabla no se pudo convertir'] };
-  if (latexHasText && !cells.some((c) => alnum(c).length)) miss.push('todas las celdas salen vacías');
-  if (!pdf) return { pdf: null, miss };
+const numbersOf = (s) => (String(s).normalize('NFKC').match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/,/g, '.'));
+
+/** The PDF lines a table is on, found by the text of its first and last rows:
+ *  { text, span } (the lines around it; the table's own) or null. */
+function tablePlace(pdf, grid, cells) {
   let hit = null;
   for (const r of grid.slice(0, 4)) {
     const parts = r.filter((c) => alnum(c).length);
@@ -65,32 +61,56 @@ export function tableCheck(pdf, grid, latexHasText) {
     // a row the PDF prints with other spacing: its first cell alone
     if (alnum(parts[0]).length >= 4) { hit = pdf.find(parts[0], { move: false }); if (hit) break; }
   }
-  if (!hit) return { pdf: null, miss };
-  // where the last row is printed: between the two, every number the PDF
-  // prints must be in a Word cell too
-  let last = null;
-  for (const r of grid.slice().reverse()) {
-    const parts = r.filter((c) => alnum(c).length);
-    if (!parts.length || alnum(parts.join('')).length < 3) continue;
-    last = pdf.find(parts.join(' '), { move: false, from: hit.line.i, accept: (h) => h.line.i >= hit.line.i && h.line.i <= hit.line.i + grid.length * 4 });
-    if (last && !(last.line.i >= hit.line.i && last.line.i <= hit.line.i + grid.length * 4)) last = null;
-    break;
-  }
-  if (last) {
-    const mine = new Set((cells.join(' ').normalize('NFKC').match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/,/g, '.')));
+  if (!hit) return null;
+  const end = hit.line.i + grid.length * 4;
+  const lastRow = grid.slice().reverse().map((r) => r.filter((c) => alnum(c).length).join(' ')).find((t) => alnum(t).length >= 3);
+  const last = lastRow && pdf.find(lastRow, { move: false, from: hit.line.i, accept: (h) => h.line.i >= hit.line.i && h.line.i <= end });
+  let span = '';
+  if (last && last.line.i >= hit.line.i && last.line.i <= end) {
     // the table's own lines: each shares a word with the Word cells (a running
     // header or a page number on a page the table runs over does not)
-    const words = new Set((cells.join(' ').normalize('NFKC').toLowerCase().match(/\p{L}{2,}\p{N}*|\d+(?:[.,]\d+)*/gu) || []).map((w) => w.replace(/,/g, '.')));
-    const ours = (l) => !(pdf.isHeader && pdf.isHeader(l)) && (l.text.normalize('NFKC').toLowerCase().match(/\p{L}{2,}\p{N}*|\d+(?:[.,]\d+)*/gu) || []).some((w) => words.has(w.replace(/,/g, '.')));
-    const span = pdf.lines.slice(hit.line.i, last.line.i + 1).filter(ours).map((l) => l.text).join(' ').normalize('NFKC');
-    const gone = [...new Set((span.match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/,/g, '.')))].filter((n) => !mine.has(n));
+    const wordsOf = (t) => (t.normalize('NFKC').toLowerCase().match(/\p{L}{2,}\p{N}*|\d+(?:[.,]\d+)*/gu) || []).map((w) => w.replace(/,/g, '.'));
+    const words = new Set(wordsOf(cells.join(' ')));
+    span = pdf.lines.slice(hit.line.i, last.line.i + 1).filter((l) => !(pdf.isHeader && pdf.isHeader(l)) && wordsOf(l.text).some((w) => words.has(w))).map((l) => l.text).join(' ');
+  }
+  return { text: around(pdf, hit.line, 4, grid.length * 3 + 6).map((l) => l.text).join('\n'), span };
+}
+
+/** A table's Word cells (`grid`, rows of texts) checked on the PDF: the
+ *  region where its first rows are printed, and the cells whose text is not
+ *  there. { pdf: text | null, miss: [] }. */
+export function tableCheck(pdf, grid, latexHasText, region = null) {
+  const miss = [];
+  const cells = grid ? grid.flat() : [];
+  if (!grid) return { pdf: null, miss: ['la tabla no se pudo convertir'] };
+  if (latexHasText && !cells.some((c) => alnum(c).length)) miss.push('todas las celdas salen vacías');
+  if (!pdf) return { pdf: null, miss };
+  // where TeX put the table, and where its rows are found (a table over several
+  // pages, or turned, is only in the second): it is right when either agrees
+  const own = region && pdf.textIn(region);
+  const places = [own && { text: own, span: own }, tablePlace(pdf, grid, cells)].filter(Boolean);
+  let best = null;
+  for (const at of places) {
+    if (best && !best.miss.length) break;
+    const m = cellsMissing(at, cells);
+    if (!best || m.length < best.miss.length) best = { pdf: at.text, miss: m };
+  }
+  if (!best) return { pdf: null, miss };
+  return { pdf: best.pdf, miss: [...miss, ...best.miss].slice(0, 12) };
+}
+
+/** What a printed table ({ text, span }) and the Word cells do not share. */
+function cellsMissing({ text, span }, cells) {
+  const miss = [];
+  if (span) {
+    // a decimal-aligned column prints its whole and decimal parts apart
+    const mine = new Set(numbersOf(cells.join(' ')).flatMap((n) => [n, ...n.split('.')]));
+    const gone = [...new Set(numbersOf(span))].filter((n) => !mine.has(n));
     if (gone.length) miss.push(`el PDF tiene ${gone.slice(0, 6).join(', ')} y Word no`);
   }
-  const lines = around(pdf, hit.line, 4, grid.length * 3 + 6);
-  const text = lines.map((l) => l.text).join('\n');
   const key = alnum(text);
   // the numbers the PDF prints, whole (0,25 is not 0,52 nor 25)
-  const nums = new Set((text.normalize('NFKC').match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/,/g, '.')));
+  const nums = new Set(numbersOf(text));
   for (const c of cells) {
     const k = alnum(c);
     if (k.length < 2 || key.includes(k)) continue;
@@ -98,12 +118,12 @@ export function tableCheck(pdf, grid, latexHasText) {
     // on its own line): its words there, and every number exactly
     const cn = String(c).normalize('NFKC');
     const words = cn.toLowerCase().match(/\p{L}+/gu) || [];
-    const ns = (cn.match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/,/g, '.'));
-    const wordsOk = words.filter((w) => key.includes(w)).length >= words.length * 0.85;
-    if (words.length + ns.length > 1 && wordsOk && ns.every((n) => nums.has(n))) continue;
+    const ns = numbersOf(cn);
+    const wordsOk = words.filter((w) => key.includes(w) || (w.length > 4 && key.includes(w.slice(0, -1)))).length >= words.length * 0.85;
+    if (words.length + ns.length && wordsOk && ns.every((n) => nums.has(n))) continue;
     miss.push(`la celda «${c.slice(0, 40)}» no coincide con el PDF`);
   }
-  return { pdf: text, miss: miss.slice(0, 12) };
+  return miss;
 }
 
 /** A bibliography entry as Word shows it, checked on the PDF. */

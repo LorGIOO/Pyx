@@ -38,7 +38,7 @@ export function parseContents(text) {
     const m = /\\numberline\s*/.exec(body);
     if (m) {
       const r = readGroups(body, m.index + m[0].length, 1);
-      if (r) { num = r.args[0].trim(); title = body.slice(0, m.index) + body.slice(r.end); }
+      if (r) { num = r.args[0].replace(/\\(?:mbox|hbox|relax|protect)\s*|[{}]/g, '').trim(); title = body.slice(0, m.index) + body.slice(r.end); }
     }
     out.push({ level, num, title: title.trim(), page: page.trim() });
   }

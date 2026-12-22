@@ -5,6 +5,8 @@ import { parseSynctex, regionFor } from '../js/export/docx/synctex.js';
 import { splitRows } from '../js/export/docx/reader.js';
 import { Macros } from '../js/export/docx/macros.js';
 import { Src } from '../js/export/docx/reader.js';
+import { tableCheck } from '../js/export/docx/review-check.js';
+import { improveWithAi, parseDefinitions, parseFixes } from '../js/export/word-ai.js';
 
 /** Read one file out of a .zip (stored or deflated entries). */
 function unzip(bytes, name) {
@@ -326,5 +328,129 @@ describe('Word: comprobación con el PDF (la IA solo ve lo que falla)', () => {
     expect(runs).toContain('w:val="subscript"');
     expect(runs.replace(/<[^>]+>/g, '')).toBe('D50');
     expect(ommlAsRuns(latexToOmml('\\frac{1}{2}'), {})).toBeNull();
+  });
+});
+
+/** Export a project given as { path: text } (its root, /w/doc.tex), without a PDF. */
+async function project(files, options = {}) {
+  const io = { readText: async (p) => files[p] ?? null, readBinary: async () => null };
+  const r = await exportDocx({ io, work: '/w', root: 'doc.tex', stem: 'doc', project: '/w', options });
+  const xml = unzip(r.bytes, 'word/document.xml');
+  const text = [...xml.matchAll(/<w:t[ >][^<]*<\/w:t>|<w:t>[^<]*<\/w:t>/g)].map((m) => m[0].replace(/<[^>]+>/g, '')).join('');
+  return { r, xml, text };
+}
+const article = (body, pre = '') => ({ '/w/doc.tex': `\\documentclass{article}\n${pre}\n\\begin{document}\n${body}\n\\end{document}\n` });
+
+describe('exportador a Word: tablas', () => {
+  it('tabularray: spans, reglas y opciones de las celdas', async () => {
+    const { r, xml, text } = await project(article(String.raw`\begin{tblr}{colspec={lcr},hlines,row{1}={font=\bfseries}}
+\SetCell[c=2]{c} Título & & Z \\
+a & b & c \\
+\end{tblr}`, '\\usepackage{tabularray}'));
+    expect(r.unknown).toEqual([]);
+    expect(xml).toContain('<w:gridSpan w:val="2"/>');
+    expect(text).toContain('Título');
+    expect(text).not.toMatch(/SetCell|colspec/);
+  });
+
+  it('dos tablas seguidas no se funden en una', async () => {
+    const one = '\\begin{tabular}{ll}a & b\\\\\\end{tabular}';
+    const { xml } = await project(article(`${one}\n\n${one}`));
+    expect(xml.match(/<w:tbl>/g)).toHaveLength(2);
+    expect(xml).not.toMatch(/<\/w:tbl>\s*<w:tbl>/);
+  });
+});
+
+describe('exportador a Word: cualquier estructura de archivos', () => {
+  it('capítulos en carpetas, con su propio paquete, su clase y sus órdenes', async () => {
+    const { r, text } = await project({
+      '/w/doc.tex': '\\documentclass{estilo/mia}\n\\usepackage{estilo/ordenes}\n\\begin{document}\n\\include{partes/uno}\n\\subfile{partes/dos}\n\\end{document}\n',
+      '/w/estilo/mia.cls': '\\LoadClass{report}\n\\newcommand{\\empresa}{Obras del Sur}\n',
+      '/w/estilo/ordenes.sty': '\\newcommand{\\dato}[1]{\\textbf{#1}}\n',
+      '/w/partes/uno.tex': '\\chapter{Primero}\nDe \\empresa: \\dato{siete}.\n\\input{partes/detalle}\n',
+      '/w/partes/detalle.tex': 'El detalle.\n',
+      '/w/partes/dos.tex': '\\documentclass[../doc]{subfiles}\n\\begin{document}\nSubarchivo.\n\\end{document}\n',
+    });
+    expect(r.unknown).toEqual([]);
+    for (const s of ['Primero', 'De Obras del Sur: siete.', 'El detalle.', 'Subarchivo.']) expect(text).toContain(s);
+  });
+
+  it('una orden pegada a la palabra que produce otra no se la come', async () => {
+    const { r, text } = await project(article('\\destaca{Esto}', '\\newcommand{\\destaca}[1]{{\\itshape#1}}'));
+    expect(r.unknown).toEqual([]);
+    expect(text).toContain('Esto');
+  });
+
+  it('páginas apaisadas y texto en columnas son secciones de Word', async () => {
+    const { xml } = await project(article('Uno.\n\\begin{landscape}\nAncho.\n\\end{landscape}\n\\begin{multicols}{3}\nTres.\n\\end{multicols}\nFin.', '\\usepackage{pdflscape,multicol}'));
+    expect(xml).toContain('w:orient="landscape"');
+    expect(xml).toMatch(/<w:cols [^>]*w:num="3"/);
+  });
+
+  it('una presentación beamer: títulos y contenido, sin órdenes a la vista', async () => {
+    const { r, text } = await project({ '/w/doc.tex': '\\documentclass{beamer}\n\\begin{document}\n\\begin{frame}{Plan}\n\\begin{itemize}\\item<1-> uno \\pause \\item dos\\end{itemize}\n\\end{frame}\n\\end{document}\n' });
+    expect(r.unknown).toEqual([]);
+    expect(text).toMatch(/Plan.*uno.*dos/);
+    expect(text).not.toMatch(/<1-|&lt;1-/);
+  });
+});
+
+describe('exportador a Word: comprobación con el PDF', () => {
+  const pdf = (text) => ({ textIn: () => text, find: () => null, lines: [] });
+  const region = { page: 1, x0: 0, y0: 0, x1: 1, y1: 1 };
+  it('da por buena una tabla que el PDF parte de otra forma, y ve la que está mal', () => {
+    const grid = [['Presióna', 'Valor'], ['P1', '12,5']];
+    expect(tableCheck(pdf('Presión a Valor P1 12 ,5'), grid, true, region).miss).toEqual([]);
+    expect(tableCheck(pdf('Presión a Valor P1 13,5'), grid, true, region).miss.length).toBeGreaterThan(0);
+  });
+});
+
+describe('exportador a Word: ayuda de la IA', () => {
+  it('lee las definiciones enteras, una a una, solo las pedidas', () => {
+    const answer = '<think>\\newcommand{\\foo}{mal}</think>Claro:\n```latex\n\\newcommand{\\foo}[1]\n{\\textbf{#1}\n}\n\\newcommand{\\otra}{x}\n\\newcommand{\\bucle}{\\bucle}\n\\newenvironment{caja}{\\par}{\\par}\n\\newcommand{\\rota}{\\textbf{a\n```';
+    expect(parseDefinitions(answer, new Set(['foo', 'bucle', 'rota', 'env:caja']))).toEqual([
+      '\\renewcommand{\\foo}[1]{\\textbf{#1}\n}', '\\renewenvironment{caja}{\\par}{\\par}',
+    ]);
+  });
+
+  it('lee las correcciones aunque vengan con adornos', () => {
+    const items = [{ id: 'T1', key: 't', kind: 'T', body: 'x' }, { id: 'M2', key: 'm', kind: 'M', body: 'y' }];
+    expect(parseFixes('## **T1**\n```latex\n\\begin{tabular}{l@{}r}\na & b \\\\\n\\end{tabular}\n```\n### M2\n$$\\frac{1}{2}$$\n### M9\nz', items))
+      .toEqual({ t: 'a & b \\\\', m: '\\frac{1}{2}' });
+  });
+
+  const doc = () => project(article('Con \\raro{esto} y \\nada.'), { review: true });
+  it('aplica lo que propone y lo comprueba', async () => {
+    const { r } = await doc();
+    expect(r.unknown.map((u) => u.name).sort()).toEqual(['nada', 'raro']);
+    const out = await improveWithAi(r, { ask: async () => '\\newcommand{\\raro}[1]{\\textit{#1}}\n\\newcommand{\\nada}{}' });
+    expect(out.unknown).toEqual([]);
+    expect(unzip(out.bytes, 'word/document.xml')).toMatch(/<w:i\/>.*?esto/);
+  });
+
+  it('si falla o contesta vacío, queda la conversión y un aviso', async () => {
+    const { r } = await doc();
+    for (const ask of [async () => { throw new Error('401: no key'); }, async () => '']) {
+      const out = await improveWithAi(r, { ask });
+      expect(out.bytes).toBe(r.bytes);
+      expect(out.warnings.join(' ')).toMatch(/La IA no pudo terminar/);
+    }
+  });
+
+  it('se queda solo con las correcciones que mejoran, y las comprueba', async () => {
+    const made = (fixes = {}) => ({
+      bytes: fixes, unknown: [], warnings: [],
+      review: { math: ['a', 'b'].map((tex) => ({ tex, shown: tex, miss: fixes[`m\u0000${tex}`] === 'bien' ? [] : ['no coincide'] })), tables: [], bib: [] },
+      redo: async (o) => made(o.fixes),
+    });
+    const out = await improveWithAi(made(), { ask: async (_, q) => (/### M1[^\n]*\nLaTeX:\n\s+a/.test(q) ? '### M1\nbien\n### M2\nmal' : '### M1\nmal') });
+    expect(out.bytes).toEqual({ 'm\u0000a': 'bien' });
+    expect(out.warnings.join(' ')).toContain('corrigió 1 de 2');
+  });
+
+  it('se puede cancelar mientras pregunta', async () => {
+    const { r } = await doc();
+    const c = new AbortController();
+    await expect(improveWithAi(r, { signal: c.signal, ask: async () => { c.abort(); return ''; } })).rejects.toMatchObject({ cancelled: true });
   });
 });

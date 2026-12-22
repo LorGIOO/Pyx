@@ -23,15 +23,15 @@ handle({
     const short = src.readOpt();
     const text = src.readArg();
     void short;
-    this.caption(text);
+    this.caption(text, null, !!this.inSub);
   },
   captionof(src) { src.readStar(); const type = src.readArg().trim(); src.readOpt(); const text = src.readArg(); this.caption(text, type); },
   subcaption(src) { src.readOpt(); this.caption(src.readArg(), null, true); },
   subcaptionbox(src) { src.readOpt(); const cap = src.readArg(); src.readOpt(); src.readOpt(); const body = src.readArg(); this.miniBox(null, () => { this.run(body); this.caption(cap, null, true); }); },
   subfloat(src) { const cap = src.readOpt(); src.readOpt(); const body = src.readArg(); this.miniBox(null, () => { this.run(body); if (cap) this.caption(cap, null, true); }); },
   subref(src) { this.ref(src.readArg().trim(), 'sub'); },
-  qed() { this.text('∎'); },
-  qedsymbol() { this.text('∎'); },
+  qed() { this.text('□'); },
+  qedsymbol() { this.text('□'); },
 });
 
 const FLOATS = { figure: 'figure', 'figure*': 'figure', table: 'table', 'table*': 'table', wrapfigure: 'figure', wraptable: 'table', sidewaysfigure: 'figure', sidewaystable: 'table', SCfigure: 'figure', SCtable: 'table', subfigure: 'sub', subtable: 'sub', listing: 'listing', algorithm: 'algorithm', floatrow: 'figure' };
@@ -43,9 +43,11 @@ env({
       src.readOpt();
       const w = src.readArg();
       const body = src.readEnv(name);
-      this.miniBox(this.len(w), () => this.run(body), true);
+      this.miniBox(this.len(w), () => { this.inSub = true; try { this.run(body); this.endPar(); } finally { this.inSub = false; } }, true);
       return;
     }
+    if (/^sideways/.test(name) && !this.turned && this.cont.length === 1) { this.section({ landscape: true }, () => this.envs[name.replace('sideways', '')].call(this, src, name)); return; }
+    if (name.endsWith('*') && this.columns) { this.section({ cols: null }, () => this.envs[name.slice(0, -1)].call(this, src, name)); return; }
     if (/^wrap/.test(name)) { src.readOpt(); src.readArg(); src.readOpt(); src.readArg(); } else src.readOpt();
     const body = src.readEnv(name);
     if (kind === 'algorithm' && this.crops) {
@@ -65,10 +67,18 @@ env({
     this.miniBox(this.len(w), () => this.run(body), true);
   },
   // boxes that only scale or turn what they hold: the content
-  ...Object.fromEntries(['adjustbox', 'landscape', 'turn', 'rotate'].map((n) => [n, function (src, name) {
-    if (n === 'adjustbox' || n === 'turn' || n === 'rotate') src.readArg();
+  ...Object.fromEntries(['adjustbox', 'turn', 'rotate'].map((n) => [n, function (src, name) {
+    src.readArg();
+    this.run(src.readEnv(name));
+  }])),
+  ...Object.fromEntries(['landscape', 'sidewayspage'].map((n) => [n, function (src, name) { const body = src.readEnv(name); this.section({ landscape: true }, () => this.run(body)); }])),
+  ...Object.fromEntries(['multicols', 'multicols*'].map((n) => [n, function (src, name) {
+    const count = Math.max(1, Math.min(6, parseInt(src.readArg(), 10) || 2));
+    const head = src.readOpt();
     const body = src.readEnv(name);
-    this.run(body);
+    if (head) this.run(head);
+    const gap = this.top.columnSep || 10, W = this.container.width || this.geom.textWidth;
+    this.section({ cols: count > 1 ? { count, gap, width: (W - gap * (count - 1)) / count } : null }, () => this.run(body));
   }])),
   quote(src) { this.indented(src.readEnv('quote'), 'Quote'); },
   quotation(src) { this.indented(src.readEnv('quotation'), 'Quote', true); },
@@ -90,7 +100,7 @@ env({
     if (!/\\qed/.test(body)) {
       if (!this.par) this.openPar();
       this.handlers.hfill.call(this);
-      this.text('∎');
+      this.text('□');
     }
     this.endPar();
   },
@@ -110,7 +120,10 @@ Object.assign(Converter.prototype, {
     const saved = this.floatKind;
     this.floatKind = kind;
     this.floatFirst = this.container.blocks.length;
-    try { this.grouped(() => { this.run(body); this.endPar(); }); } finally { this.floatKind = saved; }
+    // (LaTeX's \intextsep around it)
+    if (this.floatFirst) this.pending.around = 12;
+    // (setspace sets floats in single spacing)
+    try { this.grouped(() => { if (this.doc.pkgs.has('setspace')) this.top.stretch = 1; this.run(body); this.endPar(); }); } finally { this.floatKind = saved; }
     // keep the float together: every paragraph but the last keeps with the next
     const blocks = this.container.blocks;
     // (a table too: LaTeX never splits a float table across pages)
@@ -125,6 +138,7 @@ Object.assign(Converter.prototype, {
       }
     }
     this.pending.noIndent = false;
+    this.pending.around = 12;
   },
 
   /** The number LaTeX gave this caption (from the .aux, through its \label). */
@@ -162,14 +176,18 @@ Object.assign(Converter.prototype, {
     // the text, not a paragraph that happens to use the same words
     const capLike = (h) => {
       const pre = pdf.prefixOf(h);
-      return !pre || (pre.length <= 40 && /(?:[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\([a-z]\)|\b[A-Z]\b)\s*[:.—–-]?\s*$/.test(pre));
+      return !pre || (pre.length <= 40 && /(?:[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\([a-z]\)|\b[A-Z]\b|\b[IVXLC]+)\s*[:.—–-]?\s*$/.test(pre));
     };
     const hit = pdf && plainText ? pdf.find(plainText, { accept: capLike }) : null;
     let prefix = hit ? pdf.prefixOf(hit) : '';
-    // a narrow caption (threeparttable, minipage) may put its label on the line above
+    // a narrow caption (threeparttable, minipage) or some classes (IEEE) put its label on the line above
+    let above = false;
     if (hit && !prefix && !sub && hit.at === 0) {
       const prev = pdf.lines[hit.line.i - 1];
-      if (prev && prev.page === hit.line.page && prev.text.length < 30 && /^\D{0,20}[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?\s*[:.—–-]?\s*$/.test(prev.text.trim())) prefix = prev.text.trim();
+      if (prev && prev.page === hit.line.page && prev.text.length < 30 && /^\D{0,20}(?:[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\s[IVXLC]+)\s*[:.—–-]?\s*$/.test(prev.text.trim())) {
+        prefix = prev.text.trim();
+        above = !/[:.—–-]$/.test(prefix) && Math.abs(prev.x0 + prev.x1 - hit.line.x0 - hit.line.x1) < 12;
+      }
     }
     if (hit) (this.measured[sub ? 'subcaption' : isTable ? 'tcaption' : 'caption'] ||= []).push(pdf.styleAt(hit));
     // the label's form as the PDF writes it ("Tabla 2: ", "Fig. 2.1 — "), learnt
@@ -201,7 +219,7 @@ Object.assign(Converter.prototype, {
     if (prefix) {
       // the number inside the prefix: "Figura 1.3:" → bookmark around "1.3",
       // "(a)" → around "a"
-      const ms = [...prefix.matchAll(/\(([a-z])\)|([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\b[A-Z](?:\.\d+)*\b)/g)];
+      const ms = [...prefix.matchAll(/\(([a-z])\)|([A-Z]?\d+(?:[.\-–]\d+)*[a-z]?|\b[A-Z](?:\.\d+)*\b|\b[IVXLC]+$)/g)];
       const m = ms[ms.length - 1];
       if (m) {
         const core = m[1] || m[2];
@@ -209,10 +227,11 @@ Object.assign(Converter.prototype, {
         if (at > 0) p.runs.push({ t: 'text', text: prefix.slice(0, at), f: {} });
         p.runs.push(anchor.start, { t: 'text', text: core, f: {} }, anchor.end);
         const rest = prefix.slice(at + core.length);
-        p.runs.push({ t: 'text', text: rest + (/\s$/.test(rest) ? '' : ' '), f: {} });
+        if (above) p.runs.push({ t: 'br' });
+        else p.runs.push({ t: 'text', text: rest + (/\s$/.test(rest) ? '' : ' '), f: {} });
       } else p.runs.push({ t: 'text', text: `${prefix} `, f: {} });
       // the prefix may be in another font (bold "Figura 1:")
-      if (hit) {
+      if (above) { for (const r of p.runs) if (r.t === 'text') r.f = { ...r.f, sc: false }; } else if (hit) {
         const st = this.prefixFace(hit);
         if (st) for (const r of p.runs) if (r.t === 'text') r.f = { ...r.f, ...st };
       }
@@ -266,32 +285,60 @@ Object.assign(Converter.prototype, {
     const frame = o('colframe') || o('linecolor');
     const title = o('title') || o('frametitle');
     const shd = col ? this.colorOf(col) : name === 'shaded' || name === 'snugshade' ? 'E6E6E6' : (name === 'tcolorbox' ? 'F2F2F2' : null);
-    const bc = frame ? this.colorOf(frame) : name === 'tcolorbox' ? '4D4D4D' : '000000';
+    const bc = frame ? this.colorOf(frame) : name === 'tcolorbox' ? '404040' : '000000';
     const W = this.container.width || this.geom.textWidth;
     // rule widths: boxrule for all sides, leftrule… for one (tcolorbox); linewidth (mdframed)
     const base = this.len(o('boxrule') || o('linewidth') || (name === 'tcolorbox' ? '0.5mm' : '0.4pt'));
     const side = (k) => { const v = o(`${k}rule`); const w = v != null ? this.len(v) : base; return w > 0.05 ? { color: bc, width: w } : null; };
     const b = name === 'leftbar' ? { left: { width: 2, color: bc } } : name === 'shaded' || name === 'snugshade' ? {} : { top: side('top'), bottom: side('bottom'), left: side('left'), right: side('right') };
-    const blocks = [];
-    const tfmt = { b: /bfseries|\\bf\b/.test(o('fonttitle') || '\\bfseries') };
+    // the room inside: each package's own
+    const tcb = name === 'tcolorbox';
+    const L = (keys, dflt) => { for (const k of keys) { const v = o(k) != null ? this.len(o(k)) : null; if (v != null) return v + (tcb ? 2.85 : 0); } return dflt; };
+    const pad = L(['left', 'innerleftmargin'], tcb ? 14.2 : 9), padR = L(['right', 'innerrightmargin'], tcb ? 14.2 : 9);
+    const over = L(['top', 'innertopmargin'], tcb ? 8.5 : 6), under = L(['bottom', 'innerbottommargin'], tcb ? 8.5 : 6);
+    const width = W - pad - padR;
+    const cell = (blocks, shade, borders, t, u) => {
+      const ps = blocks.filter((x) => x.t === 'p');
+      if (ps.length) {
+        ps[0].pPr.spacing = { ...(ps[0].pPr.spacing || {}), before: (ps[0].pPr.spacing?.before || 0) + t };
+        ps.at(-1).pPr.spacing = { ...(ps.at(-1).pPr.spacing || {}), after: u };
+      }
+      return { cells: [{ blocks, borders, shd: shade, vAlign: 'top', padL: pad, padR }] };
+    };
+    const strip = title && (tcb || o('colbacktitle') || o('frametitlebackgroundcolor'));
+    const tfmt = { b: tcb ? /bfseries|\\bf\b/.test(o('fonttitle') || '') : true };
     const tc = o('coltitle');
-    if (tc) tfmt.color = this.colorOf(tc);
-    const pad = this.len(o('left') || '6pt') || 6;
+    if (tc) tfmt.color = this.colorOf(tc); else if (strip && tcb) tfmt.color = 'FFFFFF';
+    const rows = [];
+    let inner;
     if (title && /attach title to upper/.test(opt)) {
       // the title runs in, at the start of the first paragraph
-      blocks.push(...this.blocksOf(`{\\textbf{${title}}}\\quad ${body}`, 'Normal', { width: W - 2 * pad }));
-      const first = blocks.find((x) => x.t === 'p');
+      inner = this.blocksOf(`{\\textbf{${title}}}\\quad ${body}`, 'Normal', { width });
+      const first = inner.find((x) => x.t === 'p');
       if (first && tc) for (const r of first.runs.slice(0, 2)) if (r.t === 'text') r.f = { ...r.f, color: tfmt.color };
     } else {
-      if (title) blocks.push(...this.blocksOf(title, 'Normal', { width: W - 2 * pad, fmt: tfmt }));
-      blocks.push(...this.blocksOf(body, 'Normal', { width: W - 2 * pad }));
+      inner = this.blocksOf(body, 'Normal', { width });
+      const head = title ? this.blocksOf(title, 'Normal', { width, fmt: tfmt }) : [];
+      if (strip) rows.push(cell(head, this.colorOf(o('colbacktitle') || o('frametitlebackgroundcolor') || '') || bc, { ...b, bottom: undefined }, 3, 3));
+      else inner.unshift(...head);
     }
-    const before = this.len(o('before skip') || '0pt');
-    if (before) this.pending.before = before;
-    this.addBlock({ t: 'table', rows: [{ cells: [{ blocks, borders: b, shd, vAlign: 'top' }] }], cols: [W], padding: pad });
+    rows.push(cell(inner, shd, strip ? { ...b, top: undefined } : b, over, under));
+    const skip = (k) => { const v = o(k) != null ? this.len(o(k)) : null; return v ?? this.para.pitch / 2; };
+    this.gap(skip('before skip'));
+    this.addBlock({ t: 'table', rows, cols: [W], padding: pad, keep: inner.length < 30 });
     this.pending.noIndent = true;
-    const after = this.len(o('after skip') || '0pt');
-    if (after) this.pending.before = after;
+    this.pending.before = skip('after skip');
+  },
+
+  /** Space over a block that has none of its own (a table): a thin paragraph. */
+  gap(v) {
+    const bs = this.container.blocks, prev = bs.at(-1);
+    const h = (this.pending.before || 0) + v;
+    this.endPar();
+    this.pending.before = null;
+    if (!prev || h < 1) return;
+    if (prev.t === 'p') prev.pPr.spacing = { ...(prev.pPr.spacing || {}), after: Math.max(prev.pPr.spacing?.after ?? (prev.style === 'Normal' ? this.para.parskip : 0), h) };
+    else bs.push({ t: 'p', style: 'Normal', pPr: { spacing: { before: 0, after: 0, line: h, rule: 'exact' } }, runs: [] });
   },
 
   /** A minipage / subfigure: side by side with its neighbours (a borderless

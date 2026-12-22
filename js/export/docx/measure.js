@@ -16,9 +16,38 @@ function mode(values, q = 0.5) {
 }
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 
+/** The lines of a two-column page in reading order: what is over the columns,
+ *  the left one, the right one, what is under them. A line both columns put
+ *  at the same height was read as one: it is cut at the gutter. */
+function splitColumns(lines, [a, b]) {
+  const over = [], left = [], right = [], under = [];
+  const y0 = Math.min(a.y0, b.y0), y1 = Math.max(a.y1, b.y1), cut = (a.x1 + b.x0) / 2;
+  const L = { left: a.x0, right: a.x1 }, R = { left: b.x0, right: b.x1 };
+  const part = (l, items) => {
+    const size = items.length === l.items.length ? l.size : mode(items.flatMap((i) => Array(i.str.length).fill(i.size)), 0.01);
+    let text = '', prev = null;
+    for (const it of items) { if (prev && it.x - prev.x - prev.w > Math.min(it.size, prev.size) * 0.15 && !/\s$/.test(text)) text += ' '; text += it.str; prev = it; }
+    const main = items.find((i) => Math.abs(i.size - size) < 0.02) || items[0];
+    return { ...l, items, size, y: main.y, top: main.y - size * 0.75, x0: items[0].x, x1: Math.max(...items.map((i) => i.x + i.w)), text: text.replace(/\s+/g, ' ').trim() };
+  };
+  for (const l of lines) {
+    if (l.y < y0) { over.push(l); continue; }
+    if (l.y > y1 + 4) { under.push(l); continue; }
+    if (l.items.some((i) => i.x < cut - 4 && i.x + i.w > cut + 4)) { over.push(l); continue; }
+    const li = l.items.filter((i) => i.x < cut), ri = l.items.filter((i) => i.x >= cut);
+    if (li.length) left.push({ ...part(l, li), col: L });
+    if (ri.length) right.push({ ...part(l, ri), col: R });
+  }
+  const byY = (s) => s.sort((p, q) => p.y - q.y || p.x0 - q.x0);
+  return [...over, ...byY(left), ...byY(right), ...under];
+}
+
 export class PdfIndex {
-  constructor(probe) {
+  /** `boxes`: the text block and columns TeX set (synctex.js pageBoxes), if known. */
+  constructor(probe, boxes = null) {
     this.pages = probe.pages;
+    this.boxes = boxes;
+    if (boxes) this.pages.forEach((p, i) => { const cs = boxes.columns.get(i + 1); if (cs) p.lines = splitColumns(p.lines, cs); });
     this.lines = probe.pages.flatMap((p) => p.lines);
     // a contents line: dot leaders up to a page number
     this.lines.forEach((l, i) => { l.i = i; l.key = squash(l.text); l.leader = /(?:\.\s?){4,}\s*[\divxlcIVXLC]+\s*$/.test(l.text); });
@@ -28,7 +57,12 @@ export class PdfIndex {
 
   measureBody() {
     const chars = new Map();
+    // (what every page repeats, a header or a slide's foot, says nothing of the body)
+    const again = new Map();
+    const where = (l) => `${Math.round(l.y)}|${l.key.replace(/\d+/g, '#')}`;
+    for (const l of this.lines) again.set(where(l), (again.get(where(l)) || 0) + 1);
     for (const l of this.lines) for (const it of l.items) {
+      if (this.pages.length > 2 && again.get(where(l)) > this.pages.length * 0.5) continue;
       if (it.font.bold || it.font.italic || it.font.mono || /Math/.test(it.font.family)) continue;
       const k = `${it.font.family}|${it.size}`;
       chars.set(k, (chars.get(k) || 0) + it.str.length);
@@ -40,12 +74,16 @@ export class PdfIndex {
     this.isBody = isBody;
     const body = this.lines.filter(isBody);
     const long = body.filter((l) => l.text.length > 50);
-    const left = mode(long.map((l) => l.x0), 0.5) ?? 72;
-    const right = mode(long.map((l) => l.x1), 0.5) ?? (this.pages[0]?.w || 595) - 72;
-    // line pitch: consecutive body lines of one paragraph
+    const B = this.boxes;
+    // (slides and other pages with no full line: as wide as what they hold)
+    const edge = Math.min(72, ...this.lines.filter((l) => again.get(where(l)) < 3).map((l) => l.x0));
+    const left = B ? B.inner : mode(long.map((l) => l.x0), 0.5) ?? edge;
+    const right = B ? B.inner + B.width : mode(long.map((l) => l.x1), 0.5) ?? (this.pages[0]?.w || 595) - edge;
+    // line pitch: consecutive body lines of one paragraph (raised marks aside)
+    const seq = this.lines.filter((l) => !(l.size < size * 0.85 && l.text.length < 12));
     const gaps = [];
-    for (let i = 1; i < this.lines.length; i++) {
-      const a = this.lines[i - 1], b = this.lines[i];
+    for (let i = 1; i < seq.length; i++) {
+      const a = seq[i - 1], b = seq[i];
       if (a.page === b.page && isBody(a) && isBody(b)) {
         const g = b.y - a.y;
         if (g > size * 0.9 && g < size * 1.8) gaps.push(g);
@@ -54,21 +92,28 @@ export class PdfIndex {
     const pitch = mode(gaps, 0.05) ?? size * 1.2;
     // paragraph starts: a body line after a body line that ended short (the end of a paragraph)
     const starts = [];
-    for (let i = 1; i < this.lines.length; i++) {
-      const a = this.lines[i - 1], b = this.lines[i];
-      if (a.page !== b.page || !isBody(a) || !isBody(b)) continue;
-      if (a.x1 > right - 15 || b.x1 < right - 2) continue; // a must end short, b must be a full line
-      if (Math.abs(a.x0 - left) > 40) continue; // not inside a list or a quote
+    const item = /^(?:[•–∗·▪■◦‣-]|\(?(?:\d+|[a-z]|[ivxl]+)[.)])\s/i;
+    for (let i = 1; i < seq.length; i++) {
+      const a = seq[i - 1], b = seq[i];
+      if (a.page !== b.page || !isBody(a) || !isBody(b) || item.test(b.text)) continue;
+      const e = this.sides(a, left, right);
+      if (a.x1 > e.right - 15 || b.x1 < e.right - 2 || a.col !== b.col) continue; // a must end short, b must be a full line
+      if (Math.abs(a.x0 - e.left) > 40) continue; // not inside a list or a quote
       if (b.y - a.y > pitch * 2.2) continue; // a float, a heading or a display in between
-      starts.push({ a, b, d: b.x0 - left, gap: b.y - a.y });
+      starts.push({ a, b, d: b.x0 - e.left, gap: b.y - a.y });
     }
     // paragraph indent: most paragraph starts sit a little right of the margin
     const ind = starts.filter((x) => x.d > 3 && x.d < 40).map((x) => x.d);
     const flush = starts.filter((x) => Math.abs(x.d) <= 1).length;
-    const indent = ind.length >= Math.max(1, flush) ? mode(ind, 0.5) : 0;
+    // (few paragraphs end short: then any full line set in, over one that is not)
+    const inset = starts.length ? [] : this.lines.filter((l, i) => {
+      const n = this.lines[i + 1], e = this.sides(l, left, right);
+      return isBody(l) && n && isBody(n) && n.page === l.page && n.col === l.col && l.x1 > e.right - 2 && l.x0 > e.left + 5 && l.x0 < e.left + 30 && Math.abs(n.x0 - e.left) < 1 && n.y - l.y < pitch * 1.2;
+    }).map((l) => l.x0 - this.sides(l, left, right).left);
+    const indent = inset.length > 1 ? mode(inset, 0.5) : ind.length >= Math.max(1, flush) ? mode(ind, 0.5) : 0;
     // space between paragraphs: what the gap at a paragraph start adds to the line pitch
     const extra = starts.filter((x) => (indent ? Math.abs(x.d - indent) < 1.5 : Math.abs(x.d) <= 1)).map((x) => Math.max(0, x.gap - pitch));
-    const parskip = extra.length >= 3 || (indent && extra.length) ? Math.max(0, median(extra)) : 0;
+    const parskip = extra.length ? extra.sort((a, b) => a - b)[(extra.length - 1) >> 1] : 0;
     // top and bottom of the text block, on pages with a full body
     const firsts = [], lasts = [];
     for (const p of this.pages) {
@@ -77,15 +122,22 @@ export class PdfIndex {
       firsts.push(bl[0].y);
       lasts.push(bl[bl.length - 1].y);
     }
-    const w = this.pages[0]?.w || 595.28, h = this.pages[0]?.h || 841.89;
-    const firstBase = mode(firsts, 1) ?? 72 + size;
-    const lastBase = lasts.length ? [...lasts].sort((a, b) => a - b)[Math.floor(lasts.length * 0.9)] : h - 72;
+    const page = this.pages.find((p) => !p.turned) || this.pages[0];
+    const w = page?.w || 595.28, h = page?.h || 841.89;
+    const inner = this.lines.filter((l) => again.get(where(l)) < 3).map((l) => l.y);
+    const firstBase = mode(firsts, 1) ?? Math.min(72 + size, ...inner);
+    const lastBase = lasts.length ? [...lasts].sort((a, b) => a - b)[Math.floor(lasts.length * 0.9)] : h - (h < 500 ? edge : 72);
     this.geometry = {
       w, h, left, right, textWidth: right - left,
-      top: Math.max(18, firstBase - pitch * 0.8),
-      bottom: Math.max(18, h - lastBase - pitch * 0.25),
+      // (the first baseline sits one font size under the block's top; Word puts it at 0.8 of the line)
+      top: Math.max(18, B ? B.top + size - pitch * 0.8 : firstBase - pitch * 0.8),
+      bottom: Math.max(18, B ? h - B.top - B.height - pitch * 0.25 : h - lastBase - pitch * 0.25),
     };
-    this.para = { pitch, indent, parskip };
+    if (B && this.geometry.top > h * 0.5) this.geometry.top = 72;
+    this.geometry.mirror = !!B && new Set([...B.lefts].map(([p, x]) => `${p % 2}|${Math.round(x)}`)).size === 2 && new Set([...B.lefts.values()].map(Math.round)).size === 2;
+    // (no paragraph to see it in: LaTeX's own indent, unless the source says other)
+    const known = extra.length > 0 || inset.length > 1;
+    this.para = { pitch, indent: known ? indent : size * 1.5, parskip, known };
     this.pageNumber = this.findPageNumbers();
     this.twoColumn = this.detectColumns(long);
   }
@@ -155,6 +207,9 @@ export class PdfIndex {
   }
 
   detectColumns(long) {
+    const cs = this.boxes && [...this.boxes.columns.values()][0];
+    if (cs && this.boxes.columns.size >= this.pages.length * 0.4) return { count: 2, gap: cs[1].x0 - cs[0].x1, width: cs[0].x1 - cs[0].x0 };
+    if (this.boxes) return null;
     const { left, right } = this.geometry;
     const half = (right - left) / 2;
     const narrow = this.lines.filter((l) => this.isBody(l) && l.x1 - l.x0 < half && l.x1 - l.x0 > half * 0.8);
@@ -162,7 +217,39 @@ export class PdfIndex {
     const rightCol = narrow.filter((l) => l.x0 > left + half);
     if (rightCol.length < narrow.length * 0.3) return null;
     const gap = mode(rightCol.map((l) => l.x0), 0.5) - (mode(narrow.filter((l) => l.x0 < left + half).map((l) => l.x1), 0.5));
-    return { count: 2, gap: Math.max(6, gap || 20) };
+    return { count: 2, gap: Math.max(6, gap || 20), width: half - Math.max(6, gap || 20) / 2 };
+  }
+
+  /** The text's side edges where a line (or a box { page, x0, x1, y }) is: its
+   *  column's, the turned page's, or the page's. */
+  edges(l) {
+    if (l.col) return l.col;
+    const B = this.boxes, p = this.pages[l.page - 1];
+    if (p && p.turned) return B ? { left: p.w - B.top - B.height, right: p.w - B.top } : { left: Math.min(...p.lines.map((x) => x.x0)), right: Math.max(...p.lines.map((x) => x.x1)) };
+    const c = B && B.columns.get(l.page)?.find((k) => l.x0 >= k.x0 - 3 && l.x1 <= k.x1 + 3 && l.y >= k.y0 - 3 && l.y <= k.y1 + 3);
+    return c ? { left: c.x0, right: c.x1 } : this.sides(l, this.geometry.left, this.geometry.right);
+  }
+  /** Same, for a line known to be on an ordinary page (two-sided ones move). */
+  sides(l, left, right) {
+    if (l.col) return l.col;
+    const x = this.boxes?.lefts.get(l.page);
+    return x == null ? { left, right } : { left: x, right: x + right - left };
+  }
+
+  /** The text the PDF prints inside a region (points, top-left origin). */
+  textIn(r) {
+    const pg = this.pages[r.page - 1];
+    if (!pg) return '';
+    let out = '';
+    for (const l of pg.lines) for (const it of l.items) if (it.y >= r.y0 - 1 && it.y - it.size * 0.8 <= r.y1 + 1 && it.x >= r.x0 - 1 && it.x + it.w <= r.x1 + 1) out += ` ${it.str}`;
+    return out;
+  }
+
+  /** The font size most of the text inside a region has. */
+  sizeIn(r) {
+    const by = [];
+    for (const l of this.pages[r.page - 1]?.lines || []) for (const i of l.items) if (i.y >= r.y0 && i.y <= r.y1 + 1 && i.x >= r.x0 - 1 && i.x + i.w <= r.x1 + 1) for (let k = 0; k < i.str.length; k++) by.push(i.size);
+    return by.length ? mode(by, 0.01) : null;
   }
 
   /** The line where `text` starts (its first 30 characters), searched from the
@@ -213,7 +300,7 @@ export class PdfIndex {
     // the item where the text starts carries its face
     let n = 0, item = l.items[0];
     for (const it of l.items) { const k = squash(it.str).length; if (n + k > hit.at) { item = it; break; } n += k; }
-    const { left, right } = this.geometry;
+    const { left, right } = this.edges(l);
     const mid = (left + right) / 2, c = (l.x0 + l.x1) / 2;
     let align = 'left';
     if (Math.abs(c - mid) < 4 && l.x0 > left + 4) align = 'center';
@@ -223,11 +310,17 @@ export class PdfIndex {
     const before = prev && prev.page === l.page ? l.y - prev.y : null;
     const after = next && next.page === l.page ? next.y - l.y : null;
     const atTop = !prev || prev.page !== l.page || this.isHeader(prev);
+    // the space a chapter leaves over its title, at the top of the page
+    const topGap = atTop && !this.pages[l.page - 1].turned ? Math.max(0, l.y - this.geometry.top - item.size * 0.95) : null;
+    // capitals in two sizes: small capitals made of a smaller font
+    const caps = l.text.length > 2 && /\p{L}/u.test(l.text) && l.text === l.text.toUpperCase();
+    const big = caps ? Math.max(...l.items.filter((i) => /\p{Lu}/u.test(i.str)).map((i) => i.size), 0) : 0;
+    const fakeSc = caps && l.items.some((i) => /\p{Lu}/u.test(i.str) && i.size < big * 0.88 && i.size > big * 0.7);
     return {
-      family: item.font.family, size: item.size, bold: item.font.bold, italic: item.font.italic,
-      smallCaps: item.font.smallCaps, mono: item.font.mono, color: item.fill, bg: item.bg || null,
-      align, x0: l.x0 - left, before, after, atTop, page: l.page, y: l.y, line: l,
-      upper: /\p{L}/u.test(l.text) && l.text === l.text.toUpperCase(),
+      family: item.font.family, size: fakeSc ? big : item.size, bold: item.font.bold, italic: item.font.italic,
+      smallCaps: item.font.smallCaps || fakeSc, mono: item.font.mono, color: item.fill, bg: item.bg || null,
+      align, x0: l.x0 - left, before, after, atTop, topGap, page: l.page, y: l.y, line: l,
+      upper: caps && !fakeSc && !item.font.smallCaps,
     };
   }
 
@@ -260,6 +353,8 @@ export function combineStyles(list) {
     before: median(s.filter((x) => !x.atTop && x.before != null).map((x) => x.before)),
     after: median(s.filter((x) => x.after != null).map((x) => x.after)),
     atTop: s.filter((x) => x.atTop).length > s.length / 2,
+    opens: s.filter((x) => x.opens).length > s.length / 2, // (its «Chapter 1» line is)
+    topGap: median(s.filter((x) => x.topGap != null).map((x) => x.topGap)),
     x0: median(s.map((x) => x.x0)),
   };
 }
@@ -267,15 +362,16 @@ export function combineStyles(list) {
 /** x (from the left margin) where the text found by `hit` starts on its line. */
 PdfIndex.prototype.xAt = function xAt(hit) {
   if (!hit) return null;
+  const { left } = this.edges(hit.line);
   let n = 0;
   for (const it of hit.line.items) {
     const k = squash(it.str).length;
     if (n + k > hit.at) {
       // inside this item: proportional position
       const frac = k ? (hit.at - n) / k : 0;
-      return it.x + it.w * frac - this.geometry.left;
+      return it.x + it.w * frac - left;
     }
     n += k;
   }
-  return hit.line.x0 - this.geometry.left;
+  return hit.line.x0 - left;
 };

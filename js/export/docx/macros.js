@@ -120,7 +120,12 @@ export class Macros {
   static dropSelf(name, body) { return body.replace(Macros.csRe(name, 'g'), ''); }
 
   static subst(body, args) {
-    return body.replace(/##|#(\d)/g, (all, d) => (all === '##' ? '#' : args[+d - 1] ?? ''));
+    // (\itshape#1 with «Text»: the command ends where its argument starts)
+    return body.replace(/##|(\\[A-Za-z@]+)?#(\d)/g, (all, cs, d) => {
+      if (all === '##') return '#';
+      const a = args[+d - 1] ?? '';
+      return cs ? cs + (/^[A-Za-z@]/.test(a) ? ' ' : '') + a : a;
+    });
   }
 
   /** Expand every macro in a piece of math (for KaTeX), as far as it goes. */
@@ -148,6 +153,8 @@ export class Macros {
       const args = Macros.readArgs(def, src);
       const rep = Macros.subst(def.body, args);
       // keep a space after a word-macro so \R x does not become \mathbb{R}x
+      // (nor \toprule\row → \toprule1 into another command)
+      if (/\\[A-Za-z@]+$/.test(out) && /^[A-Za-z@]/.test(rep)) out += ' ';
       src.splice(src.i, rep + (/[A-Za-z]$/.test(rep) ? ' ' : ''));
       n++;
       void start;

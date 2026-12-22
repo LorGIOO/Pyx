@@ -1,7 +1,7 @@
 /* Images (\includegraphics) and the pieces cropped from the PDF. The bytes
  * are read before the conversion (index.js), so this part is synchronous. */
 import { Converter, handle } from './convert.js';
-import { pdfPagesSpec } from './tex-util.js';
+import { pdfPagesSpec, imageKey } from './tex-util.js';
 
 const kv = (opt) => {
   const o = {};
@@ -24,7 +24,7 @@ Object.assign(Converter.prototype, {
     const info = this.images && this.images.get(this.imageKey(file));
     if (!info || (!info.bytes && !info.crop)) {
       // not read yet (a name built by a macro): index.js reads it and converts again
-      (this.missingImages ||= new Map()).set(this.imageKey(file), { file, from: this.file });
+      (this.missingImages ||= new Map()).set(this.imageKey(file), { file, base: this.inputBase, from: this.file });
       if (this.finalPass) this.warn(`No se encontró la imagen «${file}».`);
       return;
     }
@@ -45,7 +45,7 @@ Object.assign(Converter.prototype, {
     this.put({ t: 'img', rid: m.rid, cx: w, cy: h, id, name: file.split('/').pop() });
   },
 
-  imageKey(file) { return String(file).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase(); },
+  imageKey(file) { return imageKey(file, this.inputBase); },
 
   /** The next piece of the PDF that stands for `kind` in this file (in order). */
   takeCrop(kind) {

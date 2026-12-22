@@ -18,6 +18,9 @@ const SIZES = {
   12: { tiny: 6, scriptsize: 8, footnotesize: 10, small: 10.95, normalsize: 12, large: 14.4, Large: 17.28, LARGE: 20.74, huge: 24.88, Huge: 24.88 },
 };
 
+// \baselineskip of each size in the standard classes
+const SKIPS = [[5, 6], [6, 7], [7, 8], [8, 9.5], [9, 11], [10, 12], [10.95, 13.6], [12, 14.5], [14.4, 18], [17.28, 22], [20.74, 25], [24.88, 30]];
+
 // Declarations: \bfseries … — what they change in the current group.
 const DECL = {
   bfseries: { b: true }, mdseries: { b: false }, itshape: { i: true }, slshape: { i: true }, upshape: { i: false, sc: false },
@@ -47,7 +50,7 @@ export class Converter {
     Object.assign(this, env);
     // env: io, aux, contents{toc,lof,lot}, bbl, pdf, doc{cls, opts, pkgs}, names, lang, macros, colors, geom, faces, bodySize
     this.body = [];
-    this.cont = [{ blocks: this.body, kind: 'body', width: this.geom.textWidth }];
+    this.cont = [{ blocks: this.body, kind: 'body', width: this.columns ? this.columns.width : this.geom.textWidth }];
     this.par = null;
     this.fmt = [{}];
     this.notes = [];
@@ -105,6 +108,15 @@ export class Converter {
     return f;
   }
 
+  /** LaTeX's baselineskip for a font size (its size files), times the line stretch in force. */
+  linePitch(size, stretch = this.top.stretch ?? this.docStretch) {
+    let base = size * 1.2;
+    for (const [s, skip] of SKIPS) if (Math.abs(s - size) < 0.15) base = skip;
+    return base * stretch;
+  }
+  /** The stretch of the body text, as measured. */
+  get docStretch() { this._docStretch ??= this.para.pitch / this.linePitch(this.bodySize, 1); return this._docStretch; }
+
   /* ---------- paragraphs ---------- */
   get container() { return this.cont[this.cont.length - 1]; }
 
@@ -127,9 +139,14 @@ export class Converter {
       ind.firstLine = 0;
     } else if (p.style === 'Normal' && (this.pending.noIndent || (t.align && t.align !== 'both'))) ind.firstLine = 0;
     if (c.kind !== 'body' && c.kind !== 'note' && p.style === 'Normal') ind.firstLine = ind.firstLine ?? 0;
+    if (p.style === 'Normal' && this.inBody && ind.firstLine === undefined && t.parIndent !== undefined && Math.abs(t.parIndent - this.para.indent) > 1) ind.firstLine = Math.max(0, t.parIndent);
     if (Object.values(ind).some((v) => v !== undefined)) p.pPr.ind = ind;
+    // the air LaTeX leaves around a float, where the paragraph has none of its own
+    if (this.pending.around && !/^(Heading|ChapterLabel|PartLabel|Title)/.test(p.style)) this.pending.before = Math.max(this.pending.before || 0, this.pending.around);
+    this.pending.around = 0;
     if (this.pending.before != null) { p.pPr.spacing = { ...(p.pPr.spacing || {}), before: this.pending.before }; this.pending.before = null; }
     if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
+    if (this.pending.placed) { p.placed = true; this.pending.placed = false; }
     this.pending.noIndent = false;
     c.blocks.push(p);
     this.par = p;
@@ -140,6 +157,9 @@ export class Converter {
     const p = this.par;
     if (!p) return;
     this.par = null;
+    // \vspace inside a paragraph acts after it
+    if (this.pending.vAfterPar) { this.pending.before = (this.pending.before || 0) + this.pending.vAfterPar; this.pending.vAfterPar = 0; }
+    this.parSpacing(p);
     // trailing spaces go
     for (let k = p.runs.length - 1; k >= 0; k--) {
       const r = p.runs[k];
@@ -156,6 +176,34 @@ export class Converter {
       if (p.pPr.numPr && this.container.item) this.container.item.pending = true;
       if (p.pPr.pageBreakBefore) this.pending.pageBreak = true;
       if (p.pPr.spacing && p.pPr.spacing.before != null) this.pending.before = p.pPr.spacing.before;
+    }
+  }
+
+  /** The line spacing in force where a paragraph ends (TeX's rule): written on
+   *  it when the source changed the size or the stretch there. */
+  parSpacing(p) {
+    if (!this.inBody || !/^(Normal|ListParagraph|Quote)$/.test(p.style) || p.pPr.spacing?.line != null) return;
+    const t = this.top;
+    if (t.parSkip !== undefined && Math.abs(t.parSkip - this.para.parskip) > 1) p.pPr.spacing = { after: Math.max(0, t.parSkip), ...(p.pPr.spacing || {}) };
+    if (t.stretch === undefined && !t.size) return;
+    const line = this.linePitch(t.size || this.bodySize);
+    if (Math.abs(line - this.para.pitch) > 0.4) p.pPr.spacing = { ...(p.pPr.spacing || {}), line, rule: 'exact' };
+  }
+
+  /** A piece on its own page setup: across both columns (`cols: null`), in
+   *  columns of its own, or on a landscape page. */
+  section(change, fn) {
+    this.endPar();
+    const c = this.container;
+    const same = 'landscape' in change ? this.turned : (change.cols?.count || 1) === (this.columns?.count || 1);
+    if (this.cont.length > 1 || !this.inBody || same) { fn(); this.endPar(); return; }
+    const { width } = c, columns = this.columns, back = 'landscape' in change ? { landscape: false, cols: columns || null } : { cols: columns || null };
+    if (change.landscape) { this.turned = true; this.columns = null; c.width = this.geom.textHeight; } else { this.columns = change.cols; c.width = change.cols ? change.cols.width : this.geom.textWidth; }
+    c.blocks.push({ t: 'sect', ...(change.landscape ? { cols: null } : {}), ...change });
+    try { fn(); this.endPar(); } finally {
+      this.turned = false; this.columns = columns; c.width = width;
+      c.blocks.push({ t: 'sect', ...back });
+      if (change.landscape) this.pending.pageBreak = false;
     }
   }
 
@@ -375,7 +423,7 @@ export class Converter {
   anchorStart(kind, extra = {}) {
     const id = this.bmId++;
     const start = { t: 'bm', id, name: null };
-    const end = { t: 'bm', id, end: true };
+    const end = { t: 'bm', id, end: true, of: start }; // (nothing is written for an anchor nobody names)
     this.anchor = { kind, start, end, id, ...extra };
     return this.anchor;
   }

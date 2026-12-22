@@ -40,6 +40,7 @@ function spacingOf(m, pitch, size) {
   const h = Math.max(pitch, (size || pitch / 1.2) * 1.2);
   // a gap far larger than a heading's is a float or a page top above it, not spacing
   if (m.before != null && m.before < h * 5) s.before = Math.max(0, Math.round((m.before - h) * 2) / 2);
+  else if (m.atTop && m.topGap > 3 && m.topGap < 300) s.before = Math.round(m.topGap * 2) / 2;
   if (m.after != null && m.after < pitch * 5) s.after = Math.max(0, Math.round((m.after - pitch) * 2) / 2);
   return s;
 }
@@ -84,7 +85,7 @@ export function buildStyles(conv, pdf) {
     const f = fontOf(m, body);
     const size = m?.size || body.size;
     const sp = spacingOf(m, pitch, size);
-    const p = { spacing: { ...sp, line: Math.max(pitch, size * 1.2), rule: 'atLeast' }, ind: { firstLine: 0 } };
+    const p = { spacing: { ...sp, line: Math.max(pitch, size * 1.2), rule: 'atLeast' }, ind: { left: 0, firstLine: 0 } };
     if (m?.align && m.align !== 'both') p.jc = m.align === 'right' ? 'right' : m.align === 'center' ? 'center' : 'left';
     else p.jc = 'left';
     if (m && m.x0 > 3 && m.align === 'left') p.ind.left = Math.round(m.x0 * 2) / 2;
@@ -105,9 +106,10 @@ export function buildStyles(conv, pdf) {
     const st = look(m, { p: { keepNext: true, keepLines: true, outline: lvl - 1 } });
     if (kind === 'paragraph' || kind === 'subparagraph') st.p.spacing.after = 0;
     // chapters start a page; with a «Chapter 1» line above, that line breaks the page
-    const opens = (kind === 'chapter' || kind === 'part') && (m.atTop || !conv.measured[`h:${kind}`]);
-    if (opens && !conv.measured.chapterLabel) st.p.pageBreakBefore = true;
-    if (opens && conv.measured.chapterLabel) conv.chapterLabelBreak = true;
+    const opens = (kind === 'chapter' || kind === 'part') && (m.atTop || m.opens || !conv.measured[`h:${kind}`]);
+    const label = kind === 'part' ? 'partLabel' : 'chapterLabel';
+    if (opens && !conv.measured[label]) st.p.pageBreakBefore = true;
+    if (opens && conv.measured[label]) (conv.labelBreak ||= {})[label] = true;
     // two kinds on one level (a \part in an article lands on Heading1 with
     // \section): one style per id, the kind that truly sits there wins
     const at = list.findIndex((x) => x.id === `Heading${lvl}`);
@@ -127,7 +129,9 @@ export function buildStyles(conv, pdf) {
   // in level order, as Word lists them
   const hs = list.filter((x) => /^Heading\d$/.test(x.id)).sort((a, b) => a.id.localeCompare(b.id));
   list.splice(1, list.length - 1, ...hs, ...list.slice(1).filter((x) => !/^Heading\d$/.test(x.id)));
-  if (conv.measured.chapterLabel) add('ChapterLabel', 'Chapter Label', { ...look(M('chapterLabel'), { p: { keepNext: true, pageBreakBefore: !!conv.chapterLabelBreak } }), custom: true, next: 'Normal' });
+  for (const [k, id, name] of [['chapterLabel', 'ChapterLabel', 'Chapter Label'], ['partLabel', 'PartLabel', 'Part Label']]) {
+    if (conv.measured[k]) add(id, name, { ...look(M(k), { p: { keepNext: true, pageBreakBefore: !!conv.labelBreak?.[k] } }), custom: true, next: 'Normal' });
+  }
 
   // title block
   const big = (k, size, extra) => look(M(k) || { family: body.family, size, align: 'center' }, extra);
@@ -190,9 +194,9 @@ export function buildStyles(conv, pdf) {
   const codeSize = mc?.size || body.size * 0.9;
   add('Code', 'Code', { f: { font: mc?.family || conv.faces.mono, size: codeSize }, p: { jc: 'left', spacing: { before: 0, after: 0, line: codeSize * 1.2, rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Quote', 'Quote', { p: { jc: 'both', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { left: 25, right: 25, firstLine: 0 } }, ui: 29 });
-  add('TableText', 'Table Text', { p: { jc: 'left', spacing: { before: 1, after: 1, line: pitch, rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
+  add('TableText', 'Table Text', { p: { jc: 'left', spacing: { before: 0, after: 0, line: conv.linePitch(body.size, 1), rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Equation', 'Equation', { p: { jc: 'center', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { firstLine: 0 } }, custom: true });
-  add('ListParagraph', 'List Paragraph', { p: { jc: 'both', spacing: { after: 0 }, ind: { firstLine: 0 }, contextualSpacing: true }, ui: 34 });
+  add('ListParagraph', 'List Paragraph', { p: { jc: 'both', spacing: { after: 0 }, ind: { firstLine: 0 } }, ui: 34 });
   add('Footer', 'footer', { f: conv.pageNumberFont || {}, p: { jc: 'center', ind: { firstLine: 0 } }, ui: 99 });
   add('Header', 'header', { p: { jc: 'left', ind: { firstLine: 0 }, spacing: { before: 0, after: 0 } }, ui: 99 });
   list.push({ id: 'Hyperlink', name: 'Hyperlink', type: 'character', f: {}, ui: 99 });

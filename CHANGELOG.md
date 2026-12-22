@@ -29,6 +29,27 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   buscador de Configuración encuentra un atajo por el nombre de la
   herramienta o por la combinación, y la paleta de comandos las ofrece todas.
 
+### Mejorado
+
+- **Exportar a Word, con cualquier estilo y estructura de documento**:
+  - **Proyectos repartidos en archivos**: capítulos en carpetas, subarchivos,
+    clases y paquetes propios que cargan otros, imágenes con su ruta por
+    capítulo. Antes se perdían trozos o salían órdenes sin convertir.
+  - **Tablas**: anchos de columna, altura de las filas, espacio de las celdas,
+    reglas y colores se toman del PDF. Se entienden `tblr` (tabularray),
+    celdas combinadas en las dos direcciones, notas, columnas decimales y
+    tablas largas o giradas, y dos tablas seguidas ya no se juntan en una.
+  - **Espacios**: el interlineado, el aire entre párrafos, títulos, listas,
+    tablas y figuras, y las portadas salen con las medidas del PDF.
+  - **Páginas apaisadas, dos o más columnas, artículos tipo IEEE, libros a
+    doble cara y presentaciones beamer** conservan su forma en Word.
+- **La IA de la exportación a Word solo interviene en lo que de verdad falla**:
+  las tablas bien convertidas ya no se le envían por error. Pregunta en partes
+  pequeñas, que caben en un modelo local, y una respuesta mala ya no estropea
+  las demás: cada propuesta se comprueba con el PDF y solo se queda si mejora.
+  Si el modelo no contesta o falla, el documento se guarda igualmente y se
+  explica el motivo. Además no se vuelve a leer todo el proyecto en cada ronda.
+
 ### Corregido
 
 - **El PDF ya no se apaga al abrir un archivo auxiliar**: un `.sty`, un `.bib`,

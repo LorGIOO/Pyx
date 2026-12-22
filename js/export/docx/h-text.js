@@ -66,14 +66,24 @@ handle({
   // colours of table cells and rules met outside a table row: nothing to print
   cellcolor(src) { src.readOpt(); src.readArg(); },
   rowcolor(src) { src.readOpt(); src.readArg(); },
-  rowcolors(src) { src.readStar(); src.readOpt(); src.readArg(); src.readArg(); src.readArg(); },
   arrayrulecolor(src) { const model = src.readOpt(); this.top.ruleColor = this.colorOf(src.readArg(), model); },
   // lengths that change how things look; the rest are layout the PDF already shows
   setlength(src) {
     const name = src.readArg().trim().replace(/^\\/, '');
-    const v = src.readArg();
-    if (name === 'arrayrulewidth') { const w = this.len(this.macros.expandAll(v)); if (w > 0 && w < 5) this.top.ruleWidth = w; }
+    this.setLen(name, this.len(this.macros.expandAll(src.readArg()).replace(/\s+(?:plus|minus)\b.*$/, '')));
   },
+  addtolength(src) {
+    const name = src.readArg().trim().replace(/^\\/, '');
+    const v = this.len(this.macros.expandAll(src.readArg()));
+    const now = { tabcolsep: this.top.colSep ?? 6, extrarowheight: this.top.extraRowHeight || 0, parskip: this.top.parSkip ?? this.para.parskip, parindent: this.top.parIndent ?? this.para.indent }[name];
+    if (now != null && v != null) this.setLen(name, now + v);
+  },
+  // line spacing, scoped like any other declaration
+  linespread(src) { this.setStretch(src.readArg()); },
+  setstretch(src) { this.setStretch(src.readArg()); },
+  singlespacing(src) { src.readOpt(); this.setStretch(1); },
+  onehalfspacing() { this.setStretch(this.ptSize([1.25, 1.213, 1.241])); },
+  doublespacing() { this.setStretch(this.ptSize([1.667, 1.618, 1.655])); },
   // listings settings: kept for the code blocks
   lstset(src) { (this.lstGlobal ||= []).push(src.readArg()); },
   lstdefinestyle(src) { const n = src.readArg().trim(); (this.lstStyles ||= {})[n] = src.readArg(); },
@@ -128,9 +138,20 @@ handle({
   hspace_(src) { src.skipNumber(true); },
   interlinepenalty(src) { src.skipNumber(); }, clubpenalty(src) { src.skipNumber(); }, widowpenalty(src) { src.skipNumber(); },
   tolerance(src) { src.skipNumber(); }, emergencystretch(src) { src.skipNumber(true); }, hbadness(src) { src.skipNumber(); }, vbadness(src) { src.skipNumber(); },
-  parindent(src) { src.skipNumber(true); }, parskip(src) { src.skipNumber(true); }, baselineskip(src) { src.skipNumber(true); }, tabcolsep(src) { src.skipNumber(true); }, arraystretch(src) { src.skipNumber(); },
+  baselineskip(src) { src.skipNumber(true); }, arraystretch(src) { src.skipNumber(); },
+  ...Object.fromEntries(['parindent', 'parskip', 'tabcolsep', 'extrarowheight'].map((n) => [n, function (src) { const at = src.i; const v = src.skipNumber(true); if (src.i > at) this.setLen(n, v); }])),
 
-  ...Object.fromEntries(DEFINERS.map((d) => [d, function (src, name) { this.macros.define(name, src); }])),
+  ...Object.fromEntries(DEFINERS.map((d) => [d, function (src, name) {
+    this.macros.define(name, src);
+    // two numbers kept as commands: they are spacing, and end with their group
+    for (const [cs, key] of [['arraystretch', 'arrayStretch'], ['baselinestretch', 'stretch']]) {
+      const def = this.macros.cmds.get(cs);
+      if (!def) continue;
+      this.macros.cmds.delete(cs);
+      const v = parseFloat(def.body);
+      if (v > 0.3 && v < 6) this.top[key] = v;
+    }
+  }])),
   newtheorem(src) {
     const st = src.readStar();
     const name = src.readArg().trim();
@@ -157,7 +178,8 @@ handle({
     if (user && !this.envs[name]) {
       const args = Macros.readArgs(user, src);
       const body = src.readEnv(name);
-      const text = `{${Macros.subst(user.begin, args)}${body}${Macros.subst(user.end, args)}}`;
+      const begin = Macros.subst(user.begin, args);
+      const text = `{${begin}${/\\[A-Za-z@]+$/.test(begin) && /^[A-Za-z@]/.test(body) ? ' ' : ''}${body}${Macros.subst(user.end, args)}}`;
       if (!src.grow(text)) { this.warn(`El entorno ${name} se expande sin fin: se corta.`); return; }
       src.splice(src.i, text);
       return;
@@ -180,8 +202,15 @@ handle({
     src.readStar();
     const len = src.readOpt();
     if (this.lineBreakHook) { this.lineBreakHook(len); return; }
+    const gap = len ? this.len(len) : 0;
+    if (gap > 2 && this.par && this.par.style === 'Normal' && !this.par.pPr.numPr) {
+      // «\\[1cm]»: Word's line break carries no space, a new paragraph does
+      this.endPar();
+      this.pending.before = (this.pending.before || 0) + gap;
+      this.pending.noIndent = true;
+      return;
+    }
     if (this.par) this.put({ t: 'br' });
-    if (len && this.par) this.pending.afterBreak = this.len(len);
   },
   newline() { if (this.par) this.put({ t: 'br' }); },
   // stacked lines in one cell or box: makecell, thead, shortstack, Centerstack
@@ -215,8 +244,8 @@ handle({
   },
   vskip(src) { const m = /^\s*(-?[\d.]+\s*[a-z]{2}|\\[A-Za-z]+)/.exec(src.s.slice(src.i)); if (m) { src.i += m[0].length; this.pending.before = (this.pending.before || 0) + Math.max(0, this.len(m[1].replace(/\s/g, '')) || 0); } },
   ...Object.fromEntries(Object.entries(vskip).map(([k, v]) => [k, function () { this.endPar(); this.pending.before = (this.pending.before || 0) + v; }])),
-  vfill() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; },
-  vfil() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; },
+  vfill() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; this.pending.placed = true; },
+  vfil() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; this.pending.placed = true; },
   addvspace(src) { const v = this.len(src.readArg()); this.endPar(); if (v) this.pending.before = Math.max(this.pending.before || 0, v); },
   hspace(src) {
     src.readStar();
@@ -275,11 +304,8 @@ handle({
   makebox(src) { src.readOpt(); src.readOpt(); this.run(src.readArg()); },
   raisebox(src) { src.readArg(); src.readOpt(); src.readOpt(); this.run(src.readArg()); },
   parbox(src) { src.readOpt(); src.readOpt(); src.readOpt(); src.readArg(); this.run(src.readArg()); },
-  resizebox(src) { src.readStar(); src.readArg(); src.readArg(); this.run(src.readArg()); },
-  scalebox(src) { src.readArg(); src.readOpt(); this.run(src.readArg()); },
   rotatebox(src) { src.readOpt(); src.readArg(); this.run(src.readArg()); },
   reflectbox(src) { this.run(src.readArg()); },
-  adjustbox(src) { src.readArg(); this.run(src.readArg()); },
   phantom(src) { const a = src.readArg(); this.text(' '.repeat(Math.max(1, Math.round(this.plain(a).length / 2)))); },
   hphantom(src) { this.handlers.phantom.call(this, src); },
   ding(src) { const n = +src.readArg(); this.text({ 51: '✓', 52: '✔', 55: '✗', 56: '✘', 72: '★', 108: '●', 110: '■', 115: '▲', 117: '◆', 182: '❶', 192: '①', 202: '➊', 212: '→', 220: '➜', 228: '➤', 232: '➨' }[n] || '•'); },
@@ -333,12 +359,43 @@ handle({
   footnotetext(src) { src.readOpt(); this.footnote(src.readArg()); },
 
   // files
-  input(src) { this.includeFile(src.readArg().trim()); },
-  include(src) { this.endPar(); this.pending.pageBreak = true; this.includeFile(src.readArg().trim()); },
-  subfile(src) { this.includeFile(src.readArg().trim()); },
-  import(src) { const dir = src.readArg().trim(); const f = src.readArg().trim(); this.includeFile(dir.replace(/\/?$/, '/') + f); },
-  subimport(src) { this.handlers.import.call(this, src); },
-  InputIfFileExists(src) { const f = src.readArg().trim(); const yes = src.readArg(); src.readArg(); this.includeFile(f); this.run(yes); },
+  input(src) {
+    // \input{file}, or TeX's own form: \input file
+    const bare = src.nextIsGroup() ? null : /^\s*("[^"]+"|[^\s\\{}%]+)/.exec(src.s.slice(src.i, src.i + 300));
+    if (bare) src.i += bare[0].length;
+    this.includeFile((bare ? bare[1].replace(/"/g, '') : src.readArg()).trim());
+  },
+  includeonly(src) { this.only = new Set(src.readArg().split(',').map((s) => s.trim())); },
+  include(src) {
+    const f = src.readArg().trim();
+    this.endPar();
+    this.pending.pageBreak = true;
+    if (!this.only || this.only.has(f)) this.includeFile(f);
+    this.endPar();
+    this.pending.pageBreak = true;
+  },
+  subfile(src) { this.includeFile(src.readArg().trim(), true); },
+  subfileinclude(src) { this.endPar(); this.pending.pageBreak = true; this.includeFile(src.readArg().trim(), true); },
+  ...Object.fromEntries(['import', 'subimport', 'inputfrom', 'subinputfrom', 'includefrom', 'subincludefrom'].map((n) => [n, function (src, name) {
+    src.readStar();
+    const dir = src.readArg().trim(), f = src.readArg().trim();
+    if (/^(sub)?include/.test(name)) { this.endPar(); this.pending.pageBreak = true; }
+    this.includeFile(`${dir.replace(/\/?$/, '/')}${f}`, true, !name.startsWith('sub'));
+  }])),
+  InputIfFileExists(src) { const f = src.readArg().trim(); const yes = src.readArg(), no = src.readArg(); if (this.resolveInput(f, this.inputBase)) { this.run(yes); this.includeFile(f); } else this.run(no); },
+  IfFileExists(src) { const f = src.readArg().trim(); const yes = src.readArg(), no = src.readArg(); src.splice(src.i, this.resolveInput(f, this.inputBase) || this.images?.get(this.imageKey(f))?.bytes ? yes : no); },
+  // files shown as code
+  ...Object.fromEntries(['verbatiminput', 'VerbatimInput', 'lstinputlisting', 'inputminted'].map((n) => [n, function (src, name) {
+    src.readStar();
+    const opt = src.readOpt() || '';
+    if (name === 'inputminted') src.readArg();
+    const f = src.readArg().trim();
+    const hit = this.resolveInput(f, this.inputBase);
+    const cap = /caption\s*=\s*\{?([^,}]*)\}?/.exec(opt);
+    if (cap) this.caption(cap[1], 'listing');
+    if (hit) this.codeBlock(codeLines(hit.text, opt), name === 'lstinputlisting' ? this.lstOptions(opt) : opt);
+    else this.warn(`No se pudo leer «${f}».`);
+  }])),
 
   // \verb|…|
   verb(src) {
@@ -364,7 +421,38 @@ function readVerbArg(src) {
   return v.replace(/\\([#%&_~$^{}])/g, '$1');
 }
 
+/** The lines a listing asks for (firstline=, lastline=). */
+function codeLines(text, opt) {
+  const n = (k) => +(new RegExp(`${k}\\s*=\\s*\\{?(\\d+)`).exec(opt)?.[1] || 0);
+  return text.replace(/\r/g, '').replace(/\n+$/, '').split('\n').slice(Math.max(0, n('firstline') - 1), n('lastline') || undefined).join('\n');
+}
+
+// setspace's environments, and \begin{spacing}{1.3}
+env({
+  ...Object.fromEntries([['singlespace', 'singlespacing'], ['singlespace*', 'singlespacing'], ['onehalfspace', 'onehalfspacing'], ['doublespace', 'doublespacing']].map(([n, cs]) => [n, function (src, name) {
+    const body = src.readEnv(name);
+    this.endPar();
+    this.grouped(() => { this.handlers[cs].call(this, new Src('')); this.run(body); this.endPar(); });
+  }])),
+  spacing(src) {
+    const v = src.readArg();
+    const body = src.readEnv('spacing');
+    this.endPar();
+    this.grouped(() => { this.setStretch(v); this.run(body); this.endPar(); });
+  },
+});
+
 Object.assign(Converter.prototype, {
+  /** \setlength of a length that shows. */
+  setLen(name, v) {
+    if (v == null || !(v > -200 && v < 400)) return;
+    const key = { tabcolsep: 'colSep', extrarowheight: 'extraRowHeight', parskip: 'parSkip', parindent: 'parIndent' }[name];
+    if (key) this.top[key] = v;
+    else if (name === 'arrayrulewidth' && v > 0 && v < 5) this.top.ruleWidth = v;
+  },
+  setStretch(v) { v = parseFloat(this.macros.expandAll(String(v))); if (v > 0.3 && v < 6) this.top.stretch = v; },
+  ptSize(by) { return by[this.bodySize < 10.5 ? 0 : this.bodySize < 11.5 ? 1 : 2]; },
+
   boxEnv(src) {
     src.readOpt();
     const name = src.readArg().trim();
@@ -448,8 +536,10 @@ Object.assign(Converter.prototype, {
     this.pending.pageBreak = true;
   },
 
-  includeFile(name) {
-    let text = this.resolveInput(name);
+  /** Read `name` as \input does. `moves`: the files it names in turn are
+   *  looked for beside it (import, subfiles); `fromRoot`: from the main folder. */
+  includeFile(name, moves = false, fromRoot = false) {
+    let text = this.resolveInput(name, fromRoot ? '' : this.inputBase);
     if (text == null) { this.warn(`No se pudo leer \\input{${name}}`); return; }
     // a file that compiles on its own (subfiles, standalone): only its body
     const b = /\\begin\s*\{document\}/.exec(text.text);
@@ -460,11 +550,13 @@ Object.assign(Converter.prototype, {
     // a file the body puts in at its top level is a part of its own (the
     // window can save each part as its own .docx)
     const top = this.inBody && this.cont.length === 1 && !this.inPart;
-    if (!top) { this.exec(new Src(text.text, text.path)); return; }
+    const base = this.inputBase;
+    if (moves) this.inputBase = text.dir;
+    if (!top) { try { this.exec(new Src(text.text, text.path)); } finally { this.inputBase = base; } return; }
     this.endPar();
     const part = { name, path: text.path, from: this.body.length, to: null };
     this.inPart = true;
-    try { this.exec(new Src(text.text, text.path)); this.endPar(); } finally { this.inPart = false; }
+    try { this.exec(new Src(text.text, text.path)); this.endPar(); } finally { this.inPart = false; this.inputBase = base; }
     part.to = this.body.length;
     if (part.to > part.from) (this.parts ||= []).push(part);
   },

@@ -38,8 +38,8 @@ handle({
     const L = c.list;
     L.count++;
     // what the item says, to find it in the PDF
-    const peek = this.plain(src.s.slice(src.i, src.i + 160).split(/\\item\b|\\end\{/)[0]).slice(0, 40);
-    const hit = this.pdf && peek.length > 3 ? this.pdf.find(peek, { move: false }) : null;
+    const peek = this.plain(src.s.slice(src.i, src.i + 160).split(/\\item\b|\\(?:begin|end)\s*\{/)[0]).slice(0, 40);
+    const hit = this.pdf && peek.length > 3 ? this.pdf.find(peek, { move: false, accept: (h) => this.pdf.prefixOf(h).length <= (L.kind === 'description' || opt ? 60 : 9) }) : null;
     if (hit) this.measureItem(L, hit);
     c.item = { pending: true, numPr: { numId: L.numId, ilvl: 0 }, ind: { left: L.textLeft, hanging: L.textLeft - L.labelLeft }, textLeft: L.textLeft };
     const p = this.openPar('ListParagraph');
@@ -136,7 +136,7 @@ Object.assign(Converter.prototype, {
   measureItem(L, hit) {
     const pdf = this.pdf;
     const line = hit.line;
-    const g = pdf.geometry;
+    const g = pdf.edges(line);
     const textX = pdf.xAt(hit);
     const label = pdf.prefixOf(hit);
     const firstNow = !L.measured;
@@ -184,9 +184,11 @@ Object.assign(Converter.prototype, {
         for (const q of L.descPars || []) q.pPr.ind = { left: L.textLeft, hanging: L.textLeft - L.parentLeft };
       }
     }
-    if (!firstNow && L.count === 2) {
-      const prev = pdf.lines[line.i - 1];
-      if (prev && prev.page === line.page) L.itemGap = Math.max(0, Math.min(line.y - prev.y - pdf.para.pitch, pdf.para.pitch));
+    // between items: the space over the first ones seen after plain text
+    if (!firstNow) {
+      const prev = pdf.lines[line.i - 1], before = this.container.blocks.at(-1);
+      const v = prev && prev.page === line.page && prev.col === line.col && before?.t === 'p' ? line.y - prev.y - pdf.para.pitch : null;
+      if (v != null && v < pdf.para.pitch * 4) L.itemGap = L.itemGap == null || v < L.itemGap - 1 ? Math.max(0, v) : L.itemGap;
     }
   },
 });

@@ -49,8 +49,8 @@ const rgbHex = (a) => '#' + a.slice(0, 3).map((v) => Math.max(0, Math.min(255, M
 export function fontFace(psName) {
   const raw = String(psName || '').replace(/^[A-Z]{6}\+/, '');
   const n = raw.toLowerCase();
-  const bold = /bold|black|heavy|semibold|demi|\bbd\b|-bd|cmbx|cmb\d|cmssbx|bx\d|^sf(bx|bi|sx|xc|rb|xi)\d|^ec(bx|bi|sx|xc)\d/.test(n);
-  const italic = /italic|oblique|slanted|-it\b|-it$|\bit\d|cmti|cmsl|cmmi|cmbxti|cmssi|ital|^sf(ti|sl|bi|it|si|st|so|xi)\d|^ec(ti|sl|bi|it|si|st)\d/.test(n) || /(?:-|^)(?:bold)?it(?:alic)?$/i.test(raw);
+  const bold = /bold|black|heavy|semibold|demi|-medi|\bbd\b|-bd|cmbx|cmb\d|cmssbx|bx\d|^sf(bx|bi|sx|xc|rb|xi)\d|^ec(bx|bi|sx|xc)\d/.test(n);
+  const italic = /italic|medital|regital|oblique|slanted|-it\b|-it$|\bit\d|cmti|cmsl|cmmi|cmbxti|cmssi|ital|^sf(ti|sl|bi|it|si|st|so|xi)\d|^ec(ti|sl|bi|it|si|st)\d/.test(n) || /(?:-|^)(?:bold)?it(?:alic)?$/i.test(raw);
   const smallCaps = /caps|cmcsc|-sc\b|smallcap|^sf(cc|xc)\d|^ec(cc|xc)\d/.test(n);
   const mono = /mono|cmtt|courier|cursor|typewriter|consol|menlo|inconsolata|dejavusansmono|sourcecodepro|^sf(tt|it|st|tc)\d|^ec(tt|it|st|tc)\d/.test(n);
   return { family: familyOf(raw), bold, italic, smallCaps, mono, raw };
@@ -169,10 +169,14 @@ export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {})
       }
       items.push({
         str: it.str, x: t[4] - x0, y: y1 - t[5], w: it.width, size: Math.round(size * 100) / 100,
-        font: faceOf(it.fontName), fill, bg, rot: Math.abs(t[1]) > 0.01,
+        font: faceOf(it.fontName), fill, bg, rot: Math.abs(t[1]) > 0.01, up: t[1] > 0,
       });
     }
-    pages.push({ w, h, lines: toLines(items.filter((i) => !i.rot), p) });
+    // a landscape page inside a portrait document: its text runs sideways; read turned
+    const side = items.filter((i) => i.rot);
+    const turned = side.length > items.length * 0.6 && side.length > 1;
+    if (turned) for (const i of side) [i.x, i.y] = i.up ? [h - i.y, i.x] : [i.y, w - i.x];
+    pages.push({ w: turned ? h : w, h: turned ? w : h, turned, lines: toLines(turned ? side : items.filter((i) => !i.rot), p) });
     if (page.cleanup) page.cleanup();
   }
   return { pages };

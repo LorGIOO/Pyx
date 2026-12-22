@@ -166,7 +166,7 @@ export function runsXml(runs, ctx) {
       case 'page': out += '<w:r><w:br w:type="page"/></w:r>'; break;
       case 'col': out += '<w:r><w:br w:type="column"/></w:r>'; break;
       case 'note': out += `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${r.id}"/></w:r>`; break;
-      case 'bm': out += r.end ? `<w:bookmarkEnd w:id="${r.id}"/>` : `<w:bookmarkStart w:id="${r.id}" w:name="${esc(r.name)}"/>`; break;
+      case 'bm': if (r.end ? !r.of || r.of.name : r.name) out += r.end ? `<w:bookmarkEnd w:id="${r.id}"/>` : `<w:bookmarkStart w:id="${r.id}" w:name="${esc(r.name)}"/>`; break;
       case 'field':
         out += `<w:r>${rPr(r.f)}<w:fldChar w:fldCharType="begin"${r.dirty ? ' w:dirty="true"' : ''}/></w:r><w:r>${rPr(r.f)}<w:instrText xml:space="preserve"> ${esc(r.instr)} </w:instrText></w:r><w:r>${rPr(r.f)}<w:fldChar w:fldCharType="separate"/></w:r>${runsXml(r.runs || [], ctx)}<w:r>${rPr(r.f)}<w:fldChar w:fldCharType="end"/></w:r>`;
         break;
@@ -198,16 +198,20 @@ function drawing(r) {
  *  as LaTeX opens the line for it: Word would clip it otherwise. */
 function tallLine(b, runs, ctx) {
   const p = b.pPr || {};
-  const line = ctx && ctx.exact && ctx.exact[b.style || 'Normal'];
-  if (!line || (p.spacing && p.spacing.line != null)) return p;
-  const big = (ctx.bodySize || 10) * 1.15;
+  const own = p.spacing && p.spacing.line != null;
+  const line = own ? p.spacing.rule === 'exact' && p.spacing.line > 4 && p.spacing.line : ctx && ctx.exact && ctx.exact[b.style || 'Normal'];
+  if (!line) return p;
+  const big = own ? line * 0.95 : (ctx.bodySize || 10) * 1.15;
   const tall = /<m:oMath|<w:drawing|<w:object|<w:pict/.test(runs) || [...runs.matchAll(/<w:sz w:val="(\d+)"/g)].some((m) => m[1] / 2 > big);
   return tall ? { ...p, spacing: { ...(p.spacing || {}), line, rule: 'atLeast' } } : p;
 }
 
 export function blocksXml(blocks, ctx) {
-  let out = '';
+  let out = '', prev = null;
   for (const b of blocks) {
+    // (Word joins two tables with nothing between them)
+    if (b.t === 'table' && prev && prev.t === 'table') out += `<w:p>${pPr('Normal', { spacing: { before: 0, after: 0, line: 1, rule: 'exact' } })}</w:p>`;
+    prev = b;
     if (b.t === 'p') {
       let runs = runsXml(b.runs || [], ctx);
       // a paragraph that holds only maths is a DISPLAY equation to Word, which
@@ -231,9 +235,16 @@ export function blocksXml(blocks, ctx) {
   return out;
 }
 
-function cellBorders(bd) {
-  if (!bd) return '';
-  const s = ['top', 'left', 'bottom', 'right'].map((k) => (bd[k] ? border(k, { ...bd[k], space: 0 }) : bd[k] === null ? `<w:${k} w:val="nil"/>` : '')).join('');
+/** A cell's own side margins, where they are not the table's (@{}). */
+function cellMargins(c, pad) {
+  const side = (k, v) => (v != null && Math.abs(v - pad) > 0.1 ? `<w:${k} w:w="${tw(v)}" w:type="dxa"/>` : '');
+  const x = side('left', c.padL) + side('right', c.padR);
+  return x ? `<w:tcMar>${x}</w:tcMar>` : '';
+}
+
+function cellBorders(bd = {}, diag = null) {
+  const sides = ['top', 'left', 'bottom', 'right'].map((k) => (bd && bd[k] ? border(k, { ...bd[k], space: 0 }) : bd && bd[k] === null ? `<w:${k} w:val="nil"/>` : '')).join('');
+  const s = sides + (diag ? border(diag, { space: 0 }) : '');
   return s ? `<w:tcBorders>${s}</w:tcBorders>` : '';
 }
 
@@ -250,48 +261,67 @@ function cellChars(b) {
   return n;
 }
 
-function tableXml(t, ctx) {
-  const ncols = Math.max(1, ...t.rows.map((r) => r.cells.reduce((n, c) => n + (c.span || 1), 0)));
-  let widths = t.cols && t.cols.length === ncols ? t.cols : null;
-  // columns with no stated width (l, c, r): as wide as their widest cell, as in LaTeX
-  if (!t.widthPct && (!widths || widths.some((w) => !w))) {
+/** Column widths: the ones known, the rest as wide as their widest cell (as
+ *  LaTeX makes l, c, r), the flexible ones (X) sharing what is left; never
+ *  wider than the text. */
+function columnWidths(t, ncols, ctx) {
+  const max = t.max || ctx.textWidth || 450;
+  const given = t.cols && t.cols.length === ncols ? t.cols : Array(ncols).fill(null);
+  let widths = given;
+  if (given.some((w) => !w)) {
     const pad = t.padding ?? 6;
-    const em = (ctx.bodySize || 10) * 0.6;
+    const em = (ctx.bodySize || 10) * (t.scale || 1) * 0.6;
     const nat = Array(ncols).fill(0);
     for (const r of t.rows) {
       let col = 0;
       for (const c of r.cells) {
-        const span = c.span || 1;
-        if (span === 1 && !c.merge) nat[col] = Math.max(nat[col], ...((c.blocks || []).map((b) => cellChars(b))).map((n) => n * em));
-        col += span;
+        if ((c.span || 1) === 1 && !c.turn) nat[col] = Math.max(nat[col], ...(c.blocks || []).map((b) => cellChars(b) * em));
+        col += c.span || 1;
       }
     }
-    const est = nat.map((n, i) => (widths && widths[i]) || Math.max(n + 2 * pad + 2, 18));
-    const sum = est.reduce((a, b) => a + b, 0);
-    const max = ctx.textWidth || 450;
-    widths = sum > max ? est.map((w) => (w * max) / sum) : est;
+    const flex = t.flex || [];
+    widths = nat.map((n, i) => given[i] || (flex[i] ? 0 : Math.max(n + 2 * pad + 2, 18)));
+    const parts = flex.reduce((a, x) => a + (x || 0), 0);
+    const left = (t.total || max) - widths.reduce((a, x) => a + x, 0);
+    if (parts) widths = widths.map((w, i) => w || Math.max(30, (left * flex[i]) / parts));
+    else if (t.total && left > 0) widths = widths.map((w) => w + left / ncols);
+  } else if (t.exact && t.auto) {
+    // TeX's widths fit its text to the hair: a little room for Word's own
+    // letter spacing, where the page has it
+    const extra = t.auto.map((x, i) => (x ? 1.5 + widths[i] * 0.02 : 0));
+    const free = max - widths.reduce((a, w) => a + w, 0), want = extra.reduce((a, x) => a + x, 0);
+    if (free > 0 && want) widths = widths.map((w, i) => w + extra[i] * Math.min(1, free / want));
   }
-  const tblW = t.widthPct ? `<w:tblW w:w="${Math.round(t.widthPct * 50)}" w:type="pct"/>` : widths && widths.every((w) => w) ? `<w:tblW w:w="${widths.reduce((s, w) => s + tw(w), 0)}" w:type="dxa"/>` : '<w:tblW w:w="0" w:type="auto"/>';
-  const grid = `<w:tblGrid>${Array.from({ length: ncols }, (_, i) => `<w:gridCol w:w="${widths && widths[i] ? tw(widths[i]) : Math.round(tw(ctx.textWidth || 450) / ncols)}"/>`).join('')}</w:tblGrid>`;
+  const sum = widths.reduce((a, w) => a + w, 0);
+  return sum > max * 1.02 ? widths.map((w) => (w * max) / sum) : widths;
+}
+
+function tableXml(t, ctx) {
+  const ncols = Math.max(1, ...t.rows.map((r) => r.cells.reduce((n, c) => n + (c.span || 1), 0)));
+  const widths = columnWidths(t, ncols, ctx);
+  const tblW = `<w:tblW w:w="${widths.reduce((s, w) => s + tw(w), 0)}" w:type="dxa"/>`;
+  const grid = `<w:tblGrid>${Array.from({ length: ncols }, (_, i) => `<w:gridCol w:w="${tw(widths[i])}"/>`).join('')}</w:tblGrid>`;
   const borders = t.borders === 'grid'
     ? '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders>'
     : '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
   const pad = t.padding ?? 3;
-  let out = `<w:tbl><w:tblPr><w:tblStyle w:val="LaTeXTable"/>${tblW}${t.jc ? `<w:jc w:val="${t.jc}"/>` : ''}${borders}<w:tblLayout w:type="${widths && widths.every((w) => w) ? 'fixed' : 'autofit'}"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(pad)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(pad)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${grid}`;
+  let out = `<w:tbl><w:tblPr><w:tblStyle w:val="LaTeXTable"/>${tblW}${t.jc ? `<w:jc w:val="${t.jc}"/>` : ''}${t.ind ? `<w:tblInd w:w="${tw(t.ind)}" w:type="dxa"/>` : ''}${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(pad)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(pad)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${grid}`;
   t.rows.forEach((row, ri) => {
     // a table kept on one page: every row holds on to the next (and the last
     // to its caption below, when there is one)
     const hold = t.keep && (ri < t.rows.length - 1 || t.keepLast);
-    out += `<w:tr><w:trPr>${row.header ? '<w:tblHeader/>' : ''}<w:cantSplit/>${row.height ? `<w:trHeight w:val="${tw(row.height)}"/>` : ''}</w:trPr>`;
+    out += `<w:tr><w:trPr><w:cantSplit/>${row.height ? `<w:trHeight w:val="${tw(row.height)}"/>` : ''}${row.header ? '<w:tblHeader/>' : ''}</w:trPr>`;
     let col = 0;
     for (const c of row.cells) {
       const span = c.span || 1;
-      const w = widths ? widths.slice(col, col + span).reduce((s, x) => s + (x || 0), 0) : 0;
+      const w = widths.slice(col, col + span).reduce((s, x) => s + x, 0);
       col += span;
-      const tcPr = `<w:tcPr>${w ? `<w:tcW w:w="${tw(w)}" w:type="dxa"/>` : '<w:tcW w:w="0" w:type="auto"/>'}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${c.vmerge ? `<w:vMerge${c.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${cellBorders(c.borders)}${c.shd ? `<w:shd w:val="clear" w:color="auto" w:fill="${hex(c.shd)}"/>` : ''}${c.noWrap ? '<w:noWrap/>' : ''}<w:vAlign w:val="${c.vAlign || 'center'}"/></w:tcPr>`;
+      const tcPr = `<w:tcPr><w:tcW w:w="${tw(w)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${c.vmerge ? `<w:vMerge${c.vmerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${cellBorders(c.borders, c.diag)}${c.shd ? `<w:shd w:val="clear" w:color="auto" w:fill="${hex(c.shd)}"/>` : ''}${cellMargins(c, pad)}${c.turn ? '<w:textDirection w:val="btLr"/>' : ''}<w:vAlign w:val="${c.vAlign || 'center'}"/></w:tcPr>`;
       let bs = c.blocks && c.blocks.length ? c.blocks : [{ t: 'p', style: 'TableText', runs: [] }];
+      // Word needs a paragraph at the end of every cell (after a table inside it)
+      if (bs.at(-1).t !== 'p') bs = [...bs, { t: 'p', style: 'TableText', pPr: { spacing: { before: 0, after: 0, line: 1, rule: 'exact' } }, runs: [] }];
       if (hold) bs = bs.map((b) => (b.t === 'p' ? { ...b, pPr: { ...(b.pPr || {}), keepNext: true } } : b));
-      const inner = blocksXml(bs, { ...ctx, inCell: true });
+      const inner = blocksXml(bs, { ...ctx, inCell: true, textWidth: Math.max(20, w - (c.padL ?? pad) - (c.padR ?? pad)) });
       out += `<w:tc>${tcPr}${inner}</w:tc>`;
     }
     out += '</w:tr>';
@@ -371,11 +401,44 @@ function headerXml(h, ctx) {
 }
 const emptyHeader = () => `${HEAD}<w:hdr ${NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>`;
 
-/** A section's page setup. `sec` (when the PDF numbers its pages in parts:
+/** The document in sections: a new one where the PDF's page numbering changes
+ *  (doc.sections) and at every { t:'sect' } block the converter left: a
+ *  landscape page, text in one column or two. */
+function sectionsOf(doc) {
+  const turned = (g) => ({ ...g, w: g.h, h: g.w, left: g.top, right: g.h - g.bottom, top: g.w - g.right, bottom: g.left });
+  const numbered = new Map((doc.sections || []).map((s) => [s.at, s]));
+  const out = [];
+  let state = { num: numbered.get(0) || null, landscape: false, cols: doc.columns || null };
+  let cur = null;
+  const open = (continuous) => {
+    // (nothing between two changes: one section)
+    if (cur && !cur.blocks.length) { out.pop(); continuous = continuous && cur.continuous; }
+    cur = { blocks: [], continuous, sec: state.num, geom: state.landscape ? turned(doc.geometry) : doc.geometry, cols: state.cols, first: !out.length };
+    out.push(cur);
+  };
+  open(false);
+  doc.body.forEach((b, i) => {
+    const n = i > 0 && numbered.get(i);
+    if (n) { state = { ...state, num: n }; open(false); }
+    if (b.t === 'sect') {
+      const next = { ...state, landscape: b.landscape ?? state.landscape, cols: b.cols === undefined ? state.cols : b.cols };
+      const page = next.landscape !== state.landscape;
+      if (!page && (next.cols?.count || 1) === (state.cols?.count || 1)) return;
+      // the numbers go on from the section before
+      state = { ...next, num: next.num && { ...next.num, start: null } };
+      open(!page);
+      return;
+    }
+    cur.blocks.push(b);
+  });
+  if (out.length > 1 && !cur.blocks.length) out.pop();
+  return out;
+}
+
+/** A section's page setup; `sec` (when the PDF numbers its pages in parts:
  *  none on the cover and contents, 1, 2… from the text, i, ii… before it):
- *  { numbered, roman, start, first } */
-function sectPr(g, ctx, sec = null) {
-  const first = !sec || sec.first;
+ *  { numbered, roman, start }. */
+function sectPr({ geom: g, cols: twoCols, sec, first, continuous }, ctx) {
   const titlePg = first && !!((ctx.footer && ctx.footer.firstEmpty && !sec) || (ctx.header && ctx.header.firstEmpty));
   const ftr = sec && !sec.numbered ? 'rIdFtr2' : 'rIdFtr1';
   let ref = '';
@@ -385,8 +448,8 @@ function sectPr(g, ctx, sec = null) {
   const pg = roman || (sec && sec.numbered && sec.start != null) ? `<w:pgNumType${roman ? ' w:fmt="lowerRoman"' : ''}${sec && sec.numbered && sec.start != null ? ` w:start="${sec.start}"` : ''}/>` : '';
   const headerDist = ctx.header ? Math.max(6, ctx.header.dist) : Math.min(g.top * 0.5, 36);
   const footerDist = ctx.footer ? Math.max(0, ctx.footer.dist) : 36;
-  const cols = g.cols ? `<w:cols w:num="${g.cols.count}" w:space="${tw(g.cols.gap)}"/>` : '<w:cols w:space="720"/>';
-  return `<w:sectPr>${ref}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(headerDist)}" w:footer="${tw(footerDist)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  const cols = twoCols ? `<w:cols w:num="${twoCols.count}" w:space="${tw(twoCols.gap)}"/>` : '<w:cols w:space="720"/>';
+  return `<w:sectPr>${ref}${continuous ? '<w:type w:val="continuous"/>' : ''}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(headerDist)}" w:footer="${tw(footerDist)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
 }
 
 const CT = {
@@ -401,35 +464,26 @@ const CT = {
 export function buildDocx(doc) {
   (doc.embedFonts || []).forEach((f, i) => { if (!f.key) f.key = `{${['8A3C1F20', '5B7D', '4E21', '9C6A', `0F1E2D3C4B${String(10 + i).padStart(2, '0')}`].join('-')}}`; });
   const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size, exact: doc.styles?.exact };
-  // sections where the PDF's page numbering changes: each ends on its last
-  // paragraph (a new page), and the next one starts without another break
   let body = '';
-  const secs = (doc.sections || []).filter((x) => x.at > 0 && x.at < doc.body.length).sort((a, b) => a.at - b.at);
-  const g0 = { ...doc.geometry, cols: doc.columns };
-  if (secs.length && doc.sections[0]) {
-    const all = [{ ...doc.sections[0], at: 0, first: true }, ...secs];
-    all.forEach((sec, k) => {
-      const chunk = doc.body.slice(sec.at, k + 1 < all.length ? all[k + 1].at : doc.body.length);
-      if (k > 0 && chunk[0] && chunk[0].t === 'p') chunk[0] = { ...chunk[0], pPr: { ...(chunk[0].pPr || {}), pageBreakBefore: false, sectStart: true } };
-      if (k + 1 < all.length) {
-        const sp = sectPr(g0, ctx, sec);
-        // on a paragraph of its own (1 pt high), so that refreshing a field
-        // (the contents) never takes the section's end with it
-        chunk.push({ t: 'p', style: 'Normal', pPr: { sectPr: sp, spacing: { before: 0, after: 0, line: 1, rule: 'exact' }, rPr: '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>' }, runs: [] });
-        body += blocksXml(chunk, ctx);
-      } else {
-        body += blocksXml(chunk, ctx);
-        ctx.lastSection = sec;
-      }
-    });
-  } else body = blocksXml(doc.body, ctx);
+  const chunks = sectionsOf(doc);
+  chunks.forEach((c, k) => {
+    // the section starts its page by itself: no other break before its text
+    const first = c.blocks[0];
+    if (k > 0 && !c.continuous && first && first.t === 'p') c.blocks[0] = { ...first, pPr: { ...(first.pPr || {}), pageBreakBefore: false, sectStart: true } };
+    if (k + 1 < chunks.length) {
+      // on a paragraph of its own (1 pt high), so that refreshing a field
+      // (the contents) never takes the section's end with it
+      c.blocks.push({ t: 'p', style: 'Normal', pPr: { sectPr: sectPr(c, ctx), spacing: { before: 0, after: 0, line: 1, rule: 'exact' }, rPr: '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>' }, runs: [] });
+    }
+    body += blocksXml(c.blocks, { ...ctx, textWidth: c.geom.right - c.geom.left });
+  });
   // every maths run in the document's maths font (text inside maths keeps the text font)
   const mf = doc.settings && doc.settings.mathFont;
   if (mf) {
     const wr = `<w:rPr><w:rFonts w:ascii="${esc(mf)}" w:hAnsi="${esc(mf)}"/></w:rPr>`;
     body = body.replace(/<m:r>(<m:rPr>(?:(?!<\/m:rPr>).)*<\/m:rPr>)?(?=<m:t)/g, (m, pr) => (pr && pr.includes('<m:nor/>') ? m : `<m:r>${pr || ''}${wr}`));
   }
-  const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr(g0, ctx, ctx.lastSection || null)}</w:body></w:document>`;
+  const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr(chunks.at(-1), ctx)}</w:body></w:document>`;
   const rels = [
     '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
     '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>',
@@ -476,7 +530,7 @@ export function buildDocx(doc) {
 }
 
 function settingsXml(s = {}) {
-  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.embed ? '<w:embedTrueTypeFonts/>' : ''}${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:doNotExpandShiftReturn/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
+  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.embed ? '<w:embedTrueTypeFonts/>' : ''}${s.mirror ? '<w:mirrorMargins/>' : ''}${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:doNotExpandShiftReturn/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
 }
 
 const GENERIC = (f) => (/mono|courier|typewriter|consol/i.test(f) ? ['modern', 'fixed'] : /sans|arial|helvet|heros|biolinum|adventor/i.test(f) ? ['swiss', 'variable'] : ['roman', 'variable']);

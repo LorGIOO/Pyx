@@ -54,13 +54,16 @@ js/pdf/preview.js           visor PDF.js (carga, zoom y ajuste); viewer-layout.j
                             viewer-events.js, viewer-search.js, viewer-loupe.js, viewer-state.js (V)
 js/export/word.js           «Guardar como Word»: compila, lee el build y el PDF y escribe el .docx
                             (exportActiveToWord con onStep/signal/ai y las opciones includedPdfs,
-                            pdfDpi, figureDpi, split; aiOverrides pide equivalentes para las órdenes
-                            desconocidas; aiReview revisa fórmulas/tablas/bibliografía → mapa de
-                            correcciones «m|t|b\u0000original» → LaTeX que el conversor aplica)
+                            pdfDpi, figureDpi, split)
+js/export/word-ai.js        ayuda opcional de la IA (improveWithAi): equivalentes para las órdenes
+                            desconocidas y correcciones de fórmulas/tablas/bibliografía, un mapa
+                            «m|t|b\u0000original» → LaTeX; rehace la conversión con redo(), la
+                            compara con el PDF (review-check.js) y solo deja lo que mejora
 js/solid/components/WordExportDialog.jsx  ventana de exportación: opciones, progreso, Cancelar, IA
 js/export/docx/             el conversor LaTeX → .docx, sin plantillas: reader/macros (expande macros
                             y .sty/.cls locales), measure/pdf-probe/styles (estilos medidos del PDF),
-                            h-*.js (estructura, texto, listas, tablas, mates→OMML, refs, flotantes),
+                            h-*.js (estructura, texto, listas, tablas, tblr, mates→OMML, refs,
+                            flotantes, beamer),
                             synctex.js (recortes del PDF), figurePages en index.js (TikZ compilado
                             aparte con preview; sameText comprueba que es la misma figura del PDF),
                             ooxml.js/zip.js (el .docx, con la fuente matemática incrustada)

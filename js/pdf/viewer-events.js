@@ -4,7 +4,8 @@ import { general } from '../solid/stores/settingsStore.js';
 import { tool, setLastArea, annotTool } from '../solid/stores/previewStore.js';
 import { V } from './viewer-state.js';
 import { openLoupe, closeLoupe, drawLoupe, setLoupeZoom } from './viewer-loupe.js';
-import { pageCount, pageHpx, pdfLayout, flashWordOnPage, wordAtPoint, synctexJump, zoomAtPoint, goToPage, currentVisiblePage, scheduleVisible } from './preview.js';
+import { flashWordOnPage, wordAtPoint, synctexJump, zoomAtPoint, goToPage, currentVisiblePage, scheduleVisible } from './preview.js';
+import { pageCount, pageHpx, pdfLayout } from './viewer-layout.js';
 
 /* ---------- events ---------- */
 V.lastFlip = 0; // one page at a time: when the wheel last turned the page

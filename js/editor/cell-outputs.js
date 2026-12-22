@@ -19,7 +19,6 @@
 // document, garbage-collected against the cells that actually exist, and
 // serializable so results survive closing and reopening a `.pltx`.
 
-import { hashString } from '../core/hash.js';
 
 /** docId -> Map(cellKey -> output) */
 const byDoc = new Map();
@@ -164,5 +163,3 @@ export function hydrateDoc(docId, json, codeHashes) {
   }
   enforceBudget();
 }
-
-const codeHash = hashString;

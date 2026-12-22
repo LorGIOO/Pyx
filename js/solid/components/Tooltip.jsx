@@ -54,13 +54,6 @@ function hoist(el) {
   else if (!el.hasAttribute('aria-description')) el.setAttribute('aria-description', text);
 }
 
-/** Props helper for new markup: `<button {...tip('Guardar', 'Ctrl+S')}>`. */
-function tip(text, combo) {
-  const p = { [TIP]: text, 'aria-label': text };
-  if (combo) p[KEY] = combo;
-  return p;
-}
-
 /* ---------- the widget ---------- */
 
 function ensureHost() {

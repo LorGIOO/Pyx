@@ -7,7 +7,9 @@ import { buildPathToSource, sourceOfBuild } from '../compile/build-maps.js';
 import { setCurrentPage } from '../solid/stores/previewStore.js';
 import { V } from './viewer-state.js';
 import { scheduleVisible } from './viewer-nav.js';
-import { alive, mounted, pageCount, pageHpx, renderVisible, ensureLayers } from './preview.js';
+import { alive } from './preview.js';
+import { pageCount, pageHpx } from './viewer-layout.js';
+import { mounted, renderVisible, ensureLayers } from './viewer-render.js';
 
 export function restoreTopAnchor(a) {
   if (!a || !V.container || a.i >= pageCount()) return;
@@ -284,7 +286,7 @@ export async function buildTextLayer(page, vp, content) {
   const layer = document.createElement('div');
   layer.className = 'pdf-textlayer';
   // PDF.js sizes the layer and its runs as multiples of this variable (the
-  // rules that use it are in layout.css, .pdf-textlayer).
+  // rules that use it are in viewer.css, .pdf-textlayer).
   layer.style.setProperty('--total-scale-factor', String(vp.scale));
   content.appendChild(layer);
   await new pdfjsLib.TextLayer({

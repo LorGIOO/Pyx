@@ -1,20 +1,15 @@
 // Bridge between the editor cells and the persistent Python kernel.
 import { state } from '../core/state.js';
-import {
-  kernelExec, kernelStart, kernelReset, kernelSetPython, kernelInterrupt, isTauri, fileStamps,
-} from '../core/platform.js';
+import { kernelExec, kernelStart, kernelReset, kernelSetPython, kernelInterrupt, isTauri } from '../core/platform.js';
 import { general, setGeneral } from '../solid/stores/settingsStore.js';
 import { createExecState } from './exec-state.js';
 import { analyzePython } from './py-deps.js';
 import { cellKey } from './cell-parse.js';
 import { setStarNames, clearStarNames, unknownStarModules } from './dep-plan.js';
-import { notebookCodeHash, notebookDefs, linkInfo } from './notebooks.js';
-import { hashString } from '../core/hash.js';
-import { dirOf } from '../core/paths.js';
 import { t as tr } from '../core/i18n.js';
 import { K } from './kernel-state.js';
-import { warmed, kernelIdle, missing, linkedNames, kernelComplete, kernelInspect, kernelMacro, prewarmModules, restartKernel } from './kernel-complete.js';
-import { forgetLink, noteLinkProblem, errText, nsHasRun, resolveNotebook, linkWatchInfo, preloadNotebook, takeLinkProblems, notebookNote, runLinkEntry, saveNotebookValues } from './notebook-links.js';
+import { warmed, missing } from './kernel-complete.js';
+import { forgetLink, noteLinkProblem, errText } from './notebook-links.js';
 export { nsHasRun, resolveNotebook, linkWatchInfo, preloadNotebook, takeLinkProblems, notebookNote, runLinkEntry, saveNotebookValues } from './notebook-links.js';
 export { linkedNames, kernelComplete, kernelInspect, kernelMacro, prewarmModules, restartKernel } from './kernel-complete.js';
 

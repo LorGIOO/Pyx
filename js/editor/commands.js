@@ -359,7 +359,6 @@ export function insertSnippet(text) {
 }
 
 /* ---- change case (Word-style "Aa") ---- */
-const WORD_AT = /[\p{L}\p{M}\p{N}]+/u;
 function selectionRange(v) {
   const sel = v.state.selection.main;
   if (!sel.empty) return { from: sel.from, to: sel.to };

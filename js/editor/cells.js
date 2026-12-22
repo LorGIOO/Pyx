@@ -25,35 +25,18 @@
 // documents migrate by being used. Until then a cell falls back to its ordinal.
 
 import { StateField, StateEffect } from '@codemirror/state';
-import { EditorView, Decoration, WidgetType, ViewPlugin } from '@codemirror/view';
+import { EditorView, Decoration, ViewPlugin } from '@codemirror/view';
 import { classifyPythonCached } from './py-highlight.js';
 import { state as appState } from '../core/state.js';
-import { dirOf, baseName } from '../core/paths.js';
-import {
-  notebookRefs, resolveLinkPath, loadNotebook, documentReads, documentDefs,
-} from './notebooks.js';
-import { findPyExprs, collectPyIfConds } from '../compile/latex-bridge.js';
+import { dirOf } from '../core/paths.js';
 import { randomId } from '../core/hash.js';
-import { openExternal } from '../core/platform.js';
 import { docIdOf } from './doc-id.js';
-import {
-  CELL_OPEN, CELL_CLOSE, cellKey, parseCells, cellAtLine,
-} from './cell-parse.js';
-import {
-  runCellCode, withKernelLock, interruptKernel, recordRender, takeRestartReason,
-  nsRecord, nsFail, nsMarkStale, nsDrop, nsIsStale, nsPlan, nsImmutable, execKey, programOf, forgetNames,
-  ensureStarNames, resolveNotebook, runLinkEntry, saveNotebookValues, nsHasRun,
-} from './cell-runner.js';
+import { CELL_OPEN, cellKey, parseCells, cellAtLine } from './cell-parse.js';
+import { nsIsStale, nsImmutable, execKey } from './cell-runner.js';
 import { analyzePython } from './py-deps.js';
-import { executePlan, downstreamOf } from './dep-plan.js';
-import { general } from '../solid/stores/settingsStore.js';
-import { broadcastCellRefresh } from './setup.js';
-import { getOutput, setOutput, deleteOutput, clearDoc, gcDoc } from './cell-outputs.js';
-import { createRichFrame, sanitizeFragment, needsIsolation, guardLinks, stripPandasStyle } from './rich-frame.js';
-import { renderMath } from './math-render.js';
-import { ansiFragment, ansiRuns } from './ansi.js';
+import { downstreamOf } from './dep-plan.js';
+import { getOutput, gcDoc } from './cell-outputs.js';
 // The shared icon set, for the cell's context menus (`MI` = menu icons).
-import { icons as MI } from '../solid/components/ribbon/icons.js';
 
 // Python cells work in any text document (.pltx, .tex or unsaved): you can drop
 // cells into a .tex too — on save it is offered as .pltx (handled in docStore).
@@ -77,10 +60,9 @@ export function openHtmlTab(html) {
 export {
   parseCells, cellAtLine,
 } from './cell-parse.js';
-import { t as tr } from '../core/i18n.js';
 import { CellOutput } from './cell-output.js';
-import { onFocusBar, CellToolbar, I, barToggles, iconBtn, cellMenu, expandBtn, appendLongText } from './cell-head.js';
-import { docPath, runCellByKey, deleteCellByKey, runCellsAbove, runCellsBelow, splitCellByKey, insertCellNear, cellText, hasOutput, outputText, copyText, runCellAtCursor, runCellAndAdvance, execCellFor, runAllCells, selectCellOrAll, clearCellOutputs, insertCellTemplate } from './cell-actions.js';
+import { onFocusBar, CellToolbar } from './cell-head.js';
+import { docPath } from './cell-actions.js';
 export { runCellByKey, deleteCellByKey, runCellsAbove, runCellsBelow, splitCellByKey, insertCellNear, cellText, hasOutput, outputText, copyText, runCellAtCursor, runCellAndAdvance, execCellFor, runAllCells, selectCellOrAll, clearCellOutputs, insertCellTemplate } from './cell-actions.js';
 export { I, barToggles, iconBtn, cellMenu, expandBtn, appendLongText } from './cell-head.js';
 
@@ -310,7 +292,6 @@ function buildDecorationsUnsafe(state) {
     const isActive = key === active;
     const header = doc.line(cell.headerLine);
     const end = doc.line(cell.endLine);
-    const afterEnd = cell.endLine < doc.lines ? doc.line(cell.endLine + 1).from : end.to;
 
     // Toolbar replaces the %#python line's TEXT (inline replace that stays
     // within the marker line) so the first code line keeps its own decoration

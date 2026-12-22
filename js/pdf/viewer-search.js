@@ -1,7 +1,8 @@
 // Text search in the PDF (Ctrl+F when the viewer has the focus).
 import { setSearchProgress } from '../solid/stores/previewStore.js';
 import { V } from './viewer-state.js';
-import { alive, mounted, renderVisible, ensureLayers, goToPage } from './preview.js';
+import { alive, goToPage } from './preview.js';
+import { mounted, renderVisible, ensureLayers } from './viewer-render.js';
 
 /* ---------- PDF text search (focus-aware Ctrl+F target) ----------
    Extracting a page's text means parsing it, so indexing a 7 000-page report is

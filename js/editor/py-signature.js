@@ -36,13 +36,13 @@ function sigDom(info) {
   // Bold the parameter being typed (jedi's index), found by position in the list.
   const open = text.indexOf('(');
   if (info.param != null && open >= 0) {
-    let depth = 0, idx = 0, start = open + 1;
+    let depth = 0, start = open + 1;
     const spans = [];
     for (let i = open + 1; i < text.length; i++) {
       const ch = text[i];
       if ('([{'.includes(ch)) depth++;
       else if (')]}'.includes(ch)) { if (depth === 0) { spans.push([start, i]); break; } depth--; }
-      else if (ch === ',' && depth === 0) { spans.push([start, i]); start = i + 1; idx++; }
+      else if (ch === ',' && depth === 0) { spans.push([start, i]); start = i + 1; }
     }
     const span = spans[info.param];
     if (span) {

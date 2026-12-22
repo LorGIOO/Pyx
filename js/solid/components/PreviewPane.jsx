@@ -1,8 +1,8 @@
 import { onMount, onCleanup, createSignal, createEffect, Show, For } from 'solid-js';
 import { state } from '../../core/state.js';
 import {
-  setPreviewContainer, rerender, zoomBy, setZoom, setFit,
-  goFirst, goPrev, goNext, goLast, goToPage, getPdfPath, pdfSearch, pdfFindNext,
+  setPreviewContainer, zoomBy, setZoom, setFit, goFirst, goPrev, goNext, goLast, goToPage, getPdfPath, pdfSearch,
+  pdfFindNext,
 } from '../../pdf/preview.js';
 import {
   scale, numPages, currentPage, fitMode, tool, setTool, invert, setInvert, previewFile, hasPdf,
@@ -388,7 +388,7 @@ export default function PreviewPane() {
   );
 
   /* ---- toolbar overflow: what does not fit goes to the "…" menu ----
-     The strip wraps and shows one row (layout.css, .pv-scroll); a control on
+     The strip wraps and shows one row (viewer.css, .pv-scroll); a control on
      any later row did not fit. The menu is built from those controls
      themselves — name from the tooltip, icon from the button, and a click
      that clicks the real button — so it never has to be kept in step with

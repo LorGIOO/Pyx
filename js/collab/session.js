@@ -19,12 +19,11 @@
 import * as Y from 'yjs';
 import { RelayClient } from './relay-client.js';
 import * as C from './crypto.js';
-import { pack, unpack, newRoomId, makeInvite, parseInvite } from './wire.js';
+import { pack, unpack, newRoomId, makeInvite } from './wire.js';
 import { b64u, fromB64u, randomBytes, hex } from './bytes.js';
-import { allowedChange, normPerms, PERM_NONE, quickVerdict } from './permissions.js';
+import { allowedChange, normPerms, quickVerdict } from './permissions.js';
 import { chunkify, ChunkCache } from './cdc.js';
 import { cleanPresence, cleanName, COLORS } from './presence-format.js';
-import { GuestSession } from './guest-session.js';
 export { GuestSession } from './guest-session.js';
 
 export const PROTOCOL = 1;

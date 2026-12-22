@@ -5,7 +5,9 @@ import { general } from '../solid/stores/settingsStore.js';
 import { getScale, getFitMode, invert } from '../solid/stores/previewStore.js';
 import { createRoot, createEffect, on } from 'solid-js';
 import { V } from './viewer-state.js';
-import { alive, dpr, pageCount, recomputeGeometry, loadPdf, applyFit, centerHorizontally, renderVisible, goToPage, currentVisiblePage } from './preview.js';
+import { alive, loadPdf, goToPage, currentVisiblePage } from './preview.js';
+import { dpr, pageCount, recomputeGeometry, applyFit, centerHorizontally } from './viewer-layout.js';
+import { renderVisible } from './viewer-render.js';
 
 /* ---------- circular magnifier loupe (double-click or magnifier tool) ----------
    THE ARITHMETIC, because getting it wrong is silent: the loupe either fails to

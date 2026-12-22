@@ -2,7 +2,9 @@
 // (shared sessions).
 import { getScale, setScale, setFitMode, setCurrentPage } from '../solid/stores/previewStore.js';
 import { V } from './viewer-state.js';
-import { alive, mounted, clampScale, pageCount, pageWpx, pageHpx, pdfLayout, pageLeft, recomputeGeometry, indexAtY, syncWindow, syncFitClass, renderVisible } from './preview.js';
+import { alive } from './preview.js';
+import { clampScale, pageCount, pageWpx, pageHpx, pdfLayout, pageLeft, recomputeGeometry, indexAtY, syncFitClass } from './viewer-layout.js';
+import { mounted, syncWindow, renderVisible } from './viewer-render.js';
 
 export function rerender() { recomputeGeometry(); renderVisible(); }
 

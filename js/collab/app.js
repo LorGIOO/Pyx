@@ -12,7 +12,7 @@
 //   the kernel and the engine are refused there while the session lasts.
 
 import * as Y from 'yjs';
-import { createRoot, createEffect, on } from 'solid-js';
+import { createRoot, createEffect } from 'solid-js';
 import { state, activeDoc } from '../core/state.js';
 import { HostSession, GuestSession } from './session.js';
 import { collabHooks } from './hooks.js';
@@ -31,7 +31,7 @@ import { serializeDoc, hydrateDoc } from '../editor/cell-outputs.js';
 import {
   readDir, readPdfFile, readSources, invoke, isTauri, setInvokeGuard,
 } from '../core/platform.js';
-import { baseName, dirOf, joinPath, relativeTo, samePath, normalizePath } from '../core/paths.js';
+import { baseName, dirOf, joinPath, relativeTo, normalizePath } from '../core/paths.js';
 import { utf8, fromUtf8 } from './bytes.js';
 import { startPresence, stopPresence } from './presence-tracker.js';
 import { validRelay } from './default-relay.js';

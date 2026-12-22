@@ -15,8 +15,7 @@
 // keep importing everything bridge-related from here.
 export { dirOf, baseName, stemOf, joinPath } from '../core/paths.js';
 import { hashString } from '../core/hash.js';
-import { stripTexComment, texCommentStart, inTexComment, commentTester, scanVerbatimUse, safetyPreamble, injectPreamble, findPyxLeaks, defusePyxLeaks } from './build-hardening.js';
-import { resolvePyMapped, neutralizeCells } from './bridge-subst.js';
+import { commentTester } from './build-hardening.js';
 export { resolvePyMapped, neutralizeCells } from './bridge-subst.js';
 export { stripTexComment, texCommentStart, inTexComment, commentTester, scanVerbatimUse, safetyPreamble, injectPreamble, findPyxLeaks, defusePyxLeaks } from './build-hardening.js';
 

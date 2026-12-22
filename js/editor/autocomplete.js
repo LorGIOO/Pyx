@@ -324,21 +324,6 @@ function allOpenText() {
   return joined.text;
 }
 
-// Keyed by the text itself. It was keyed by the text's LENGTH: renaming a
-// label to another of the same length (eq:aa → eq:zz), or any edit that left
-// the size unchanged, kept offering the old labels.
-let labelCache = { text: null, opts: [] };
-function labelOptions() {
-  const text = allOpenText();
-  if (labelCache.text === text) return labelCache.opts;
-  const set = new Set();
-  const re = /\\label\{([^}]+)\}/g;
-  let m;
-  while ((m = re.exec(text))) set.add(m[1]);
-  labelCache = { text, opts: [...set].map((k) => ({ label: k, type: 'property' })) };
-  return labelCache.opts;
-}
-
 let bibCache = { key: '', t: 0, opts: [] };
 async function bibOptions() {
   const text = allOpenText();

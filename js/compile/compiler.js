@@ -2,65 +2,44 @@
 // copy with values substituted → run the engine → load the PDF. Single action.
 
 import { state, activeDoc } from '../core/state.js';
-import { getDocContent, getViewOfDoc } from '../editor/setup.js';
-import {
-  writeTextFile, readTextFile, readDir, pathExists, compileLatex, emitToWindow,
-  pltxRead, fileStamps, buildDirFor, createDir, compileCancel, readSources, sheetValues, sheetTrack, pltxWrite, copyFile,
-} from '../core/platform.js';
-import { sheetRequests, resolveSheets, gridTeX, requestKey, documentLocale, setLocaleHint } from './sheets.js';
-import { rewriteFile } from './sheet-anchors.js';
+import { getDocContent } from '../editor/setup.js';
+import { pathExists, compileLatex, fileStamps, copyFile } from '../core/platform.js';
 import { chooseEngine, engineShim } from './engine.js';
 import { svgSymbolsUsed } from '../data/svg-symbols.js';
-
-// «Ocultar correcciones»: what was added stays, what was deleted goes.
-const DIFF_HIDE = '\\long\\def\\DIFadd#1{#1}\\long\\def\\DIFdel#1{}\\def\\DIFaddbegin{}\\def\\DIFaddend{}'
-  + '\\long\\def\\DIFdelbegin#1\\DIFdelend{}\\def\\DIFdelend{}\\long\\def\\DIFblock#1#2{}';
-import { relativeTo, normalizePath, samePath } from '../core/paths.js';
-import { execCellFor } from '../editor/cells.js';
-import { parseCells, parseCellsText, cellKey, markerId } from '../editor/cell-parse.js';
-import { docIdOf } from '../editor/doc-id.js';
-import {
-  runCellCode, evalExpressions, withKernelLock, nsReads, nsPlan, nsMarkStale, nsDrop, interruptKernel, releaseKernelLock,
-  HANDCALCS_MAGIC, cachedRender, renderKnown, prewarmModules, takeRestartReason,
-  execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry,
-  saveNotebookValues, notebookNote, nsHasRun, captureScope, scopeCurrent, takeLinkProblems,
-} from '../editor/cell-runner.js';
-import { setLinkWatch, setSheetWatch } from '../editor/link-watch.js';
-import { executePlan } from '../editor/dep-plan.js';
-import { scopeExpressions, applyScopeTags, occurrencesOf, stripScopeTag } from './py-scope.js';
-import { setScopedValues, refreshGhostIn } from '../editor/py-ghost.js';
-import {
-  resolveLinkPath, notebookRefs, loadNotebook, documentReads, documentDefs, LINK_CMD_SRC, hasLinkCmd,
-} from '../editor/notebooks.js';
-import { importsOf } from './py-imports.js';
-import { hashString } from '../core/hash.js';
+import { samePath } from '../core/paths.js';
+import { HANDCALCS_MAGIC } from '../editor/cell-runner.js';
+import { stripScopeTag } from './py-scope.js';
 import { setPreambleHint } from '../editor/paste-table.js';
-import { setBuildMaps, persistBuildMaps, ensureBuildMaps } from './build-maps.js';
-import {
-  findPyExprs, resolvePyText, resolvePyMapped, neutralizeCells, dirOf, joinPath, stemOf, baseName, BUILD_SUFFIX,
-  findPyIfExprs, resolvePyIf, collectPyIfConds, pyifKey, createVerbatimTracker,
-  safetyPreamble, injectPreamble, findPyxLeaks, defusePyxLeaks, buildToSrcLine,
-  scanVerbatimUse, stripTexComment,
-} from './latex-bridge.js';
-import { loadPdf, getPdfPath, clearPdf } from '../pdf/preview.js';
-import { auxOpen, lastArea, annotTool } from '../solid/stores/previewStore.js';
+import { dirOf, joinPath, stemOf, baseName, pyifKey, safetyPreamble } from './latex-bridge.js';
+import { getPdfPath } from '../pdf/preview.js';
+import { auxOpen } from '../solid/stores/previewStore.js';
 import { saveActiveAs, saveWithEncoding, markSavedIfUnchanged } from '../solid/stores/docStore.js';
 import { general } from '../solid/stores/settingsStore.js';
 import { collabHooks } from '../collab/hooks.js';
 import { checkLatex } from '../collab/latex-guard.js';
 import { t } from '../core/i18n.js';
-import { isPltx, readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRootDir } from './roots.js';
-import { INPUT_SRC, readChildrenCached, resolveChildPath, analyzeFile, gatherTree, prewarmActive } from './gather.js';
+import { isPltx, readSourceFile, resolveRootPath } from './roots.js';
+import { gatherTree } from './gather.js';
 import { C } from './compile-state.js';
-import { beat, startWatchdog, inputsUnchanged, NEEDS_REFS, finishCompile, cancelCompile } from './compile-control.js';
-import { showCompiledPdf, markPdfForeign, lastBuildWritten, reloadLastPdf, showSavedPdf } from './show-pdf.js';
-import { liveDelay, liveCompileSuspended, cancelLiveCompile, scheduleLiveCompile } from './live-compile.js';
+import { beat, startWatchdog, inputsUnchanged, NEEDS_REFS, finishCompile } from './compile-control.js';
+import { runProjectPython } from './run-python.js';
+import { readProjectSheets } from './read-sheets.js';
+import { writeBuilds } from './write-builds.js';
+import { showCompiledPdf, markPdfForeign } from './show-pdf.js';
+import { cancelLiveCompile } from './live-compile.js';
 export { liveDelay, liveCompileSuspended, cancelLiveCompile, scheduleLiveCompile } from './live-compile.js';
 export { reloadLastPdf, showSavedPdf } from './show-pdf.js';
 export { cancelCompile } from './compile-control.js';
 export { prewarmActive } from './gather.js';
 export { readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRootDir } from './roots.js';
 
+// «Ocultar correcciones»: what was added stays, what was deleted goes.
+const DIFF_HIDE = '\\long\\def\\DIFadd#1{#1}\\long\\def\\DIFdel#1{}\\def\\DIFaddbegin{}\\def\\DIFaddend{}'
+  + '\\long\\def\\DIFdelbegin#1\\DIFdelend{}\\def\\DIFdelend{}\\long\\def\\DIFblock#1#2{}';
+
+let lastBuild = null;
+/** The last compile's build file, folder, engine and search folders. */
+export const lastBuildInfo = () => lastBuild;
 
 /**
  * @param {boolean} showViewer  someone asked to SEE the result (open the viewer)
@@ -80,10 +59,6 @@ export { readSourceFile, resolveRootPath, rootLinkRefs, activeRootPath, activeRo
  *   latex.rs (references, lists) already guarantee the same result
  *   incrementally — and fall back to a full run on any doubt.
  */
-let lastBuild = null;
-/** The last compile's build file, folder, engine and search folders. */
-export const lastBuildInfo = () => lastBuild;
-
 export async function compileActive(showViewer = true, { force = showViewer, fresh = false } = {}) {
   // A collaborator does not compile: the host's Pyx does, for everyone.
   if (collabHooks.compile && collabHooks.compile(showViewer)) return null;
@@ -189,12 +164,6 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // What a table pasted into a chapter reads to choose its rules (booktabs?).
     setPreambleHint(rootContent.slice(0, 20000));
     let problems = '';
-    let pythonNote = ''; // why the Python process was replaced, if it was
-    const cellProblem = (label, stderr, docLine) => {
-      const last = (stderr || '').split('\n').filter((l) => l.trim()).pop();
-      const at = docLine ? ` · ${t('línea', 'line')} ${docLine}` : '';
-      problems += `\n[${label}${at}] ${last || t('error de ejecución', 'runtime error')}`;
-    };
 
     // 1) Gather the \input tree and run every Python cell in DOCUMENT ORDER
     //    (a child's cells run at its \input position). Per-file rule: .tex is
@@ -217,352 +186,13 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       if (collabHooks.lockMode) await collabHooks.lockMode(!g.climbs);
     }
     phase.prep = performance.now() - t0;
-    const rootF = files.get(rootPath);
-    const isPyx = rootF.isPyx;
-    const pythonOnly = isPyx && !/\\documentclass|\\begin\s*\{document\}/.test(rootContent);
-    const pyFiles = [...files.keys()].filter((p) => files.get(p).isPyx);
-    let pyValExprs = pythonOnly ? [] : [
-      ...new Set(pyFiles.flatMap((p) => files.get(p).pyExprs.map((e) => e.expr))),
-    ];
-    // \pyif{cond}{…}{…} conditions are evaluated as bool(cond) alongside \py{}.
-    let condExprs = pythonOnly ? [] : [
-      ...new Set(pyFiles.flatMap((p) => files.get(p).conds)),
-    ];
-    let exprs = [...pyValExprs, ...condExprs.map(pyifKey)];
-    let valueMap = {};
-    const nbFiles = [...files.values()].filter((f) => f.notebooks);
-    const anyCells = pyFiles.some((p) => files.get(p).cells.length > 0)
-      || nbFiles.some((f) => [...f.notebooks.values()].some((nb) => nb.cells.length > 0));
-    // A notebook that could not be read is said, with the reason: its
-    // variables are then missing, and the NameError alone would not explain why.
-    let nbProblems = '';
-    const nbNotes = []; // where each linked notebook's values came from (log)
-    let watched = [];   // the linked files this compile used (link-watch.js)
-    for (const f of nbFiles) {
-      for (const nb of f.notebooks.values()) {
-        if (nb.error) nbProblems += `\n[${baseName(nb.path || nb.raw)}] ${t('No se pudo leer', 'Could not read')}: ${nb.error}`;
-      }
-    }
+    const pythonOnly = files.get(rootPath).isPyx && !/\\documentclass|\\begin\s*\{document\}/.test(rootContent);
 
-    if (anyCells || exprs.length) {
-      /* Linked notebooks (\pynotebook): their VALUES, or their cells.
-         The document takes the variables it uses from the notebook's live
-         Jupyter kernel — or from the snapshot of the last ones while the
-         notebook's code is unchanged — and nothing of the notebook runs.
-         Only when neither exists do its cells run here (and a snapshot is
-         taken from that run). See cell-runner.js resolveNotebook. */
-      const docCodes = nbFiles.length ? pyFiles.flatMap((p) => files.get(p).cells.map((c) => c.code)) : [];
-      const docNeeds = nbFiles.length ? documentReads(docCodes, [...pyValExprs, ...condExprs]) : null;
-      const docOwn = nbFiles.length ? documentDefs(docCodes) : null;
-      const nbPlans = new Map(); // notebook path -> resolveNotebook result
-      /* The project's cells in EXECUTION order: document order, descending
-         into each \input where it appears. gatherTree already recorded that
-         order as a flat event list per file (analyzeFile), so this walks it
-         directly instead of re-splitting every file of the project.
-         Runs inside the kernel lock: resolving a notebook asks the kernel. */
-      let runOrder = [];
-      let program = [];
-      let scope = { scopes: {}, captures: new Map() }; // py-scope.js
-      const nbRan = new Set();   // notebooks whose cells ran in this compile
-      const nbSaved = new Set(); // ... and whose values were then saved
-      const nbFresh = new Map(); // notebook → names its cells that ran define
-      const prepare = async (fresh) => {
-        nbPlans.clear();
-        for (const f of nbFiles) {
-          for (const nb of f.notebooks.values()) {
-            if (nbPlans.has(nb.path) || !nb.cells.length) continue;
-            nbPlans.set(nb.path, await resolveNotebook(nb.path, nb.cells, docNeeds, cwd, { fresh, own: docOwn }));
-          }
-        }
-        runOrder = [];
-        const seen = new Set();
-        const placed = new Set(); // a notebook linked twice takes part once, where it first appears
-        const visits = []; // [path, entries before the file] — where each \py{} stands
-        const walkOrder = (path) => {
-          if (seen.has(path)) return;
-          seen.add(path);
-          const f = files.get(path);
-          if (!f) return;
-          visits.push([path, runOrder.length]);
-          let n = 0;
-          for (const ev of f.events) {
-            walkEvent(path, f, ev, () => ++n);
-            ev.end = runOrder.length;
-          }
-        };
-        const walkEvent = (path, f, ev, nth) => {
-          if (ev.kind === 'input') {
-            const child = f.raws.get(ev.raw);
-            if (child) walkOrder(child);
-            return;
-          }
-          if (ev.kind === 'notebook') {
-            // The notebook's values (one entry) or its code cells, here.
-            const nb = f.notebooks && f.notebooks.get(ev.ref);
-            const plan = nb && !placed.has(nb.path) && nbPlans.get(nb.path);
-            if (nb) placed.add(nb.path);
-            for (const e of (plan && plan.entries) || []) {
-              runOrder.push({ path: nb.path, file: f, cell: e.cell, nth: e.cell.nth, notebook: true, link: e.link, info: e.info });
-            }
-            return;
-          }
-          runOrder.push({ path, file: f, cell: ev.cell, nth: nth() });
-        };
-        walkOrder(rootPath);
-        phase.total = runOrder.filter((e) => !e.link).length;
-        program = programOf(runOrder.map((e) => ({ key: execKey(e.path, null, e.cell), cell: e.cell, info: e.info })));
-        // \py{x} reads the x of the nearest file or cell above it when x is
-        // given more than once (py-scope.js): mark those, in a tagged copy of
-        // each file's text, and re-list the expressions to evaluate.
-        for (const f of files.values()) f.tagged = null;
-        if (!pythonOnly) {
-          const occ = visits.flatMap(([p, start]) => occurrencesOf(p, files.get(p), start));
-          const sc = scopeExpressions(program, occ);
-          scope = sc;
-          for (const [p, list] of sc.tags) files.get(p).tagged = applyScopeTags(files.get(p).content, list);
-        }
-        // The expressions to evaluate are the ones the build will look up —
-        // marked or not — every time (a second prepare may mark none).
-        const fileOf = (p) => files.get(p).tagged || files.get(p).content;
-        if (pythonOnly) return;
-        pyValExprs = [...new Set(pyFiles.flatMap((p) => findPyExprs(fileOf(p)).map((e) => e.expr)))];
-        condExprs = [...new Set(pyFiles.flatMap((p) => collectPyIfConds(fileOf(p))))];
-        exprs = [...pyValExprs, ...condExprs.map(pyifKey)];
-      };
-
-      /* Run only the cells a change reaches.
-       *
-       * The dependency graph (dep-plan.js) knows what each cell defines and
-       * reads, and what version of each cell the kernel's namespace reflects.
-       * A compile runs the cells whose code changed, the cells that depend on
-       * them — each only if what it reads really came out different (early
-       * cutoff) — and nothing else. Editing the plot at the end of a report no
-       * longer re-runs the simulation above it; editing a paragraph runs no
-       * Python at all.
-       *
-       * Whatever the graph cannot follow (exec, `global`, IPython magics…)
-       * falls back to the exact rule: reuse the namespace only when the
-       * kernel ran exactly the first cells of this document, otherwise reset
-       * and run everything. An unknown namespace is never reused, and "Recompilar
-       * desde cero" always starts from an empty one. */
-      // Says whether everything ran from a clean namespace, and whether a cell failed.
-      const runTree = async (force) => {
-        problems = '';
-        phase.ran = 0; // "N ejecutadas de M" speaks of THIS run (a self-heal is a second one)
-        await prepare(force);
-        if (!force) await ensureStarNames(program, cwd);
-        let plan = force ? null : nsPlan(program, { dir: cwd });
-        if (plan && plan.mode !== 'full') {
-          const mustRun = (i) => (plan.seeds ? plan.seeds.has(i) : plan.run.includes(i));
-          const forced = [];
-          // A handcalcs cell that is skipped must have its typeset block on
-          // hand, or the PDF would silently lose the calculation. Every run
-          // fills the cache; this only fires after an eviction.
-          program.forEach((p, i) => {
-            if (!mustRun(i) && !runOrder[i].notebook && HANDCALCS_MAGIC.test(runOrder[i].cell.code)
-              && !renderKnown(p.hash)) forced.push(p.key);
-          });
-          // A cell is only "already run" if what it READ is still the same: a
-          // spreadsheet or CSV edited since gives different numbers with the
-          // same code. That cell runs again, with what depends on it.
-          const deps = nsReads(program.filter((_, i) => !mustRun(i)).map((p) => p.key));
-          if (deps.length) {
-            try {
-              const st = await fileStamps(deps.map((d) => d.path));
-              st.forEach((x, i) => {
-                if (!x || x.mtime !== deps[i].mtime || x.size !== deps[i].size) forced.push(deps[i].key);
-              });
-            } catch (_) {
-              plan = null;
-            }
-          }
-          // An entry whose copy of what it gave a name is missing (a \py{}
-          // between two definers needs it): run it once more to keep it.
-          for (const k of scope.captures.keys()) if (!scopeCurrent(k)) forced.push(k);
-          if (plan && forced.length) plan = nsPlan(program, { dir: cwd, forced });
-        }
-        let fromScratch = false;
-        if (!plan || plan.mode === 'full') {
-          await runCellCode('', { cwd, reset: true });
-          const why = takeRestartReason();
-          if (why) pythonNote = `proceso nuevo: el documento modificaba ${why.join(', ')}`;
-          plan = nsPlan(program, { dir: cwd });
-          fromScratch = true;
-        }
-        const out = await executePlan(plan, {
-          stop: () => C.cancelRequested, // "Detener": not one more cell
-          forget: forgetNames,
-          dropped: nsDrop,
-          run: async (i, watch) => {
-            beat(); // a cell starting is progress
-            const { path, cell, nth, notebook, link } = runOrder[i];
-            if (link) {
-              // A notebook's values: loaded, not computed (nothing of it runs).
-              const res = await runLinkEntry(runOrder[i], cwd, { key: program[i].key, D: plan.effects[i].D });
-              if (res.stderr) cellProblem(`${baseName(path)} · valores`, res.stderr);
-              return res;
-            }
-            phase.ran++;
-            if (notebook) {
-              nbRan.add(path);
-              // What it (re)defines: only these are pickled again on save.
-              if (!nbFresh.has(path)) nbFresh.set(path, new Set());
-              for (const d of plan.effects[i].D || []) nbFresh.get(path).add(d);
-            }
-            const od = notebook ? null : state.documents.find((d) => !d.kind && samePath(d.path, path));
-            const view = od ? getViewOfDoc(od.id) : null;
-            // A notebook's cells run from the notebook's folder, as in Jupyter.
-            const res = await execCellFor(view, view ? docIdOf(view.state) : null, cell, cwd,
-              { key: program[i].key, D: plan.effects[i].D, watch, runCwd: notebook ? cell.dir : undefined });
-            // execCellFor recorded the cell's typeset block (recordRender, where
-            // the HARD RULE lives: only a cell that EXPLICITLY declares
-            // %%render / %%tex may put anything into the PDF).
-            if (res && res.ok === false) {
-              // Absolute document line of the failure (VSCode-style precision).
-              const el = res.error && res.error.line != null ? cell.headerLn + res.error.line : null;
-              // The traceback is structured (colored in the cell): the problem
-              // message comes from it, with lines mapped to the document.
-              const emsg = res.error
-                ? `${res.error.type}: ${String(res.error.msg || '').replace(
-                    /\b(line|línea)\s+(\d+)/gi, (a, w, m2) => `${w} ${cell.headerLn + +m2}`)}`
-                : res.stderr;
-              cellProblem(`${baseName(path)} · celda ${nth}`, emsg, el);
-            } else {
-              const keep = new Set(scope.captures.get(program[i].key) || []);
-              // A linked file run here: what its cell gave the file's names,
-              // NOW — a file linked further down may give them other values
-              // before its snapshot is taken (saveNotebookValues).
-              const nbp = notebook ? nbPlans.get(path) : null;
-              if (nbp && nbp.mode === 'run') {
-                const want = new Set([...(nbp.names || []), ...(nbp.extras || [])]);
-                for (const d of program[i].info.defs) if (want.has(d)) keep.add(d);
-              }
-              if (keep.size) await captureScope(program[i].key, [...keep], cwd);
-            }
-            return res;
-          },
-        });
-        // Everything a failed cell feeds would run against a namespace we can
-        // no longer describe: it stops there, and what did not run is marked
-        // outdated so the next compile runs it.
-        if (!out.ok) nsMarkStale(out.notRun.map((i) => program[i].key));
-        // A notebook whose cells had to run here: its values are saved now,
-        // so the next compile (or the next session) loads them instead.
-        for (const [nbPath, nbPlan] of nbPlans) {
-          if (nbPlan.mode === 'run' && nbRan.has(nbPath) && !C.cancelRequested && nsHasRun(nbPlan.entries)) {
-            const saved = await saveNotebookValues(nbPath, nbPlan, cwd, (nbPlan.restored || nbPlan.ranHere) ? nbFresh.get(nbPath) : null);
-            if (saved && saved.saved) nbSaved.add(nbPath);
-          }
-        }
-        // Every cell contributes its typeset block, skipped ones included:
-        // their code is unchanged, so the cached render is exactly current.
-        for (const f of files.values()) f.renders = {};
-        for (const { file, cell, notebook } of runOrder) {
-          if (notebook) continue; // a notebook's handcalcs stay in the notebook
-          const latex = cachedRender(cell.codeHash);
-          if (latex) file.renders[cellKey(cell)] = latex;
-        }
-        return { fromScratch, failed: out.failedAt !== undefined };
-      };
-
-      // ONE lock for the whole sequence: reset + every cell + \py{} evaluation
-      // run atomically — a manual Shift+Enter can never mutate the namespace
-      // between running the cells and reading the values for the document.
-      const tCells = performance.now();
-      state.compilePhase = 'python';
-      await withKernelLock(async () => {
-        // Only "Recompilar desde cero" discards what the kernel holds; any
-        // other compile reuses what the dependency graph proves current.
-        const { fromScratch, failed } = await runTree(fresh);
-
-        // 2) Resolve \py{...} expressions against that exact namespace.
-        if (exprs.length && !C.cancelRequested) valueMap = await evalExpressions(exprs, { cwd, scopes: scope.scopes });
-
-        // Self-heal: if an incremental run met a namespace that had drifted
-        // (the kernel was restarted between compiles, a cell was interrupted),
-        // rerun everything once inside the same lock.
-        //
-        // This is the ONLY thing standing between an incremental run and a
-        // wrong number, and it is enough: a namespace that no longer holds
-        // what the document expects shows up as a \py{} that fails to
-        // evaluate, and that triggers the full re-run right here, before
-        // anything reaches the PDF.
-        //
-        // Only when cells were SKIPPED, though. After a run that started from
-        // an empty namespace there is nothing to heal: a \py{} that fails
-        // there fails because of what it says — a typo, a division by zero, a
-        // cell that errored or was interrupted — and running every cell a
-        // second time cannot change that. It did exactly that, doubling the
-        // work of every compile with a broken \py{} (and turning one
-        // interrupted 30-second cell into sixty), and the log said "2
-        // ejecutadas de 1".
-        // Never after "Detener": the stop interrupted a cell, and healing
-        // would re-run every cell the user just asked to stop. Nor after a
-        // cell failed: the values it should have produced are missing because
-        // of that cell, and running everything again cannot change it.
-        if (!C.cancelRequested && !fromScratch && !failed && exprs.some((x) => valueMap[x] && !valueMap[x].ok)) {
-          await runTree(true);
-          if (exprs.length) valueMap = await evalExpressions(exprs, { cwd, scopes: scope.scopes });
-        }
-      });
-      phase.cells = performance.now() - tCells;
-      beat();
-      if (!mine()) return null;
-      state.compilePhase = 'prep';
-      for (const [nbPath, nbPlan] of nbPlans) {
-        const note = notebookNote(nbPath, nbPlan, nbRan.has(nbPath));
-        if (note) nbNotes.push(note);
-        const name = baseName(nbPath);
-        if (nbPlan.missing && nbPlan.missing.length) {
-          nbProblems += nbPlan.source === 'jupyter'
-            ? t(`\n[${name}] Jupyter no tiene ${nbPlan.missing.join(', ')}: ejecuta en Jupyter las celdas que las definen.`, `\n[${name}] Jupyter does not have ${nbPlan.missing.join(', ')}: run the cells that define them in Jupyter.`)
-            : `\n[${name}] Los valores guardados no incluyen ${nbPlan.missing.join(', ')}.`;
-        }
-        const bad = Object.entries(nbPlan.errors || {}).filter(([n]) => (nbPlan.asked || []).includes(n));
-        if (bad.length) {
-          nbProblems += `\n[${name}] ${t('No se pudieron copiar del cuaderno', 'Could not copy from the notebook')}: ${bad.map(([n, e]) => `${n} (${e})`).join('; ')}`;
-        }
-        // (A notebook that FAILED is not saved, on purpose: its error is listed.)
-        if (nbRan.has(nbPath) && nbPlan.mode === 'run' && !nbSaved.has(nbPath) && nbPlan.names && nbPlan.names.length
-          && nsHasRun(nbPlan.entries)) {
-          nbNotes.push(t(`${name}: no se pudieron guardar sus valores; la próxima vez se tomarán de Jupyter si está abierto`, `${name}: its values could not be saved; next time they will be taken from Jupyter if it is open`));
-        }
-      }
-      // What went wrong around a notebook without stopping the compile
-      // (values not saved, a snapshot that could not be put back).
-      for (const p of takeLinkProblems()) nbNotes.push(`Aviso: ${p}`);
-      // From here on these files are watched (link-watch.js): run in Jupyter
-      // or saved from another editor, they reach the PDF without typing here.
-      watched = [...nbPlans].map(([path, p]) => ({
-        path, needed: docNeeds, cwd, codeHash: p.codeHash, linked: p.mode === 'link',
-        // Cells that ran here: the data files they opened are watched too
-        // (linked values bring theirs in the kernel's answer).
-        reads: p.mode === 'run' ? [...new Set(nsReads(p.entries.map((e) => e.key)).map((r) => r.path))] : [],
-      }));
-    }
-    setLinkWatch(watched);
-    problems += nbProblems;
-
-    // The editor's ghost value of a \py{} that reads the value of the file or
-    // cell above it shows THAT value, as the PDF does (py-ghost.js).
-    for (const [p, f] of files) {
-      const od = state.documents.find((d) => !d.kind && samePath(d.path, p));
-      const key = od ? od.path : p;
-      if (!f.tagged) { setScopedValues(key, []); continue; }
-      const orig = findPyExprs(f.content);
-      const tagged = findPyExprs(f.tagged);
-      const count = new Map();
-      const list = [];
-      orig.forEach((o, i) => {
-        const n = count.get(o.expr) || 0;
-        count.set(o.expr, n + 1);
-        const t = tagged[i];
-        if (t && t.expr !== o.expr && valueMap[t.expr]) list.push({ expr: o.expr, ordinal: n, value: valueMap[t.expr] });
-      });
-      setScopedValues(key, list);
-      const v = od ? getViewOfDoc(od.id) : null;
-      if (v) refreshGhostIn(v);
-    }
+    // 2) The cells a change reaches, and every \py{} (run-python.js).
+    const py = await runProjectPython({ files, rootPath, cwd, pythonOnly, fresh, phase, mine });
+    if (!py) return null;
+    const { valueMap, pyValExprs, condExprs, pythonNote, nbNotes } = py;
+    problems += py.problems;
 
     if (C.cancelRequested) {
       state.lastLog = '===== Avisos de Pyx =====\n[Pyx] ' + t('Compilación detenida por el usuario.', 'Compile stopped by the user.');
@@ -588,26 +218,6 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       const v = valueMap[pyifKey(c)];
       if (v && !v.ok) problems += `\n[\\pyif{${stripScopeTag(c)}}] ${v.value}`;
     }
-
-    // 3) Write a processed .build copy of every file that needs one (cells,
-    //    \py{}, or a rewritten \input below it), point parents at their
-    //    children's builds, and compile the ROOT build as <stem>.pdf.
-    //    `needsBuild` came from the single per-file analysis; this only
-    //    propagates it up the tree.
-    const needs = new Map();
-    const calcNeeds = (path) => {
-      if (needs.has(path)) return needs.get(path);
-      needs.set(path, false); // cycle guard
-      const f = files.get(path);
-      // A file whose \input points at an unreadable chapter needs its own
-      // copy, with that \input replaced — the original would feed the engine
-      // the damaged file.
-      let n = f.needsBuild || !!(f.unreadable && f.unreadable.size);
-      for (const child of f.raws.values()) if (calcNeeds(child)) n = true;
-      needs.set(path, n);
-      return n;
-    };
-    calcNeeds(rootPath);
 
     // Guards for the ROOT preamble: every verbatim environment and lstlisting
     // style the PROJECT uses must actually exist, and a \py{}/\pyif{} that
@@ -684,276 +294,17 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // a box while typing and came back on Ctrl+S looked as if it had been
     // deleted. Images are always the real ones.)
 
-    /* \hoja / \celda: read every cell the project places, one call per
-     * workbook and sheet, before the copies are written. A chapter with no
-     * \hoja of its own before its cells uses the main document's first one. */
-    const sheetVals = new Map();
-    // decimal comma and names of errors: the main document's language
-    const sheetLocale = documentLocale(files.get(rootPath)?.content || '');
-    setLocaleHint(sheetLocale);
-    const rootSheetLink = files.get(rootPath)?.usesSheets
-      ? (sheetRequests(files.get(rootPath).content).reqs[0]?.link
-        || sheetRequests(files.get(rootPath).content).last)
-      : null;
-    if (!use.usesSheets) setSheetWatch([]);
-    if (use.usesSheets) {
-      const base = dirOf(rootPath);
-      const absOf = (p) => (/^([a-zA-Z]:[\\/]|[\\/])/.test(p) ? p : joinPath(base, p));
-      const groups = new Map();
-      const occurrences = []; // every \celda of the project: { path, r, key, g }
-      for (const [path, f] of files) {
-        if (!f.usesSheets) continue;
-        for (const r of sheetRequests(f.content, path === rootPath ? null : rootSheetLink).reqs) {
-          const key = requestKey(r, base);
-          if (!r.link || !r.link.path) {
-            sheetVals.set(key, { ok: false, error: t('falta un \\hoja{libro.xlsx} antes, que diga de qué libro', 'a \\hoja{workbook.xlsx} is missing before it, to say which workbook') });
-            continue;
-          }
-          const g = `${absOf(r.link.path)}\u0000${r.link.sheet || ''}`;
-          if (!groups.has(g)) groups.set(g, new Map());
-          groups.get(g).set(key, r);
-          occurrences.push({ path, r, key, g });
-        }
-      }
-      // Anchors: rows or columns inserted / deleted in Excel since the last
-      // compile. This compile reads each cell where it went, and the files
-      // are rewritten to say so (sheet-anchors.js).
-      const moved = new Map(); // key -> address now
-      await Promise.all([...groups].map(async ([g, reqMap]) => {
-        const [file, sheet] = g.split('\u0000');
-        const list = [...reqMap.entries()];
-        let tr = null;
-        try { tr = await sheetTrack(base, file, sheet || null, list.map(([, r]) => r.ref), false); } catch (_) { return; }
-        list.forEach(([key, r], i) => {
-          const m = tr && tr[i];
-          if (m && m.moved) moved.set(key, m.moved);
-          else if (m && m.error) problems += `\n[${baseName(file)}] \\celda{${r.ref}}: ${m.error}`;
-        });
-      }));
-      // from here on these workbooks are watched: saved from Excel, the
-      // document follows its cells without waiting for another compile
-      setSheetWatch([...groups.keys()].map((g) => g.split('\u0000')[0]));
-      const anchorFailed = new Set(); // groups whose files could not be rewritten
-      if (moved.size) {
-        const byPath = new Map();
-        for (const o of occurrences) {
-          const to = moved.get(o.key);
-          if (!to) continue;
-          if (!byPath.has(o.path)) byPath.set(o.path, []);
-          byPath.get(o.path).push({ start: o.r.cmd.start, to, g: o.g, from: o.r.ref });
-        }
-        for (const [path, edits] of byPath) {
-          const od = state.documents.find((d) => !d.kind && samePath(d.path, path));
-          const ok = await rewriteFile(path, edits, {
-            content: files.get(path).content,
-            view: od ? getViewOfDoc(od.id) : null,
-            isPltx: isPltx(path), pltxRead, pltxWrite, readTextFile, writeTextFile,
-          });
-          if (!ok) { for (const e of edits) anchorFailed.add(e.g); continue; }
-          const seen = new Set();
-          for (const e of edits) {
-            if (seen.has(e.from)) continue;
-            seen.add(e.from);
-            problems += `\n[${baseName(path)}] ${t(`\\celda{${e.from}} → \\celda{${e.to}}: la celda se movió en Excel (filas o columnas insertadas o eliminadas) y Pyx la ha seguido.`, `\\celda{${e.from}} → \\celda{${e.to}}: the cell moved in Excel (rows or columns inserted or deleted) and Pyx followed it.`)}`;
-          }
-        }
-      }
-      await Promise.all([...groups].map(async ([g, reqMap]) => {
-        const [file, sheet] = g.split('\u0000');
-        const list = [...reqMap.entries()];
-        try {
-          const res = await sheetValues(file, sheet || null, list.map(([key, r]) => moved.get(key) || r.ref));
-          // a new look at the sheet, now that the documents say where its cells are
-          if (!anchorFailed.has(g)) Promise.resolve().then(() => sheetTrack(base, file, sheet || null, list.map(([key, r]) => moved.get(key) || r.ref), true)).catch(() => {});
-          list.forEach(([key, r], i) => {
-            const v = res[i] || {};
-            sheetVals.set(key, v.ok ? { ok: true, grid: v.grid, formats: v.formats, error: v.error || '' } : { ok: false, error: v.error });
-          });
-        } catch (err) {
-          for (const [key] of list) sheetVals.set(key, { ok: false, error: String(err && err.message || err) });
-        }
-      }));
-    }
+    const sheets = await readProjectSheets(files, rootPath);
+    problems += sheets.problems;
 
-    /* Where each file's processed copy goes.
-     *
-     * Inside the project's WORKING DIRECTORY, which lives outside the user's
-     * folder (see src-tauri/src/workspace.rs), mirroring the project's own
-     * layout so `\input{cap/uno}` keeps working — the engine finds it through
-     * TEXINPUTS. A file that sits outside the project (a chapter reached with
-     * `../shared/…`) gets a flattened, fingerprinted name instead. */
+    // 3) Write the processed copies the engine compiles (write-builds.js).
     const tBuild = performance.now();
-    const outDir = await buildDirFor(rootPath);
-    const buildRel = new Map();
-    for (const path of files.keys()) {
-      const rel = relativeTo(cwd, path);
-      const name = rel !== null && rel !== ''
-        ? rel.replace(/\.(tex|pltx)$/i, '') + BUILD_SUFFIX
-        : `_ext/${hashString(path.toLowerCase())}-${stemOf(path)}${BUILD_SUFFIX}`;
-      buildRel.set(path, name);
-    }
-
-    const lineMaps = {};
-    /* Did anything the engine reads actually change?
-     *
-     * The build text is the ONLY thing that can move the PDF: it already
-     * carries the resolved \py{} values and the handcalcs blocks, so if every
-     * build file is byte-identical to the one compiled last time, a new run
-     * would reproduce the same PDF. On a background compile that means the
-     * whole 2-3 second engine pass — and the PDF reload after it — can be
-     * skipped outright. Typing prose, editing a comment or running a cell that
-     * prints to the editor now costs nothing at all. */
-    let wroteAny = false;
-    const buildFileOf = (p) => joinPath(outDir, buildRel.get(p));
-    const building = [...files.keys()].filter((p) => p === rootPath || needs.get(p));
-    const onDisk = new Map(); // ONE round-trip for the whole project
-    try {
-      const st = await fileStamps(building.map(buildFileOf));
-      building.forEach((p, i) => onDisk.set(buildFileOf(p), st[i]));
-    } catch (_) { /* no stamps: everything is rewritten, which is always correct */ }
-    const written = [];
-    for (const [path, f] of files) {
-      if (path !== rootPath && !needs.get(path)) continue;
-      let processed = f.content;
-      const buildFile = joinPath(outDir, buildRel.get(path));
-      const mapKey = baseName(buildFile).toLowerCase();
-      if (f.isPyx) {
-        // The build is CLEAN LaTeX (cells removed, \py{} substituted): it
-        // compiles standalone in TeXstudio. Removing lines shifts everything
-        // below a cell, so keep the build↔source map for SyncTeX and the log.
-        const neut = neutralizeCells(f.tagged || f.content, f.renders);
-        // …and so does a \py{} whose value has several lines (a table, a
-        // whole figure) or a \pyif{} written over several: the map follows
-        // them too, or every Ctrl+click below one lands lines away.
-        const res = resolvePyMapped(neut.text, valueMap, neut.srcLines);
-        processed = res.text;
-        if (res.lines) lineMaps[mapKey] = res.lines;
-      }
-      // \celda{…} → its value, in any file (it needs no Python).
-      if (f.usesSheets) {
-        const base = dirOf(rootPath);
-        const r = resolveSheets(processed, path === rootPath ? null : rootSheetLink, (q) => sheetVals.get(requestKey(q, base)), sheetLocale);
-        processed = r.text;
-        for (const pr of r.problems) {
-          const buildLine = processed.slice(0, pr.at).split('\n').length;
-          problems += `\n[${baseName(path)} · ${t('línea', 'line')} ${buildToSrcLine(lineMaps[mapKey], buildLine)}] ${pr.message}`;
-        }
-      }
-      /* A \py{} the build still carries.
-       *
-       * In a file Pyx processes it means the value could not be substituted —
-       * an incident to report, silenced on the page by the preamble's guard.
-       * In a plain .tex (no cells: pure LaTeX by the per-file rule) it is
-       * simply not Pyx's to resolve, and the guard prints nothing, as before.
-       *
-       * Either way, one whose braces do NOT close has to go: the guard would
-       * eat an argument that never ends and take the whole document with it
-       * ("Emergency stop", no PDF). That check used to live inside the
-       * processed-file branch, so a plain .tex with a broken \py{} still lost
-       * its whole compile. */
-      const leaks = findPyxLeaks(processed);
-      for (const lk of leaks) {
-        if (!f.isPyx && lk.balanced) continue; // not this file's business
-        const src = buildToSrcLine(lineMaps[mapKey], lk.line);
-        problems += `\n[${baseName(path)} · ${t('línea', 'line')} ${src}] ${lk.token} `
-          + (lk.balanced
-            ? t('sin resolver: no se imprimirá nada en el PDF.', 'unresolved: nothing will be printed in the PDF.')
-            : t('con las llaves sin cerrar: se ignora el comando y se compila el resto.', 'with unclosed braces: the command is ignored and the rest is compiled.'));
-      }
-      processed = defusePyxLeaks(processed, leaks.filter((lk) => !lk.balanced));
-      processed = processed.replace(new RegExp(INPUT_SRC, 'g'), (all, cmd, raw) => {
-        if (f.unreadable && f.unreadable.has(raw)) {
-          return `\\fbox{\\normalfont\\ttfamily\\small No se pudo leer: \\detokenize{${raw}}}`;
-        }
-        const child = f.raws.get(raw);
-        if (!child || !needs.get(child)) return all;
-        // Point at the child's copy by its path INSIDE the working directory.
-        // It is relative, so the engine resolves it through TEXINPUTS.
-        return `\\${cmd}{${buildRel.get(child)}}`;
-      });
-      // pdfTeX-only primitives made harmless for another engine: one line of
-      // TeX in front of the first line, so no line number moves.
-      if (compat && path === rootPath) processed = compat + processed;
-      if (shim && path === rootPath) {
-        const inj = injectPreamble(processed, shim);
-        if (inj) {
-          processed = inj.text;
-          // The guards add lines: keep the build↔source map exact, or SyncTeX
-          // and every reported error line drift by the size of the block.
-          const map = lineMaps[mapKey];
-          const src = map ? buildToSrcLine(map, inj.buildLine) : inj.buildLine;
-          if (map) {
-            map.splice(inj.atIndex, 0, ...new Array(inj.count).fill(src));
-          } else {
-            // No map yet (the build was line-for-line the source): the
-            // identity now has a step at the guards, so make it explicit.
-            const lines = processed.split('\n').length;
-            const built = new Array(lines);
-            for (let i = 0; i < inj.atIndex; i++) built[i] = i + 1;
-            for (let i = 0; i < inj.count; i++) built[inj.atIndex + i] = src;
-            for (let i = inj.atIndex + inj.count; i < lines; i++) built[i] = i + 1 - inj.count;
-            lineMaps[mapKey] = built;
-          }
-        }
-      }
-      // Don't rewrite a build file whose content didn't change. On a big project
-      // most chapters are untouched between compiles, and skipping their writes
-      // keeps the engine's own dependency checks (and the disk) quiet.
-      const stampNow = processed.length + ':' + hashString(processed);
-      const rec = lastBuildWritten.get(buildFile);
-      const disk = onDisk.get(buildFile);
-      if (!fresh && rec && rec.fp === stampNow && disk && disk.mtime >= 0
-        && disk.mtime === rec.mtime && disk.size === rec.size) continue;
-      // The working directory mirrors the project's folders; create the branch
-      // the first time a chapter in a subfolder is written.
-      const parent = dirOf(buildFile);
-      if (parent && parent !== outDir) await createDir(parent).catch(() => {});
-      await writeTextFile(buildFile, processed);
-      lastBuildWritten.set(buildFile, { fp: stampNow });
-      written.push(buildFile);
-      wroteAny = true;
-    }
-    // Record what we wrote AS IT NOW IS ON DISK, again in one round-trip. A
-    // record without a stamp never matches, so a failure here only costs a
-    // rewrite next time.
-    if (written.length) {
-      try {
-        const st = await fileStamps(written);
-        written.forEach((b, i) => Object.assign(lastBuildWritten.get(b), st[i]));
-      } catch (_) { /* unstamped → rewritten next compile */ }
-    }
-    const buildPath = joinPath(outDir, buildRel.get(rootPath));
+    const built = await writeBuilds({ files, rootPath, cwd, valueMap, sheets, shim, compat, fresh, mine });
+    if (!built) return null;
+    const { outDir, buildPath, wroteAny } = built;
+    problems += built.problems;
     phase.build = performance.now() - tBuild;
     beat();
-    if (!mine()) return null;
-
-    // Published for forward/inverse SyncTeX and the log parser — keyed by the
-    // build file's lowercase basename. These are plain data (arrays of tens of
-    // thousands of integers) that nothing renders, so they live outside the
-    // reactive store: behind a Proxy, every lookup paid a trap.
-    const buildMapData = {
-      lineMaps,
-      project: cwd,
-      work: outDir,
-      root: baseName(buildPath),
-      buildToReal: Object.fromEntries([...files.keys()].map((p) => [
-        (baseName(p).replace(/\.(tex|pltx)$/i, '') + BUILD_SUFFIX).toLowerCase(), p,
-      ])),
-      known: new Set([...files.keys()].flatMap((p) => [
-        baseName(p).toLowerCase(),
-        (baseName(p).replace(/\.(tex|pltx)$/i, '') + BUILD_SUFFIX).toLowerCase(),
-      ])),
-      // build path (relative to the working directory) -> real source path:
-      // what SyncTeX reports is matched by its FULL relative path, so two
-      // chapters with the same name in different folders cannot be confused.
-      files: Object.fromEntries([...files.keys()]
-        .filter((p) => p === rootPath || needs.get(p))
-        .map((p) => [buildRel.get(p), p])),
-    };
-    setBuildMaps(buildMapData);
-    // …and on disk, next to the PDF: Ctrl+click works right after opening a
-    // document, before this session has compiled it.
-    persistBuildMaps(buildMapData).catch(() => {});
 
     // ONE pass. The engine asks for more when it needs them, and the backend
     // listens: labels that moved ("Rerun to get cross-references right"), a

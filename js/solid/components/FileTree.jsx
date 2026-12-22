@@ -51,7 +51,6 @@ const byKind = (a, b) => (a.is_dir !== b.is_dir ? (a.is_dir ? -1 : 1) : a.name.l
 
 const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'ico', 'tif', 'tiff']);
 const CAD_EXT = new Set(['dwg', 'dxf', 'step', 'stp', 'iges', 'igs', 'stl', '3dm']);
-const TEXT_EXT = new Set(['txt', 'md', 'bib', 'csv', 'json', 'log', 'sty', 'cls', 'cfg', 'yml', 'yaml', 'toml']);
 const CODE_EXT = new Set(['js', 'ts', 'jsx', 'tsx', 'rs', 'c', 'cpp', 'h', 'html', 'css', 'm', 'jl', 'r']);
 
 function extOf(name) { return name.includes('.') ? name.split('.').pop().toLowerCase() : ''; }

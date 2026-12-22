@@ -13,13 +13,13 @@ import { listFonts } from '../../core/platform.js';
 import {
   broadcastSpellRefresh, setMinimapEnabled, applyEditorSettings,
 } from '../../editor/setup.js';
-import { spellLang, setSpellLang, silencedCount, clearSilenced, dictionaryPath, reloadDictionary } from '../../editor/spellcheck.js';
+import { dictionaryPath, reloadDictionary } from '../../editor/spellcheck.js';
 import { setKernelPython } from '../../editor/cell-runner.js';
-import { setFit, setZoom, setLoupeZoom } from '../../pdf/preview.js';
+import { setLoupeZoom } from '../../pdf/preview.js';
 import { setInvert } from '../stores/previewStore.js';
 import { state, activeDoc } from '../../core/state.js';
 // i18n `t` is imported as `tr` here: this file already uses `t` for token rows.
-import { t as tr, lang, setLang } from '../../core/i18n.js';
+import { t as tr } from '../../core/i18n.js';
 import { icons } from './ribbon/icons.js';
 import { useDialogDrag } from './useDialogDrag.js';
 import { PAN_OPTS, CATEGORIES, CUSTOM_CATS, FALLBACK_FONTS, KEY_GROUPS, FIELDS } from './config-fields.jsx';

@@ -64,8 +64,6 @@ export async function kernelInspect(code, line, col, cwd) {
 // (the status bar offers to install them). Forgotten when the process changes.
 export const missing = new Set();
 
-const missingModules = () => [...missing];
-
 /** Run a user macro in the kernel (its own namespace). */
 export async function kernelMacro(code, { selection, document, line, cwd } = {}) {
   if (!isTauri()) return { error: tr('Las macros necesitan la app de escritorio.', 'Macros need the desktop app.') };

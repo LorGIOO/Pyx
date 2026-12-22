@@ -15,8 +15,8 @@
 import { For, Show, onCleanup } from 'solid-js';
 import { t as tr } from '../core/i18n.js';
 import {
-  instruments, setInstruments, rulerUnit, angleUnit, formatAngle, UNITS, RULER_H,
-  pxPerUnit, sizeOf, setOverlayEl, getOverlayEl,
+  instruments, setInstruments, rulerUnit, formatAngle, UNITS, RULER_H, pxPerUnit, sizeOf, setOverlayEl,
+  getOverlayEl,
 } from './rulers-core.js';
 
 export {

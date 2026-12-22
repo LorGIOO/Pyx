@@ -52,8 +52,6 @@ const KIND_SHORT = {
   subsubsection: 'sss', paragraph: '¶', subparagraph: '¶¶',
 };
 
-const isText = (n) => /\.(tex|txt|bib|sty|cls|cfg|md|json|py)$/i.test(n);
-
 // Below this window width the open panel no longer fits BESIDE the editor:
 // 38 + 264px taken from half a screen left the editor and the PDF a few
 // hundred pixels each. It then floats over the editor instead (layout.css,

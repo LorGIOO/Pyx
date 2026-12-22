@@ -10,7 +10,7 @@
 // `content` is MCP's: [{ type: 'text', text }] or [{ type: 'image', data,
 // mimeType }]. A thrown error goes back as isError, with its message.
 
-import { onAppEvent, invoke, isTauri, readDir, readTextFile, writeTextFile, sheetValues, pathExists } from '../core/platform.js';
+import { onAppEvent, invoke, isTauri, readDir, readTextFile, writeTextFile, sheetValues, pathExists, historyNote } from '../core/platform.js';
 import { state } from '../core/state.js';
 import { joinPath, dirOf, samePath } from '../core/paths.js';
 import { diffChanges } from '../ai/diff.js';
@@ -80,9 +80,11 @@ async function docText(d) {
   const { getDocContent } = await import('../editor/setup.js');
   return getDocContent(d.id) || '';
 }
+const aiName = () => (callerInfo() && callerInfo().name) || 'IA';
 async function aiApply(d, changes) {
   const { applyAiChanges } = await import('../editor/setup.js');
   if (!applyAiChanges(d.id, changes, callerInfo())) throw new Error('El documento ya no está abierto.');
+  if (d.path) historyNote(d.path, { by: aiName() }); // the next save is the AI's
 }
 const waitIdle = async (max = 600000) => {
   const t0 = Date.now();
@@ -188,6 +190,7 @@ registerTool({
       if (changes.length) await aiApply(open, changes);
       return text(`Reemplazado el texto de ${abs}: ${changes.length} bloque(s) cambiado(s), sin guardar.`);
     }
+    await historyNote(abs, { by: aiName() });
     if (/\.pltx$/i.test(abs)) await invoke('pltx_write', { path: abs, source: body, outputs: null });
     else await writeTextFile(abs, body);
     const ds = await import('../solid/stores/docStore.js');

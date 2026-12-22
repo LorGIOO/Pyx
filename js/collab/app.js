@@ -30,6 +30,7 @@ import { parseCells, parseCellsText, codeHashMap } from '../editor/cell-parse.js
 import { serializeDoc, hydrateDoc } from '../editor/cell-outputs.js';
 import {
   readDir, readPdfFile, readSources, invoke, isTauri, setInvokeGuard,
+  historyList, historyNote, historyText,
 } from '../core/platform.js';
 import { baseName, dirOf, joinPath, relativeTo, normalizePath } from '../core/paths.js';
 import { utf8, fromUtf8 } from './bytes.js';
@@ -83,6 +84,8 @@ let mainDocId = null;
 let fileSet = new Set();
 const hostY = new Map();    // rel → Y.Doc (lives as long as the session)
 const saveTimers = new Map();
+const authorTimers = new Map();
+let startedAt = 0;
 const lastOuts = new Map();
 let filesTimer = 0;
 let lastEdit = null;        // rel of the shared file edited last (what a compile builds)
@@ -233,12 +236,34 @@ async function hostOpenDoc(rel) {
     // file written in last is the one the next compile builds (its root).
     ydoc.on('update', (_u, origin) => {
       lastEdit = rel;
+      noteAuthor(rel, origin);
       if (origin !== LOCAL) scheduleSave(rel);
     });
   } else if (!isBound(doc.id)) {
     bindDoc(doc.id, ydoc, rel, { from: 'y' });
   }
   return ydoc;
+}
+
+/** The next save of a file carries this person's changes (the history says
+ *  who). Told once per burst of typing, before any save can follow it. */
+function noteAuthor(rel, origin) {
+  const who = origin === LOCAL ? collab.name : ((origin && collab.members.find((m) => m.mid === origin.member)) || {}).name;
+  const key = `${rel}\n${who}`;
+  if (!who || !root || authorTimers.has(key)) return;
+  const path = absOf(rel);
+  authorTimers.set(key, setTimeout(() => { authorTimers.delete(key); historyNote(path, { by: who }); }, 250));
+}
+
+/** The shared files' versions written during this session. Never the earlier
+ *  ones: what the host took out before sharing is not the guests' to read. */
+async function sharedHistory() {
+  if (!root) return [];
+  return (await historyList(root, false))
+    .map((f) => ({ path: relativeTo(root, f.path), versions: f.versions.filter((v) => v.t >= startedAt && v.kind !== 'base') }))
+    .filter((f) => fileSet.has(f.path) && f.versions.length)
+    // …nor in the line that sums up the first one, when it only removed text.
+    .map(({ path, versions: [first, ...rest] }) => ({ path, versions: [first.add ? first : { ...first, text: '' }, ...rest] }));
 }
 
 function scheduleSave(rel) {
@@ -326,6 +351,7 @@ export async function startHosting({ relay, name, perms, folder = null }) {
     collab.files = [{ path: mainRel }];
   }
   collab.main = mainRel;
+  startedAt = Date.now();
 
   host = new HostSession({
     relay,
@@ -441,6 +467,12 @@ async function hostRpc(_member, method, a) {
     if (!fileSet.has(rel) || !root) throw new Error('Fuera del proyecto');
     const { synctexLocate } = await import('../editor/commands.js');
     return synctexLocate(absOf(rel), Math.max(1, +a.line || 1));
+  }
+  if (method === 'historyList') return sharedHistory();
+  if (method === 'historyText') {
+    const f = (await sharedHistory()).find((x) => x.path === a.path);
+    if (!f || !f.versions.some((v) => v.id === a.id)) throw new Error('Fuera del proyecto');
+    return historyText(absOf(f.path), a.id);
   }
   throw new Error('Petición desconocida');
 }
@@ -649,6 +681,8 @@ export async function joinSession({ invite, name }) {
     const cmds = await import('../editor/commands.js');
     cmds.gotoLineCol(r.line, r.column, word);
   };
+  collabHooks.history = (op, a) => (op === 'open' ? openSharedFile(a.path)
+    : guest.rpc(op === 'list' ? 'historyList' : 'historyText', a));
   collabHooks.synctexView = (doc, line) => guest.rpc('synctexView', { path: doc.remote.path, line });
   const REFUSE = new Set(['kernel_start', 'kernel_exec', 'kernel_reset', 'compile_latex', 'install_packages', 'chktex_lint']);
   setInvokeGuard((cmd) => (REFUSE.has(cmd) && guest
@@ -680,6 +714,8 @@ function teardown() {
   clearInterval(filesTimer);
   for (const t of saveTimers.values()) clearTimeout(t.timer);
   saveTimers.clear();
+  for (const t of authorTimers.values()) clearTimeout(t);
+  authorTimers.clear();
   hostY.clear();
   lastOuts.clear();
   outsCache.clear();

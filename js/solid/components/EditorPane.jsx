@@ -27,6 +27,7 @@ import HtmlViewerPane from './viewers/HtmlViewerPane.jsx';
 import { appDialogOpen } from './AppDialog.jsx';
 import { anyDialogOpen } from '../stores/dialogStore.js';
 import { focusSelf } from '../../core/platform.js';
+import HistoryPane from './viewers/HistoryPane.jsx';
 import TerminalPanel from './TerminalPanel.jsx';
 
 const DOC_MIME = 'application/x-calc-doc';
@@ -196,6 +197,9 @@ function Pane(props) {
         </Show>
         <Show when={doc().kind === 'html'}>
           <HtmlViewerPane html={doc().payload.html} />
+        </Show>
+        <Show when={doc().kind === 'history'}>
+          <HistoryPane path={doc().payload.path} id={doc().payload.id} />
         </Show>
       </Show>
 

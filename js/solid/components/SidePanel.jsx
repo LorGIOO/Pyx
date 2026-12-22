@@ -10,6 +10,7 @@ import { dirOf, joinPath } from '../../core/paths.js';
 import FileTree from './FileTree.jsx';
 import { projectFolder, openProjectFolder } from '../stores/projectStore.js';
 import ProjectSearch from './ProjectSearch.jsx';
+import HistoryPanel from './HistoryPanel.jsx';
 import CollabPanel from './CollabPanel.jsx';
 import { FEATURES } from '../../core/features.js';
 import AiChat from './AiChat.jsx';
@@ -29,6 +30,8 @@ const I = {
   files: `<svg ${S}><path d="M5.5 1.5h4L12.5 4.5v8a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9.5 1.5v3h3"/><path d="M2.5 4.2v9.3a1 1 0 0 0 1 1H10"/></svg>`,
   // codicon: search
   search: `<svg ${S}><circle cx="6.8" cy="6.8" r="4.3"/><path d="m10 10 4 4"/></svg>`,
+  // codicon: history
+  history: `<svg ${S}><path d="M2.6 8a5.6 5.6 0 1 0 1.8-4.1L2.5 5.6"/><path d="M2.5 2.6v3h3M8.2 5v3.3l2.3 1.4"/></svg>`,
   // codicon: live-share
   collab: `<svg ${S}><circle cx="6" cy="5.5" r="2.4"/><path d="M1.8 13.5c.5-2.4 2.2-3.8 4.2-3.8s3.7 1.4 4.2 3.8"/><circle cx="11.6" cy="6.2" r="1.9"/><path d="M11 9.8c1.7.1 2.9 1.3 3.3 3.2"/></svg>`,
   // codicon: sparkle — the AI chat
@@ -41,6 +44,7 @@ const TABS = [
   { id: 'structure', label: () => tr('Estructura', 'Structure'), icon: I.structure },
   { id: 'toc', label: () => tr('Índice (TOC)', 'Outline (TOC)'), icon: I.toc },
   { id: 'search', label: () => tr('Buscar en el proyecto', 'Search the project'), icon: I.search },
+  { id: 'history', label: () => tr('Historial de cambios', 'History of changes'), icon: I.history },
   { id: 'symbols', label: () => tr('Símbolos', 'Symbols'), icon: I.symbols },
   { id: 'collab', label: () => tr('Sesión compartida', 'Shared session'), icon: I.collab },
   { id: 'ai', label: () => tr('Chat con IA', 'AI chat'), icon: I.ai },
@@ -234,6 +238,8 @@ export default function SidePanel() {
             <Show when={tab() === 'search'}>
               <ProjectSearch />
             </Show>
+
+            <Show when={tab() === 'history'}><HistoryPanel /></Show>
 
             {/* Archivos: VSCode-style explorer of the document's folder */}
             <Show when={tab() === 'files'}>

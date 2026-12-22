@@ -1,10 +1,10 @@
 // The fewest changes that turn `a` into `b`, by whole lines (the marks then
 // show what really changed, not «everything»). Each line keeps its \n, so
-// the pieces join back exactly.
+// the pieces join back exactly. (`split` = other pieces than lines.)
 const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];
-export function diffChanges(a, b) {
+export function diffChanges(a, b, split = linesOf) {
   if (a === b) return [];
-  const A = linesOf(a), B = linesOf(b);
+  const A = split(a), B = split(b);
   let p = 0;
   while (p < A.length && p < B.length && A[p] === B[p]) p++;
   let q = 0;
@@ -30,4 +30,60 @@ export function diffChanges(a, b) {
   }
   flush();
   return out;
+}
+
+const wordsOf = (t) => t.match(/[\p{L}\p{N}_]+|\s+|[^]/gu) || [];
+
+/** Before / after side by side: rows { a, b, changed } where a side is
+ *  { n: line number, parts: [{ text, hot }] } or null, and { gap: n } for n
+ *  unchanged lines left out (`around` of them stay beside each change). */
+export function diffRows(a, b, around = 3) {
+  const rows = [];
+  const same = (lines, na, nb) => lines.forEach((l, i) => {
+    const parts = [{ text: l }];
+    rows.push({ a: { n: na + i, parts }, b: { n: nb + i, parts } });
+  });
+  const cut = (t) => linesOf(t).map((l) => l.replace(/\n$/, ''));
+  let pos = 0, na = 1, nb = 1;
+  const keep = (text, first, last) => {
+    const lines = cut(text), head = first ? 0 : around, tail = last ? 0 : around;
+    const hide = lines.length - head - tail;
+    if (hide < 2) same(lines, na, nb);
+    else {
+      same(lines.slice(0, head), na, nb);
+      rows.push({ gap: hide });
+      same(lines.slice(head + hide), na + head + hide, nb + head + hide);
+    }
+    na += lines.length; nb += lines.length;
+  };
+  for (const h of diffChanges(a, b)) {
+    keep(a.slice(pos, h.from), pos === 0, false);
+    const del = cut(a.slice(h.from, h.to)), add = cut(h.insert);
+    for (let i = 0; i < Math.max(del.length, add.length); i++) {
+      const [x, y] = [del[i], add[i]];
+      const [px, py] = x != null && y != null ? hotParts(x, y) : [[{ text: x }], [{ text: y }]];
+      rows.push({
+        changed: true,
+        a: x == null ? null : { n: na++, parts: px },
+        b: y == null ? null : { n: nb++, parts: py },
+      });
+    }
+    pos = h.to;
+  }
+  if (rows.length) keep(a.slice(pos), false, true);
+  return rows;
+}
+
+/** The words that differ between two versions of a line, marked in each. */
+function hotParts(x, y) {
+  const px = [], py = [];
+  let i = 0;
+  const put = (list, text, hot) => { if (text) list.push({ text, hot }); };
+  for (const h of diffChanges(x, y, wordsOf)) {
+    put(px, x.slice(i, h.from)); put(py, x.slice(i, h.from));
+    put(px, x.slice(h.from, h.to), true); put(py, h.insert, true);
+    i = h.to;
+  }
+  put(px, x.slice(i)); put(py, x.slice(i));
+  return [px, py];
 }

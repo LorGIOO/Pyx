@@ -16,6 +16,7 @@ import {
   writeBinaryFile,
   pltxRead,
   pltxWrite,
+  historyLook,
   askDialog,
   choiceDialog,
   messageDialog,
@@ -355,30 +356,25 @@ export function newDocument(content = '', fileName = 'sin-título.pltx', path = 
   return id;
 }
 
-/** Open a cell output image as a document tab (kind 'image'). */
+/** Open a viewer (kind 'image' | 'html' | 'history') as a document tab;
+ *  `reuse` = in the tab of that kind already open, if there is one. */
 let viewerSeq = 1;
-export function openImageTab(src, title) {
-  const id = nextId++;
-  state.documents.push({
-    id, fileName: title || `figura-${viewerSeq++}.png`, path: null,
-    modified: false, kind: 'image', payload: { src },
-  });
-  goToMainPane().docId = id;
-  syncActiveIndex();
-  return id;
+export function openViewerTab(kind, fileName, payload, reuse = false) {
+  let doc = reuse && state.documents.find((d) => d.kind === kind);
+  if (doc) Object.assign(doc, { fileName, payload });
+  else {
+    doc = { id: nextId++, fileName, path: null, modified: false, kind, payload };
+    state.documents.push(doc);
+  }
+  switchTo(state.documents.findIndex((d) => d.id === doc.id));
+  return doc.id;
 }
 
-/** Open rich/interactive HTML output as a document tab (kind 'html'). */
-export function openHtmlTab(html, title) {
-  const id = nextId++;
-  state.documents.push({
-    id, fileName: title || `salida-${viewerSeq++}.html`, path: null,
-    modified: false, kind: 'html', payload: { html },
-  });
-  goToMainPane().docId = id;
-  syncActiveIndex();
-  return id;
-}
+/** Open a cell output image as a document tab. */
+export const openImageTab = (src, title) => openViewerTab('image', title || `figura-${viewerSeq++}.png`, { src });
+
+/** Open rich/interactive HTML output as a document tab. */
+export const openHtmlTab = (html, title) => openViewerTab('html', title || `salida-${viewerSeq++}.html`, { html });
 
 export async function openDocument() {
   const path = await openFileDialog();
@@ -428,6 +424,7 @@ async function openPathNow(path, background, remember) {
   }
   try {
     const { text, outputs, format } = await readSource(path);
+    historyLook(path); // what another program changed since Pyx last saw it
     const id = newDocument(text, baseName(path), path, format, { activate: !background });
     // Restore the results saved with the document. Anything whose cell has
     // changed since is dropped by the store — a number that no longer matches

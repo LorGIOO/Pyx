@@ -15,6 +15,7 @@ import { comboOf, runAction } from '../stores/keysStore.js';
 import { recent, forgetRecent } from '../stores/recentStore.js';
 import { openPath } from '../stores/docStore.js';
 import { openProjectFolder, closeProjectFolder, projectFolder } from '../stores/projectStore.js';
+import { openHistory } from '../stores/historyStore.js';
 import { numPages, hasPdf } from '../stores/previewStore.js';
 import { wordCount } from '../stores/structureStore.js';
 import { openCollab } from './CollabDialog.jsx';
@@ -121,6 +122,8 @@ function Info() {
         <div>
           <Tile icon={icons.compare} cmd="file.compare" label={t('Comparar versiones', 'Compare versions')}
             hint={t('Un documento con los cambios entre una versión anterior y la actual (como latexdiff)', 'A document with the changes between an older version and the current one (like latexdiff)')} />
+          <Tile icon={icons.history} disabled={!doc().path} run={() => openHistory(doc().path)}
+            label={t('Historial de cambios', 'History of changes')} hint={t('Todas sus versiones guardadas: qué cambió en cada una y volver a la que quieras', 'Every saved version: what changed in each one, and going back to any of them')} />
           <Tile icon={icons.folder} disabled={!doc().path} run={() => revealInExplorer(doc().path)}
             label={t('Abrir su carpeta', 'Open its folder')} hint={t('Muestra el archivo en el explorador del sistema', 'Shows the file in the system\'s explorer')} />
         </div>

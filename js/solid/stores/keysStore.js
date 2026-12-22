@@ -123,6 +123,7 @@ export const KEY_ACTIONS = [
   { id: 'view.structure', group: 'Vista', label: 'Panel: Estructura', en: 'Panel: Structure', def: 'Ctrl+Shift+O' },
   { id: 'view.toc', group: 'Vista', label: 'Panel: Índice (TOC)', en: 'Panel: Outline (TOC)', def: 'Ctrl+Shift+U' },
   { id: 'view.symbols', group: 'Vista', label: 'Panel: Símbolos', en: 'Panel: Symbols', def: 'Ctrl+Shift+Y' },
+  { id: 'view.history', group: 'Vista', label: 'Panel: Historial de cambios', en: 'Panel: History of changes', def: 'Ctrl+Shift+H' },
 
   { id: 'view.pdfLayout', group: 'Visor', label: 'Continuo → una página → dos páginas', en: 'Continuous → one page → two pages', def: 'Alt+Y' },
   { id: 'view.pdfNight', group: 'Visor', label: 'Modo noche', en: 'Night mode', def: 'Alt+I' },

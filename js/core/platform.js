@@ -337,6 +337,13 @@ export const synctexView = (tex, line, pdf) => invoke('synctex_view', { tex, lin
 export const pltxRead = (path, restore = false) => invoke('pltx_read', { path, restore });
 export const pltxWrite = (path, source, outputs = null) =>
   invoke('pltx_write', { path, source, outputs });
+// The history of changes (history.rs): every version of a project's files,
+// one version's text, «look at this file now», and what the next save carries
+// ({ by: who wrote it, restored: the moment it goes back to }).
+export const historyList = (root, look) => invoke('history_list', { root, look });
+export const historyText = (path, id) => invoke('history_text', { path, id });
+export const historyLook = (path) => invoke('history_look', { path }).catch(() => {});
+export const historyNote = (path, { by = null, restored = null }) => invoke('history_note', { path, by, restored }).catch(() => {});
 // Installed font family names for the editor's font picker.
 export const listFonts = () => invoke('list_fonts');
 export const kernelStart = () => invoke('kernel_start');

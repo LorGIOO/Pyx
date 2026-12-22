@@ -17,6 +17,7 @@ mod synctex;
 mod update;
 mod workspace;
 mod config;
+mod history;
 mod sheets;
 mod ai;
 mod mcp;
@@ -544,7 +545,9 @@ async fn pltx_write(
     source: String,
     outputs: Option<String>,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || pltx::write(&path, &source, outputs.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || {
+        history::tracked(&path, || source.clone(), || pltx::write(&path, &source, outputs.as_deref()))
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -642,6 +645,10 @@ pub fn run() {
             synctex_view,
             pltx_read,
             pltx_write,
+            history::history_list,
+            history::history_text,
+            history::history_look,
+            history::history_note,
             list_fonts,
             read_file_bytes,
             write_text,

@@ -4,7 +4,7 @@ import { createMutable } from 'solid-js/store';
 
 export const state = createMutable({
   // Open documents. Each: { id, fileName, path, modified, engine, kind?, payload? }
-  // kind: undefined|'tex' = editable LaTeX; 'image'|'html' = viewer tabs
+  // kind: undefined|'tex' = editable LaTeX; 'image'|'html'|'history' = viewer tabs
   // (cell outputs opened as documents, VSCode-style).
   documents: [],
   activeIndex: -1,
@@ -23,7 +23,7 @@ export const state = createMutable({
   previewVisible: true,
   logVisible: false,
   terminalVisible: false, // in-app terminal (pip install, etc.)
-  sidePanelTab: null, // null | 'structure' | 'toc' | 'symbols' | 'files'
+  sidePanelTab: null, // null | 'structure' | 'toc' | 'symbols' | 'files' | 'history'
   sidePanelHidden: false, // hide the whole side panel (strip included)
   ribbonHidden: false,    // hide the ribbon (Ctrl+F1, as in Office)
   viewerMaximized: false, // show only the PDF viewer (hide the editor)

@@ -32,7 +32,7 @@ pub(crate) async fn read_file_bytes(path: String) -> Result<tauri::ipc::Response
 #[tauri::command]
 pub(crate) async fn write_text(path: String, content: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        write_atomic(std::path::Path::new(&path), content.as_bytes())
+        history::tracked(&path, || content.clone(), || write_atomic(std::path::Path::new(&path), content.as_bytes()))
             .map_err(|e| format!("No se pudo escribir {path}: {e}"))
     })
     .await
@@ -57,7 +57,7 @@ pub(crate) async fn write_bytes(request: tauri::ipc::Request<'_>) -> Result<(), 
         .ok_or("write_bytes necesita la cabecera «path»")?;
     let bytes = bytes.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        write_atomic(std::path::Path::new(&path), &bytes)
+        history::tracked(&path, || decode_text(bytes.clone()), || write_atomic(std::path::Path::new(&path), &bytes))
             .map_err(|e| format!("No se pudo escribir {path}: {e}"))
     })
     .await
@@ -192,6 +192,21 @@ pub struct FileStamp {
     pub(crate) size: i64,
 }
 
+pub(crate) fn stamp_of(path: &std::path::Path) -> FileStamp {
+    match std::fs::metadata(path) {
+        Ok(md) => {
+            let mtime = md
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(-1);
+            FileStamp { mtime, size: md.len() as i64 }
+        }
+        Err(_) => FileStamp { mtime: -1, size: -1 },
+    }
+}
+
 /// Stamp several files in ONE call.
 ///
 /// The compiler walks the `\input` tree on every compile (including the live,
@@ -204,18 +219,7 @@ pub(crate) async fn file_stamps(paths: Vec<String>) -> Result<Vec<FileStamp>, St
     tauri::async_runtime::spawn_blocking(move || {
         paths
             .iter()
-            .map(|p| match std::fs::metadata(p) {
-                Ok(md) => {
-                    let mtime = md
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(-1);
-                    FileStamp { mtime, size: md.len() as i64 }
-                }
-                Err(_) => FileStamp { mtime: -1, size: -1 },
-            })
+            .map(|p| stamp_of(std::path::Path::new(p)))
             .collect()
     })
     .await
@@ -403,65 +407,71 @@ pub(crate) struct ProjectText {
     pub(crate) text: String,
 }
 
-/// The text of every source file under `root`, for "Buscar en el proyecto".
+/// LaTeX and Python sources, bibliographies, styles and notes.
+pub(crate) const SOURCE_EXTS: &[&str] = &[
+    "tex", "ltx", "sty", "cls", "bib", "bbx", "cbx", "dtx", "ins", "cfg", "py", "md", "txt",
+];
+
+/// The files under `root` (or `root` itself, a file) that `wanted` accepts.
 ///
-/// LaTeX and Python sources, bibliographies, styles and notes; a .pltx gives
-/// its document source. Hidden folders, build folders and anything larger
-/// than 4 MB are skipped, and the walk stops at 3000 files and 12 levels, so a
-/// project opened from the wrong folder (a whole home directory) cannot hang
-/// the search.
-#[tauri::command]
-pub(crate) async fn project_texts(root: String) -> Result<Vec<ProjectText>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        const EXTS: &[&str] = &[
-            "tex", "ltx", "sty", "cls", "bib", "bbx", "cbx", "dtx", "ins", "cfg", "py", "md", "txt",
-        ];
-        const SKIP: &[&str] = &["node_modules", "__pycache__", "target", "build", "dist"];
-        let mut out = Vec::new();
-        let mut stack = vec![(std::path::PathBuf::from(&root), 0usize)];
-        let mut files = 0usize;
-        while let Some((dir, depth)) = stack.pop() {
-            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-            for entry in rd.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with('.') {
-                    continue;
+/// Hidden folders, build folders and anything larger than 4 MB are skipped,
+/// and the walk stops at 3000 files and 12 levels, so a project opened from
+/// the wrong folder (a whole home directory) cannot hang the caller.
+pub(crate) fn source_files(root: &std::path::Path, wanted: impl Fn(&std::path::Path) -> bool) -> Vec<std::path::PathBuf> {
+    const SKIP: &[&str] = &["node_modules", "__pycache__", "target", "build", "dist"];
+    if root.is_file() {
+        return if wanted(root) { vec![root.to_path_buf()] } else { Vec::new() };
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            let path = entry.path();
+            if meta.is_dir() {
+                if depth < 12 && !SKIP.contains(&name.as_str()) && !name.ends_with("_calc_figs") {
+                    stack.push((path, depth + 1));
                 }
-                let Ok(meta) = entry.metadata() else { continue };
-                let path = entry.path();
-                if meta.is_dir() {
-                    if depth < 12 && !SKIP.contains(&name.as_str()) && !name.ends_with("_calc_figs") {
-                        stack.push((path, depth + 1));
-                    }
-                    continue;
-                }
-                if meta.len() > 4 * 1024 * 1024 {
-                    continue;
-                }
-                let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-                let p = path.to_string_lossy().to_string();
-                let text = if ext == "pltx" {
-                    // Only the source: the container's results and build
-                    // artifacts are never inflated for a search.
-                    match pltx::read_source(&p) {
-                        Ok(Some(s)) => Some(s),
-                        Ok(None) => std::fs::read(&path).ok().map(decode_text),
-                        Err(_) => None,
-                    }
-                } else if EXTS.contains(&ext.as_str()) && !name.contains(".build.") {
-                    std::fs::read(&path).ok().map(decode_text)
-                } else {
-                    None
-                };
-                if let Some(text) = text {
-                    out.push(ProjectText { path: p, text });
-                    files += 1;
-                    if files >= 3000 {
-                        return Ok(out);
-                    }
+            } else if meta.len() <= 4 * 1024 * 1024 && wanted(&path) {
+                out.push(path);
+                if out.len() >= 3000 {
+                    return out;
                 }
             }
         }
+    }
+    out
+}
+
+/// The text of every source file under `root`, for "Buscar en el proyecto";
+/// a .pltx gives its document source.
+#[tauri::command]
+pub(crate) async fn project_texts(root: String) -> Result<Vec<ProjectText>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ext = |p: &std::path::Path| p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let files = source_files(std::path::Path::new(&root), |p| {
+            let e = ext(p);
+            e == "pltx" || (SOURCE_EXTS.contains(&e.as_str()) && !p.file_name().is_some_and(|n| n.to_string_lossy().contains(".build.")))
+        });
+        let mut out: Vec<ProjectText> = files
+            .into_iter()
+            .filter_map(|f| {
+                let path = f.to_string_lossy().to_string();
+                // Only the source: the container's results and build artifacts
+                // are never inflated for a search.
+                let source = if ext(&f) == "pltx" { pltx::read_source(&path).ok()? } else { None };
+                let text = match source {
+                    Some(s) => s,
+                    None => decode_text(std::fs::read(&f).ok()?),
+                };
+                Some(ProjectText { path, text })
+            })
+            .collect();
         out.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(out)
     })

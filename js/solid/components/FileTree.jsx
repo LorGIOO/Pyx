@@ -9,6 +9,7 @@ import { openPath, openImageTab, pathRenamed, pathRemoved } from '../stores/docS
 import { dirOf, joinPath, baseName, relativePath } from '../../core/paths.js';
 import { t as tr } from '../../core/i18n.js';
 import { openProjectFolder, closeProjectFolder, projectFolder } from '../stores/projectStore.js';
+import { openHistory } from '../stores/historyStore.js';
 import { loadPdf } from '../../pdf/preview.js';
 import { showContextMenu } from './ContextMenu.jsx';
 import { icons } from './ribbon/icons.js';
@@ -332,6 +333,7 @@ export default function FileTree(props) {
     showContextMenu(e, [
       { label: tr('Abrir', 'Open'), icon: icons.open, onClick: () => (item.is_dir ? toggleDir(item.path) : openFile(item)) },
       { label: tr('Mostrar en el Explorador', 'Reveal in File Explorer'), icon: icons.folder, onClick: () => revealInExplorer(item.path) },
+      ...(item.is_dir ? [] : [{ label: tr('Historial de cambios', 'History of changes'), icon: icons.history, onClick: () => openHistory(item.path) }]),
       { separator: true },
       { label: tr('Copiar ruta', 'Copy path'), icon: icons.copy, shortcut: tr('Mayús+Alt+C', 'Shift+Alt+C'), onClick: () => copyText(item.path) },
       { label: tr('Copiar ruta relativa', 'Copy relative path'), icon: icons.copy, shortcut: tr('Ctrl+Mayús+Alt+C', 'Ctrl+Shift+Alt+C'), onClick: () => copyText(relativePath(relBase(), item.path)) },

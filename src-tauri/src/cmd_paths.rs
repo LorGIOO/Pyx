@@ -8,7 +8,8 @@ use super::*;
 #[tauri::command]
 pub(crate) async fn rename_path(from: String, to: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        rename_guarded(std::path::Path::new(&from), std::path::Path::new(&to))
+        let (from, to) = (std::path::Path::new(&from), std::path::Path::new(&to));
+        history::renamed(from, to, || rename_guarded(from, to))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -53,7 +54,13 @@ pub(crate) fn rename_guarded(from: &std::path::Path, to: &std::path::Path) -> Re
 /// then asks whether to delete permanently (`remove_path`).
 #[tauri::command]
 pub(crate) async fn trash_path(path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || move_to_recycle_bin(std::path::Path::new(&path)))
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = std::path::Path::new(&path);
+        history::scan(p);
+        move_to_recycle_bin(p)?;
+        history::scan(p);
+        Ok(())
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -98,11 +105,14 @@ pub(crate) fn move_to_recycle_bin(_path: &std::path::Path) -> Result<(), String>
 pub(crate) async fn remove_path(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = std::path::Path::new(&path);
+        history::scan(p);
         if p.is_dir() {
-            std::fs::remove_dir_all(p).map_err(|e| format!("No se pudo eliminar la carpeta: {e}"))
+            std::fs::remove_dir_all(p).map_err(|e| format!("No se pudo eliminar la carpeta: {e}"))?;
         } else {
-            std::fs::remove_file(p).map_err(|e| format!("No se pudo eliminar el archivo: {e}"))
+            std::fs::remove_file(p).map_err(|e| format!("No se pudo eliminar el archivo: {e}"))?;
         }
+        history::scan(p);
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?

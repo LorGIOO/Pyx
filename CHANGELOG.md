@@ -11,6 +11,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   de la cinta *Ver*) y se convierte en una ventana aparte, que puedes llevar a
   otro monitor. Es el mismo documento: se escribe, se deshace, se ejecutan las
   celdas y se compila igual. Al cerrar la ventana, la pestaña vuelve a Pyx.
+- **Historial de cambios de todos los archivos**: un panel nuevo en la barra
+  lateral (Ctrl+Mayús+H) con la línea del tiempo del proyecto: qué archivo
+  cambió, cuándo, cuántas líneas y cuál fue la primera, también en los `.sty`,
+  preámbulos, `.bib`, capítulos y gráficos, y aunque el cambio se hiciera con
+  otro programa. Al pulsar un cambio se ve **lo que había antes y lo que hay
+  ahora**, con las palabras distintas marcadas, y se puede **volver a esa
+  versión solo en ese archivo**: los demás no se tocan, y lo que decía queda
+  también en el historial. Sirve para recuperar un archivo borrado, dice qué
+  cambios hizo la IA y, en una sesión compartida, quién hizo cada uno.
 - **Recordar u olvidar la sesión**: en *Configuración → General → Sesión*, «Al
   abrir Pyx» deja elegir entre **continuar donde lo dejaste** (los documentos y
   la carpeta de la última vez) y **empezar de cero**. Antes la carpeta del

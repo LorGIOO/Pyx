@@ -170,6 +170,7 @@ registerKeyHandlers({
   'view.structure': panel('structure'),
   'view.toc': panel('toc'),
   'view.symbols': panel('symbols'),
+  'view.history': panel('history'),
 
   'view.pdfLayout': () => {
     const order = ['continuous', 'single', 'spread'];

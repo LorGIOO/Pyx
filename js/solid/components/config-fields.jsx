@@ -1,5 +1,5 @@
 // The Settings dialog's options, as data: categories, and every plain option with its control.
-import { gv, setGeneral } from '../stores/settingsStore.js';
+import { gv, setGeneral, forgetSession } from '../stores/settingsStore.js';
 import { KEY_ACTIONS } from '../stores/keysStore.js';
 import { broadcastSpellRefresh, setMinimapEnabled, applyEditorSettings } from '../../editor/setup.js';
 import { spellLang, setSpellLang, silencedCount, clearSilenced } from '../../editor/spellcheck.js';
@@ -94,10 +94,16 @@ export const FIELDS = () => [
     label: 'Tema de la aplicación', en: 'Application theme',
   },
   {
-    cat: 'general', sec: ['Sesión', 'Session'], key: 'restoreSession', type: 'check',
-    label: 'Restaurar la sesión al abrir', en: 'Restore the session on launch',
-    hint: ['Al arrancar sin abrir ningún archivo concreto, Pyx vuelve a abrir los documentos que estaban abiertos la última vez.',
-      'When starting without a specific file, Pyx reopens the documents that were open last time.'],
+    cat: 'general', sec: ['Sesión', 'Session'], key: 'restoreSession', type: 'select',
+    label: 'Al abrir Pyx', en: 'When Pyx opens',
+    opts: [
+      ['yes', tr('Continuar donde lo dejé', 'Continue where I left off')],
+      ['no', tr('Empezar de cero', 'Start from scratch')],
+    ],
+    get: () => (gv('restoreSession') ? 'yes' : 'no'),
+    set: (v) => { setGeneral({ restoreSession: v === 'yes' }); if (v === 'no') forgetSession(); },
+    hint: ['Continuar vuelve a abrir la carpeta y los documentos de la última vez. Empezar de cero los olvida al cerrar: Pyx se abre siempre vacío. Un archivo abierto con doble clic se abre en los dos casos.',
+      'Continue reopens the folder and the documents of the last time. Start from scratch forgets them on closing: Pyx always opens empty. A file opened with a double click opens either way.'],
   },
   {
     cat: 'general', sec: ['Sesión', 'Session'], key: 'autosave', type: 'check',

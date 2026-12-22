@@ -58,12 +58,13 @@ vi.mock('../js/core/platform.js', () => ({
   }),
 }));
 vi.mock('../js/editor/setup.js', () => ({
-  getDocContent: () => docText,
+  getDocContent: (id) => (id === 2 ? '\\definecolor{a}{rgb}{1,0,0}' : docText),
   getViewOfDoc: () => null,
 }));
 vi.mock('../js/editor/cells.js', () => ({ execCellFor: async () => ({ ok: true }) }));
 vi.mock('../js/editor/py-ghost.js', () => ({ setScopedValues: () => {}, refreshGhostIn: () => {} }));
 vi.mock('../js/pdf/preview.js', () => ({
+  clearPdf: vi.fn(),
   getPdfPath: () => (viewer.loads.length ? viewer.loads[viewer.loads.length - 1].path : null),
   loadPdf: vi.fn(async (path) => {
     const shown = fs.get(path) ? fs.get(path).content : null;
@@ -82,6 +83,7 @@ vi.mock('../js/solid/stores/docStore.js', () => ({
 vi.mock('../js/solid/stores/settingsStore.js', () => ({
   general: { liveDelay: 300, warmEngine: true, pdfFollowCursor: false, cellTimeout: 0 },
   setGeneral: () => {},
+  getSessionFolder: () => null,
 }));
 vi.mock('../js/compile/build-maps.js', () => ({
   setBuildMaps: () => {}, persistBuildMaps: async () => {}, ensureBuildMaps: async () => false,
@@ -202,6 +204,34 @@ describe('una compilación termina en un PDF nuevo o en un motivo', () => {
     expect(state.compiling).toBe(false);
     expect(state.lastCompileOk).toBe(false);
     expect(state.compileReason).toContain('xelatex');
+  });
+});
+
+describe('los archivos auxiliares del proyecto', () => {
+  it('un .sty deja el PDF en pantalla y compila el documento que lo usa', async () => {
+    const { clearPdf } = await import('../js/pdf/preview.js');
+    docText = `\\documentclass{article}\n\\usepackage{estilo}\n\\begin{document}\nCUERPO\n\\end{document}\n`;
+    put(ROOT, docText);
+    await compileActive(true);
+    await settled();
+    clearPdf.mockClear();
+    state.documents.push({ id: 2, fileName: 'estilo.sty', path: 'C:/proj/estilo.sty', modified: false });
+    state.activeIndex = 1;
+    await compiler.showSavedPdf();
+    expect(clearPdf).not.toHaveBeenCalled();
+    await compileActive(true);
+    await settled();
+    expect(engine.calls.at(-1).text).toContain('CUERPO');
+    expect(viewer.loads.at(-1).shown).toContain('CUERPO');
+  });
+
+  it('un .bib que nadie usa no se manda al motor: se dice por qué', async () => {
+    state.documents = [{ id: 2, fileName: 'suelto.bib', path: 'C:/otro/suelto.bib', modified: false }];
+    await compiler.showSavedPdf(); // another project: the previous one lets go
+    await compileActive(true);
+    await settled();
+    expect(engine.calls).toHaveLength(0);
+    expect(state.lastLog).toContain('suelto.bib');
   });
 });
 

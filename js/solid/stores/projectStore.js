@@ -3,19 +3,18 @@
 // With a folder open, the explorer shows that folder — the "carpeta madre"
 // with every chapter, image and data file — whatever document is active.
 // Without one it shows the folder of the active document, as before. The
-// choice survives a restart.
+// choice survives a restart, unless Pyx starts from scratch (Configuración →
+// General → Sesión).
 import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { openFolderDialog, pathExists } from '../../core/platform.js';
+import { getSessionFolder, setSessionFolder } from './settingsStore.js';
 
-const KEY = 'pyx-project-folder';
-const saved = () => { try { return localStorage.getItem(KEY) || null; } catch (_) { return null; } };
-
-export const [projectFolder, setProjectFolderSignal] = createSignal(saved());
+export const [projectFolder, setProjectFolderSignal] = createSignal(getSessionFolder());
 
 function remember(dir) {
   setProjectFolderSignal(dir);
-  try { if (dir) localStorage.setItem(KEY, dir); else localStorage.removeItem(KEY); } catch (_) { /* no storage */ }
+  setSessionFolder(dir);
 }
 
 /** Open `dir` (or ask for one) as the project, and show it in the explorer. */

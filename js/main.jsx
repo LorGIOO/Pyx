@@ -20,13 +20,14 @@ import { compileActive, cancelCompile, scheduleLiveCompile, reloadLastPdf } from
 import { loadPdf, pdfSearch } from './pdf/preview.js';
 import { openFind, openReplace, runAll, gotoLineCol, forwardSearch, buildLineToSource } from './editor/commands.js';
 import { openPath } from './solid/stores/docStore.js';
+import { projectFolder } from './solid/stores/projectStore.js';
 import { openNewDoc } from './solid/components/NewDocDialog.jsx';
 import { closeDialogs } from './solid/stores/dialogStore.js';
 import { lastArea, setPdfSearchOpen, setAuxOpen } from './solid/stores/previewStore.js';
 import { ensureKernel, restartKernel } from './editor/cell-runner.js';
 import { startLinkWatch } from './editor/link-watch.js';
 import {
-  initSettings, general, gv, setGeneral, setSession, getSession, setSessionActive, getSessionActive,
+  initSettings, general, gv, setGeneral, setSession, getSession, setSessionActive, getSessionActive, setSessionFolder,
 } from './solid/stores/settingsStore.js';
 import {
   registerKeyHandlers, comboFromEvent, comboOf, findAction, runAction,
@@ -301,9 +302,12 @@ if (viewerBoot) {
   let lastAutosave = Date.now();
   setInterval(() => {
     try {
-      setSession(state.documents.filter((d) => !d.kind && d.path).map((d) => d.path));
-      const act = state.documents[state.activeIndex];
-      if (act && !act.kind && act.path) setSessionActive(act.path);
+      if (gv('restoreSession')) {
+        setSession(state.documents.filter((d) => !d.kind && d.path).map((d) => d.path));
+        const act = state.documents[state.activeIndex];
+        if (act && !act.kind && act.path) setSessionActive(act.path);
+        setSessionFolder(projectFolder());
+      }
     } catch (_) { /* storage full / unavailable */ }
     if (gv('autosave') !== true) { lastAutosave = Date.now(); return; }
     const every = Math.max(1, Math.min(60, Math.round(+gv('autosaveMin') || 5))) * 60_000;

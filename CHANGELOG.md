@@ -4,6 +4,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Recordar u olvidar la sesión**: en *Configuración → General → Sesión*, «Al
+  abrir Pyx» deja elegir entre **continuar donde lo dejaste** (los documentos y
+  la carpeta de la última vez) y **empezar de cero**. Antes la carpeta del
+  proyecto volvía siempre, aunque la sesión estuviera desactivada.
+
+### Corregido
+
+- **El PDF ya no se apaga al abrir un archivo auxiliar**: un `.sty`, un `.bib`,
+  un gráfico en `.tex` o `.tikz` o cualquier otro archivo del proyecto dejan el
+  PDF del documento en el visor; solo cambia al pasar a otro proyecto. Además,
+  guardarlos o compilarlos compila **el documento que los usa**, aunque sea a
+  través de otros archivos, en vez de intentar componer el `.sty` o el `.bib`.
+
 ### Eliminado
 
 - **Versión para macOS**: Pyx se publica para Windows y Linux.

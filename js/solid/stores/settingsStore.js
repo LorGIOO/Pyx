@@ -144,7 +144,7 @@ export const GENERAL_SECTIONS = {
   general: {
     // Width of a document tab while they all fit (styles/tabs.css).
     tabWidth: 132,
-    restoreSession: true,    // reopen last session's files on launch
+    restoreSession: true,    // reopen last session's files and folder on launch
     autosave: false,         // periodic save of the active document
     autosaveMin: 5,          // minutes between autosaves
     autoUpdate: true,        // download updates in the background, install on close
@@ -364,8 +364,22 @@ export function resetGeneralAll() {
   applyGeneral();
 }
 
-/* ---------- session (Configuración → General → Restaurar la sesión) ---------- */
+/* ---------- session (Configuración → General → Sesión) ---------- */
 const SESSION_KEY = 'pyx-session';
+const FOLDER_KEY = 'pyx-project-folder';
+/** «Empezar de cero»: nothing of what was open stays written down. */
+export function forgetSession() {
+  try { for (const k of [SESSION_KEY, SESSION_KEY + '-active', FOLDER_KEY]) localStorage.removeItem(k); } catch (_) { /* no storage */ }
+}
+/** The folder open in the explorer, for the next launch. */
+export function setSessionFolder(dir) {
+  if (gv('restoreSession') === false) return;
+  try { if (dir) localStorage.setItem(FOLDER_KEY, dir); else localStorage.removeItem(FOLDER_KEY); } catch (_) { /* no storage */ }
+}
+export function getSessionFolder() {
+  if (gv('restoreSession') === false) return null;
+  try { return localStorage.getItem(FOLDER_KEY) || null; } catch (_) { return null; }
+}
 /** Remember which files were open (called periodically by the app shell). */
 export function setSession(paths) {
   try { localStorage.setItem(SESSION_KEY, JSON.stringify(paths || [])); } catch (_) {}

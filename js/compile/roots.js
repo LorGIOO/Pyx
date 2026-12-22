@@ -2,18 +2,48 @@
 import { state, activeDoc } from '../core/state.js';
 import { getDocContent } from '../editor/setup.js';
 import { readTextFile, readDir, pathExists, pltxRead, fileStamps, readSources } from '../core/platform.js';
-import { samePath } from '../core/paths.js';
+import { samePath, normalizePath, relativeTo } from '../core/paths.js';
+import { projectFolder } from '../solid/stores/projectStore.js';
 import { notebookRefs } from '../editor/notebooks.js';
-import { dirOf, joinPath, stemOf } from './latex-bridge.js';
+import { dirOf, joinPath, stemOf, baseName } from './latex-bridge.js';
+import { C } from './compile-state.js';
 
 /* ---- master/root documents (TeXstudio-style) ----
-   Compiling a CHILD file (a chapter \input'ed by a main) compiles its ROOT:
-   `% !TEX root = ../main.tex` wins; otherwise the open documents and then the
-   child's folder + parent folder are searched for a \documentclass file that
-   \input/\includes it. Cached briefly so live compiles don't rescan disk. */
-const rootCache = new Map(); // docId -> { path, at }
+   Compiling a file of a project (a chapter, its .sty, its .bib, a drawing in
+   .tex) compiles the ROOT that uses it: `% !TEX root = ../main.tex` wins;
+   otherwise the project on screen, the open documents and then the file's
+   folder + parent folder are searched for the \documentclass file that pulls
+   it in, directly or through other files. Cached briefly so live compiles
+   don't rescan disk. */
+const rootCache = new Map(); // docId -> { path, at, project }
 
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SOURCE_EXT = /\.(tex|pltx|sty|cls|bib|tikz)$/i;
+const DOC_CLASS = /\\documentclass/;
+
+/** Can this file be a document of its own (compiled by itself)? */
+export const isDocumentPath = (p) => /\.(tex|pltx|ltx)$/i.test(p || '');
+const isRootText = (path, text) => isDocumentPath(path) && DOC_CLASS.test(text);
+
+// The commands that bring another file of the project in. \import and
+// \subimport carry the folder first and the name second.
+const USE_CMD = /\\(?:input|include|subfile|includestandalone|includegraphics|usepackage|RequirePackage|documentclass|LoadClass|bibliography|addbibresource|(?:sub)?import\s*\{[^}]*\})\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]+)\}/g;
+
+/** The names of the files `text` uses, as LaTeX writes them (lower case, no
+ *  folder; the extension only when it is written). */
+export function usedNames(text) {
+  const names = new Set();
+  for (const m of text.replace(/(^|[^\\])%.*/gm, '$1').matchAll(USE_CMD)) {
+    for (const raw of m[1].split(',')) names.add(baseName(raw.trim().replace(/"/g, '')).toLowerCase());
+  }
+  return names;
+}
+
+function uses(names, path) {
+  const stem = stemOf(path).toLowerCase();
+  return names.has(stem) || names.has(baseName(path).toLowerCase())
+    // A drawing that is its own document goes in as the PDF it makes.
+    || (/\.tex$/i.test(path) && names.has(`${stem}.pdf`));
+}
 
 export const isPltx = (p) => /\.pltx$/i.test(p || ''); // ZIP container — never write raw
 
@@ -37,14 +67,65 @@ export async function readSourceFile(path) {
   return readTextFile(path);
 }
 
-// Folder scans for the root document, by document: what the folders held
-// (`sig`: every candidate's path, mtime and size) and what was found.
-const scanCache = new Map(); // doc path -> { sig, found }
+// What each file on disk uses, re-read only when its stamp moves. Only the
+// names are kept, never the texts.
+const usesCache = new Map(); // path -> { mtime, size, names, root }
+
+/** What each of `paths` uses: from the editor when it is open there. */
+async function readUses(paths) {
+  const out = new Map(); // path -> { names, root }
+  const entry = (p, text) => ({ names: usedNames(text), root: isRootText(p, text) });
+  const disk = [];
+  for (const p of paths) {
+    const open = state.documents.find((d) => !d.kind && samePath(d.path, p));
+    if (open) out.set(p, entry(p, getDocContent(open.id)));
+    else { out.set(p, null); disk.push(p); } // keeps the order of `paths`
+  }
+  const stamps = await fileStamps(disk).catch(() => []);
+  const stale = disk.filter((p, i) => {
+    const hit = usesCache.get(p), st = stamps[i];
+    if (hit && st && st.mtime >= 0 && hit.mtime === st.mtime && hit.size === st.size) { out.set(p, hit); return false; }
+    return true;
+  });
+  // One round trip; readSourceFile only for what that could not read.
+  const texts = stale.length ? await readSources(stale).catch(() => []) : [];
+  await Promise.all(stale.map(async (p, i) => {
+    const text = texts[i] ?? await readSourceFile(p).catch(() => null);
+    if (text == null) { out.delete(p); return; }
+    const e = { ...entry(p, text), ...(stamps[disk.indexOf(p)] || {}) };
+    usesCache.set(p, e);
+    out.set(p, e);
+  }));
+  return out;
+}
+
+/** The root among `paths` that uses `path`, through as many files as it takes. */
+async function rootUsing(path, paths) {
+  const files = await readUses(paths.filter((p) => !samePath(p, path)));
+  const reached = [path];
+  for (const target of reached) { // grows while it is walked
+    for (const [p, f] of files) {
+      if (reached.includes(p) || !uses(f.names, target)) continue;
+      if (f.root) return p;
+      reached.push(p);
+    }
+  }
+  return null;
+}
+
+/** Is `path` inside the folder of `project` ({ root, files })? The folder open
+ *  in the explorer when the project is in it, else the root's own. */
+function inProjectFolder(project, path) {
+  const open = projectFolder();
+  const folder = open && relativeTo(open, project.root) != null ? open : dirOf(project.root);
+  return relativeTo(folder, normalizePath(path)) != null;
+}
 
 export async function resolveRootPath(doc, content) {
-  if (!doc.path || /\\documentclass/.test(content)) return doc.path;
+  if (!doc.path || isRootText(doc.path, content)) return doc.path;
+  const project = C.project;
   const hit = rootCache.get(doc.id);
-  if (hit && Date.now() - hit.at < 20000) return hit.path;
+  if (hit && hit.project === project?.root && Date.now() - hit.at < 20000) return hit.path;
   let root = doc.path;
   const dir = dirOf(doc.path);
   const magic = /^\s*%\s*!TEX\s+root\s*=\s*(.+?)\s*$/im.exec(content);
@@ -55,56 +136,37 @@ export async function resolveRootPath(doc, content) {
     const p = /^([a-zA-Z]:[\\/]|\/)/.test(rel) ? rel : joinPath(dir, rel);
     if (await pathExists(p)) root = p;
   } else {
-    const needle = new RegExp(
-      '\\\\(?:input|include)\\s*\\{[^}]*' + escRe(stemOf(doc.path)) + '[^}]*\\}');
-    let found = null;
-    for (const d of state.documents) {
-      if (d.kind || !d.path || d.path === doc.path) continue;
-      const c = getDocContent(d.id);
-      if (/\\documentclass/.test(c) && needle.test(c)) { found = d.path; break; }
-    }
+    // The project on screen first: a style shared by two reports belongs to
+    // the one being worked on.
+    const near = [...(project ? project.files : []),
+      ...state.documents.filter((d) => !d.kind && d.path).map((d) => d.path)];
+    let found = await rootUsing(doc.path, [...new Set(near)]);
     if (!found) {
-      // The child's folder, then the one above. A document with no root at
-      // all — a Python-only notebook, above all — used to READ every .tex
-      // and .pltx there (whole containers, saved results included) on every
-      // Mayús+Intro once the 20 s cache expired. Now the folders' listing and
-      // stamps decide: unchanged folders cost two cheap calls and no reads,
-      // and a change re-reads only the sources, in one round trip.
       const parent = dirOf(dir);
-      const scans = parent && parent !== dir ? [dir, parent] : [dir];
-      const lists = await Promise.all(scans.map((d) => readDir(d).catch(() => [])));
-      const cands = [];
-      for (const entries of lists) {
-        for (const en of entries) {
-          if (en.is_dir || !/\.(tex|pltx)$/i.test(en.name) || /\.build\.tex$/i.test(en.name)) continue;
-          if (samePath(en.path, doc.path)) continue;
-          cands.push(en.path);
-        }
-      }
-      let stamps = [];
-      try { stamps = await fileStamps(cands); } catch (_) { stamps = []; }
-      const sig = stemOf(doc.path) + '\n' + cands.map((p, i) => {
-        const s = stamps[i] || {};
-        return `${p}|${s.mtime}|${s.size}`;
-      }).join('\n');
-      const hit = scanCache.get(doc.path);
-      if (hit && hit.sig === sig && stamps.length === cands.length) {
-        found = hit.found;
-      } else {
-        let texts = [];
-        try { texts = await readSources(cands); } catch (_) { texts = []; }
-        for (let i = 0; i < cands.length && !found; i++) {
-          let c = texts[i];
-          if (c == null) { try { c = await readSourceFile(cands[i]); } catch (_) { continue; } }
-          if (/\\documentclass/.test(c) && needle.test(c)) found = cands[i];
-        }
-        scanCache.set(doc.path, { sig, found });
-      }
+      const lists = await Promise.all([...new Set([dir, parent])].filter(Boolean).map((d) => readDir(d).catch(() => [])));
+      const beside = lists.flat()
+        .filter((en) => !en.is_dir && SOURCE_EXT.test(en.name) && !/\.bib$|\.build\.tex$/i.test(en.name))
+        .map((en) => en.path);
+      found = await rootUsing(doc.path, [...new Set([...near, ...beside])]);
     }
+    // A .sty or .bib nothing names yet is still of the project it sits in.
+    if (!found && project && !isDocumentPath(doc.path) && inProjectFolder(project, doc.path)) found = project.root;
     if (found) root = found;
   }
-  rootCache.set(doc.id, { path: root, at: Date.now() });
+  rootCache.set(doc.id, { path: root, at: Date.now(), project: project?.root });
   return root;
+}
+
+/** The root whose PDF the viewer shows while `doc` is in front. The project on
+ *  screen stays for every file of it — also a loose text of its folder, or a
+ *  drawing with its own \documentclass — and changes only with the project. */
+export async function viewerRootPath(doc, content, project = C.project) {
+  const root = await resolveRootPath(doc, content);
+  if (!project || !samePath(root, doc.path) || samePath(root, project.root)) return root;
+  const part = isRootText(doc.path, content)
+    ? await rootUsing(doc.path, project.files)
+    : inProjectFolder(project, doc.path);
+  return part ? project.root : root;
 }
 
 /** Directory of the ACTIVE document's root (master) document.

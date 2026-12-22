@@ -18,7 +18,7 @@ import { general } from '../solid/stores/settingsStore.js';
 import { collabHooks } from '../collab/hooks.js';
 import { checkLatex } from '../collab/latex-guard.js';
 import { t } from '../core/i18n.js';
-import { isPltx, readSourceFile, resolveRootPath } from './roots.js';
+import { isPltx, isDocumentPath, readSourceFile, resolveRootPath, viewerRootPath } from './roots.js';
 import { gatherTree } from './gather.js';
 import { C } from './compile-state.js';
 import { beat, startWatchdog, inputsUnchanged, NEEDS_REFS, finishCompile } from './compile-control.js';
@@ -141,6 +141,11 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     const rootPath = await resolveRootPath(doc, content);
     beat();
     if (!mine()) return null;
+    if (!isDocumentPath(rootPath)) {
+      // A .bib, a .sty or a note that no document uses: nothing to typeset.
+      state.lastLog = `===== Avisos de Pyx =====\n[Pyx] ${t(`«${doc.fileName}» no es un documento y ningún documento lo usa todavía: no hay nada que compilar.`, `“${doc.fileName}” is not a document and no document uses it yet: there is nothing to compile.`)}`;
+      return null;
+    }
     C.compilingRoot = rootPath; // which project this run is building (showSavedPdf)
     let rootDoc = doc;
     let rootContent = content;
@@ -466,11 +471,13 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       // Did the user move to a DIFFERENT project while this ran? Then the
       // viewer is showing that one, and this PDF must not take it over; it is
       // on disk, and coming back to this document brings it up (switchTo).
+      const project = { root: rootPath, files: [...files.keys()] };
       const now = activeDoc();
       if (now && !now.kind && now.path && now.id !== doc.id) {
-        const nowRoot = await resolveRootPath(now, getDocContent(now.id)).catch(() => null);
+        const nowRoot = await viewerRootPath(now, getDocContent(now.id), project).catch(() => null);
         if (nowRoot && !samePath(nowRoot, rootPath)) return res;
       }
+      C.project = project;
       // This PDF IS the active document's: whatever warning was up is stale.
       markPdfForeign(false);
       // The compile is done. Showing its PDF is the viewer's business and

@@ -9,13 +9,18 @@ import { loadPdf, getPdfPath, clearPdf } from '../pdf/preview.js';
 import { auxOpen, lastArea, annotTool } from '../solid/stores/previewStore.js';
 import { general } from '../solid/stores/settingsStore.js';
 import { t } from '../core/i18n.js';
-import { readSourceFile, resolveRootPath } from './roots.js';
+import { readSourceFile, viewerRootPath } from './roots.js';
 import { readChildrenCached, resolveChildPath, analyzeFile } from './gather.js';
 import { C } from './compile-state.js';
 
 // Last successfully compiled PDF — reloaded into the in-app pane when the
 // auxiliary viewer window closes (all updates went THERE while it was open).
 C.lastPdfPath = null;
+
+// The project whose PDF is on screen: { root, files } (its root document and
+// every file of its \input tree). Its .sty, .bib and drawings keep that PDF
+// up (roots.js, viewerRootPath).
+C.project = null;
 
 // The root document the compile in flight is building, so the viewer can tell
 // "wait, a newer PDF of what you are looking at is coming" from "that is
@@ -100,20 +105,23 @@ export function markPdfForeign(on) {
   // Another document's PDF is not shown at all: the viewer is emptied and
   // says «Compila el documento…» (it showed the last PDF with a warning, and
   // a new file then seemed to have someone else's text).
-  if (on && getPdfPath()) clearPdf();
+  if (on) {
+    if (getPdfPath()) clearPdf();
+    C.project = null;
+  }
   state.pdfForeign = false;
 }
 
 export async function showSavedPdf() {
   const doc = activeDoc();
   // Every tab closed: nothing of anyone's on screen.
-  if (!doc && !state.documents.some((d) => !d.kind)) { if (getPdfPath() && !state.compiling) clearPdf(); return; }
+  if (!doc && !state.documents.some((d) => !d.kind)) { if (!state.compiling) markPdfForeign(true); return; }
   if (!doc || doc.kind || doc.remote) return; // a collaborator's PDF comes from the host
   // No file on disk yet: no project, so no PDF of its own can exist.
   if (!doc.path) { markPdfForeign(true); return; }
   try {
     const content = getDocContent(doc.id);
-    const root = await resolveRootPath(doc, content);
+    const root = await viewerRootPath(doc, content);
     // A compile of THIS project is about to show a newer PDF — wait for it.
     // One of ANOTHER project is not: switching documents while that ran used
     // to leave its PDF on screen, because this returned for any compile.
@@ -157,6 +165,7 @@ export async function showSavedPdf() {
     if (state.compiling && samePath(C.compilingRoot, root)) return;
     C.lastPdfPath = pdf;
     state.lastPdfPath = pdf;
+    C.project = { root, files: [root, ...children] };
     markPdfForeign(false);
     // The line maps saved next to this PDF (pyx-mapas.json): without them a
     // Ctrl+click before the first compile of the session opened the internal

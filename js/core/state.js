@@ -54,7 +54,7 @@ export const state = createMutable({
   compileFresh: false, // the compile in flight is a "Recompilar desde cero"
   liveCompile: true, // TeXstudio-style: background compile shortly after typing stops
   lastLog: '',
-  lastCompileOk: null, // null | true | 'warn' (PDF built, LaTeX reported errors) | false (no PDF)
+  lastCompileOk: null, // null | true | 'warn' (PDF built, with errors in a cell or in LaTeX) | false (no PDF)
   compileMs: 0,        // how long the last compile took, end to end
   liveSuspended: false, // kept for older UI code; live compile no longer suspends itself
   // Every compile request gets a number; the viewer shows the PDF of the

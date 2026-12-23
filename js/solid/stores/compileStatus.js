@@ -100,15 +100,15 @@ export function deriveCompileStatus(s, list = []) {
   if (s.lastCompileOk === false) {
     return { kind: 'error', label: t('Error de compilación', 'Compilation error'), detail: join(first, reason) };
   }
-  // 6. A PDF, but LaTeX recovered from errors on the way. Amber, not red: red
+  // 6. A PDF, but a cell failed or LaTeX recovered from errors on the way. Amber, not red: red
   //    said "nothing came out" and sent people pressing compile again for a
   //    PDF that was already there.
   if (s.lastCompileOk === 'warn') {
     return {
       kind: 'warn',
       label: t('Compilado con errores', 'Compiled with errors'),
-      detail: join(first || t('El PDF se ha generado, pero LaTeX ha encontrado errores. Míralos en Problemas.',
-        'The PDF was built, but LaTeX reported errors. See Problems.'), reason),
+      detail: join(first || t('El PDF se ha generado, pero ha habido errores. Míralos en Problemas.',
+        'The PDF was built, but there were errors. See Problems.'), reason),
     };
   }
   // 7. Fine.

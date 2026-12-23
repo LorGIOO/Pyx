@@ -197,6 +197,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     const py = await runProjectPython({ files, rootPath, cwd, pythonOnly, fresh, phase, mine });
     if (!py) return null;
     const { valueMap, pyValExprs, condExprs, pythonNote, nbNotes } = py;
+    const beforePython = problems;
     problems += py.problems;
 
     if (C.cancelRequested) {
@@ -223,6 +224,9 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       const v = valueMap[pyifKey(c)];
       if (v && !v.ok) problems += `\n[\\pyif{${stripScopeTag(c)}}] ${v.value}`;
     }
+    // A cell that failed leaves blanks in the PDF (and every \pyif on its
+    // «no» side): never a clean compile, whatever LaTeX says.
+    const pythonFailed = problems !== beforePython;
 
     // Guards for the ROOT preamble: every verbatim environment and lstlisting
     // style the PROJECT uses must actually exist, and a \py{}/\pyif{} that
@@ -344,7 +348,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       && await inputsUnchanged()) {
       state.lastLog = (problems ? `===== Avisos de Pyx =====${problems}\n\n` : '')
         + (C.lastReal.log || 'Sin cambios que afecten al PDF: no se ha recompilado.');
-      state.lastCompileOk = problems ? false : (C.lastReal.ok ?? true);
+      state.lastCompileOk = pythonFailed ? 'warn' : (C.lastReal.ok ?? true);
       state.compileReason = '';
       if (showViewer && !auxOpen() && !samePath(getPdfPath(), expectedPdf)) {
         markPdfForeign(false);
@@ -446,8 +450,9 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
     // errors is not a failed compile — the document IS there, with its
     // problems listed — and painting it with the same red as "no PDF at all"
     // is what sent people pressing compile again and again.
-    state.lastCompileOk = res.ok ? true : (res.pdf_path ? 'warn' : false);
-    C.lastReal = { ok: state.lastCompileOk, log: state.lastLog };
+    const engineOk = res.ok ? true : (res.pdf_path ? 'warn' : false);
+    state.lastCompileOk = engineOk === true && pythonFailed ? 'warn' : engineOk;
+    C.lastReal = { ok: engineOk, log: state.lastLog };
     C.lastRealGen = gen;
 
     // TeXstudio-style: pdf_path is only set when THIS run wrote a PDF, so show

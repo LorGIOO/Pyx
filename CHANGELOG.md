@@ -144,6 +144,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   como atajo y dejaba de poder teclearse.
 - **Paleta de comandos**: «Ejecutar la celda actual», «Ejecutar celda y
   avanzar» y «Nueva celda Python» no hacían nada desde la paleta.
+- **«Compilado» en verde con una celda que había fallado**: si a Python le
+  faltaba una librería, el PDF salía sin sus valores y la barra de estado decía
+  que todo iba bien. Ahora dice «Compilado con errores» y cuál es el primero.
 - **Los proyectos de ejemplo venían vacíos** en los instaladores publicados:
   estaban los datos, los cuadernos y los estilos, pero no los documentos
   `.pltx`. Ahora se instalan completos, en español y en inglés.

@@ -19,6 +19,7 @@ const engine = { calls: [], ms: 20, answer: null, hang: false };
 const viewer = { loads: [], hang: false, fail: null };
 let docText = '';
 let kernelBusy = false;
+let cellResult = { ok: true };
 
 vi.mock('../js/core/platform.js', () => ({
   isTauri: () => true,
@@ -61,7 +62,7 @@ vi.mock('../js/editor/setup.js', () => ({
   getDocContent: (id) => (id === 2 ? '\\definecolor{a}{rgb}{1,0,0}' : docText),
   getViewOfDoc: () => null,
 }));
-vi.mock('../js/editor/cells.js', () => ({ execCellFor: async () => ({ ok: true }) }));
+vi.mock('../js/editor/cells.js', () => ({ execCellFor: async () => cellResult }));
 vi.mock('../js/editor/py-ghost.js', () => ({ setScopedValues: () => {}, refreshGhostIn: () => {} }));
 vi.mock('../js/pdf/preview.js', () => ({
   clearPdf: vi.fn(),
@@ -120,6 +121,7 @@ beforeEach(async () => {
   engine.calls.length = 0; engine.ms = 20; engine.answer = null; engine.hang = false;
   viewer.loads.length = 0; viewer.hang = false; viewer.fail = null;
   kernelBusy = false;
+  cellResult = { ok: true };
   platform.compileLatex.mockClear();
   state.documents = [{ id: 1, fileName: 'main.tex', path: ROOT, modified: false, engine: 'xelatex' }];
   state.activeIndex = 0;
@@ -174,6 +176,16 @@ describe('una compilación termina en un PDF nuevo o en un motivo', () => {
     expect(viewer.loads).toHaveLength(1000);
     await settled();
   }, 60000);
+
+  it('una celda que falla no deja la compilación en verde, aunque haya PDF', async () => {
+    cellResult = { ok: false, error: "ModuleNotFoundError: No module named 'pandas'" };
+    edit('%#python\nimport pandas\n%#end\nGEN 1');
+    await compileActive(true);
+    await settled();
+    expect(viewer.loads.at(-1).shown).toContain('GEN 1');
+    expect(state.lastLog).toContain('Avisos de Pyx');
+    expect(state.lastCompileOk).toBe('warn');
+  });
 
   it('sin PDF: se dice por qué, en el estado y en el registro', async () => {
     engine.answer = () => ({

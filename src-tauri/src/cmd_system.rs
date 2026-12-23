@@ -60,6 +60,7 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
                 .additional_browser_args(BROWSER_ARGS)
                 .window_features(features)
                 .min_inner_size(360.0, 240.0)
+                .decorations(false) // its bar is drawn too (TitleBar.jsx, PaneTitleBar)
                 .title("Pyx")
                 .build()
                 .map(|window| NewWindowResponse::Create { window })

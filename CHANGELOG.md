@@ -29,7 +29,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   clic derecho → «Abrir en una ventana nueva», `Ctrl+Alt+Mayús+W`, o el botón
   de la cinta *Ver*) y se convierte en una ventana aparte, que puedes llevar a
   otro monitor. Es el mismo documento: se escribe, se deshace, se ejecutan las
-  celdas y se compila igual. Al cerrar la ventana, la pestaña vuelve a Pyx.
+  celdas y se compila igual. La ventana lleva la misma barra que Pyx, reducida
+  al nombre del archivo y al estado de la compilación. Al cerrarla, la pestaña
+  vuelve a Pyx.
 - **Historial de cambios de todos los archivos**: un panel nuevo en la barra
   lateral (Ctrl+Mayús+H) con la línea del tiempo del proyecto: qué archivo
   cambió, cuándo, cuántas líneas y cuál fue la primera, también en los `.sty`,

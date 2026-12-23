@@ -10,14 +10,15 @@ import { destroyWindow, focusSelf, onCloseRequested, setWindowTitle } from '../.
 
 const OPEN_MS = 8000; // a window that has not loaded by then never will
 const windows = new Map(); // pane id -> { win, body, setBody, stop }
-const label = (paneId) => `doc-${paneId}`;
+/** The name of a pane's window for the system. */
+export const paneLabel = (paneId) => `doc-${paneId}`;
 
 /** Open the window of a pane, at `at` ({ x, y } on the screen) if given.
  *  `onClosed` runs when it goes away by itself (its X, a failure to open).
  *  Returns false when the system refuses it. */
 export function openPaneWindow(paneId, at, onClosed) {
   const place = at ? `,left=${Math.round(at.x)},top=${Math.round(at.y)}` : '';
-  const win = window.open(`/detached.html#${label(paneId)}`, label(paneId), `popup,width=900,height=720${place}`);
+  const win = window.open(`/detached.html#${paneLabel(paneId)}`, paneLabel(paneId), `popup,width=900,height=720${place}`);
   if (!win) return false;
   // The page's <body>, once it is there to draw in.
   const [body, setBody] = createSignal(null);
@@ -33,7 +34,7 @@ export function openPaneWindow(paneId, at, onClosed) {
   };
   window.addEventListener('pyx:detached', onLoaded);
   const timer = setTimeout(() => { if (!body()) lost(); }, OPEN_MS);
-  const unclose = onCloseRequested((e) => { e.preventDefault(); lost(); }, label(paneId));
+  const unclose = onCloseRequested((e) => { e.preventDefault(); lost(); }, paneLabel(paneId));
   windows.set(paneId, {
     win,
     body,
@@ -55,21 +56,21 @@ export function closePaneWindow(paneId) {
   if (!w) return;
   windows.delete(paneId);
   w.stop();
-  destroyWindow(label(paneId)).catch(() => {});
+  destroyWindow(paneLabel(paneId)).catch(() => {});
   w.win.close();
 }
 
 /** Bring a pane's window to the front. */
 export function raisePaneWindow(paneId) {
   windows.get(paneId)?.win.focus();
-  focusSelf(label(paneId));
+  focusSelf(paneLabel(paneId));
 }
 
 export function titlePaneWindow(paneId, title) {
   const w = windows.get(paneId);
   if (!w) return;
   w.win.document.title = title;
-  setWindowTitle(title, label(paneId));
+  setWindowTitle(title, paneLabel(paneId));
 }
 
 /** The detached pane whose window is under a point of the screen. */

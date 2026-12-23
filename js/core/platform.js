@@ -34,24 +34,29 @@ export async function invoke(cmd, args) {
 }
 
 /* ---------- Window controls ---------- */
-export async function minimizeWindow() {
-  if (!isTauri()) return;
-  try { await getCurrentWindow().minimize(); } catch (_) {}
-}
-export async function toggleMaximize() {
-  if (!isTauri()) return;
-  try { await getCurrentWindow().toggleMaximize(); } catch (_) {}
-}
-export async function isMaximized() {
-  if (!isTauri()) return false;
-  try { return await getCurrentWindow().isMaximized(); } catch (_) { return false; }
-}
-export async function closeWindow() {
-  if (!isTauri()) return;
-  try { await getCurrentWindow().close(); } catch (_) {}
-}
 // This window, or the one a detached tab lives in (stores/detachStore.js).
 const windowOf = (label) => (label ? new Window(label, { skip: true }) : getCurrentWindow());
+export async function minimizeWindow(label) {
+  if (!isTauri()) return;
+  try { await windowOf(label).minimize(); } catch (_) {}
+}
+export async function toggleMaximize(label) {
+  if (!isTauri()) return;
+  try { await windowOf(label).toggleMaximize(); } catch (_) {}
+}
+export async function isMaximized(label) {
+  if (!isTauri()) return false;
+  try { return await windowOf(label).isMaximized(); } catch (_) { return false; }
+}
+export async function closeWindow(label) {
+  if (!isTauri()) return;
+  try { await windowOf(label).close(); } catch (_) {}
+}
+/** Move a window with the pointer, from a mousedown on its title bar. */
+export async function dragWindow(label) {
+  if (!isTauri()) return;
+  try { await windowOf(label).startDragging(); } catch (_) {}
+}
 // Bring a window to the foreground: this one (a Ctrl+click in the detached
 // viewer opens a file in the main window's editor) or a detached tab's.
 export async function focusSelf(label) {
@@ -75,10 +80,10 @@ export async function destroyWindow(label) {
 export function setWindowTitle(title, label) {
   if (isTauri()) windowOf(label).setTitle(title).catch(() => {});
 }
-export function onWindowResized(cb) {
+export function onWindowResized(cb, label) {
   if (!isTauri()) return () => {};
   let un = () => {};
-  getCurrentWindow().onResized(cb).then((f) => { un = f; }).catch(() => {});
+  windowOf(label).onResized(cb).then((f) => { un = f; }).catch(() => {});
   return () => un();
 }
 

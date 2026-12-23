@@ -22,6 +22,8 @@
 // catches every `title` in the app, including the ones set imperatively by the
 // editor (notebook-cell buttons, log panel) which no component owns.
 
+import { onPaneWindow } from '../stores/detachStore.js';
+
 const TIP = 'data-pyx-tip';
 const KEY = 'data-pyx-tip-key';
 const DELAY = 500; // VSCode: workbench.hover.delay
@@ -57,7 +59,7 @@ function hoist(el) {
 /* ---------- the widget ---------- */
 
 function ensureHost() {
-  if (host) return host;
+  if (host) return;
   host = document.createElement('div');
   host.className = 'pyx-tip';
   host.setAttribute('role', 'tooltip');
@@ -70,8 +72,6 @@ function ensureHost() {
   row.className = 'pyx-tip-contents';
   row.append(textEl, keysEl);
   host.append(row);
-  document.body.appendChild(host);
-  return host;
 }
 
 // A shortcut written at the end of the label — "Nuevo documento (Ctrl+N)" —
@@ -103,11 +103,11 @@ function render(raw) {
 }
 
 function place(el) {
+  host.style.left = '0'; // measured with room: near the edge it would wrap
   const r = el.getBoundingClientRect();
   const w = host.offsetWidth;
   const h = host.offsetHeight;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const { innerWidth: vw, innerHeight: vh } = el.ownerDocument.defaultView;
   let top = r.bottom + GAP;
   if (top + h > vh - EDGE) {
     const above = r.top - GAP - h;
@@ -123,6 +123,8 @@ function show(el) {
   const raw = (el.getAttribute(TIP) || '').trim();
   if (!raw || !el.isConnected || el.disabled) return;
   ensureHost();
+  // Drawn in the window of its anchor (a detached tab has its own).
+  if (host.parentNode !== el.ownerDocument.body) el.ownerDocument.body.appendChild(host);
   anchor = el;
   render(raw);
   host.style.visibility = 'hidden';
@@ -195,28 +197,24 @@ function onFocus(e) {
   schedule(el);
 }
 
-let installed = false;
-
-/** Install the hover widget. Idempotent; called on import. */
-function initTooltips() {
-  if (installed || typeof document === 'undefined') return;
-  installed = true;
-  const start = () => {
-    document.querySelectorAll('[title]').forEach(hoist);
-    document.addEventListener('pointerover', onOver, true);
-    document.addEventListener('pointerout', onOut, true);
-    document.addEventListener('pointerdown', hide, true);
-    document.addEventListener('keydown', hide, true);
-    document.addEventListener('wheel', hide, { capture: true, passive: true });
-    document.addEventListener('scroll', hide, { capture: true, passive: true });
-    document.addEventListener('focusin', onFocus, true);
-    document.addEventListener('focusout', hide, true);
-    window.addEventListener('blur', hide);
-    window.addEventListener('resize', hide);
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+function install(win) {
+  const doc = win.document;
+  doc.querySelectorAll('[title]').forEach(hoist);
+  doc.addEventListener('pointerover', onOver, true);
+  doc.addEventListener('pointerout', onOut, true);
+  doc.addEventListener('pointerdown', hide, true);
+  doc.addEventListener('keydown', hide, true);
+  doc.addEventListener('wheel', hide, { capture: true, passive: true });
+  doc.addEventListener('scroll', hide, { capture: true, passive: true });
+  doc.addEventListener('focusin', onFocus, true);
+  doc.addEventListener('focusout', hide, true);
+  win.addEventListener('blur', hide);
+  win.addEventListener('resize', hide);
 }
 
-initTooltips();
-
+// Installed on import, in this window and in those of the detached tabs.
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => install(window), { once: true });
+  else install(window);
+  onPaneWindow(install);
+}

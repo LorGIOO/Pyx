@@ -42,8 +42,10 @@
 .editor-split:first-child { border-left: none; }
 .editor-split .editor-host { flex: 1; min-height: 0; }
 .split-empty { margin: auto; padding: 24px; max-width: 340px; text-align: center; color: var(--theme-text-secondary); }
-/* A tab in a window of its own (public/detached.html): the pane is all of it. */
-body > div > .editor-split { height: 100vh; }
+/* A tab in a window of its own (public/detached.html): its bar and the pane. */
+.pane-window { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--theme-border); }
+.pane-window .editor-split { border-left: none; }
+.pane-window .compile-led { align-self: center; margin-right: 6px; }
 .split-close {
   position: absolute;
   top: 3px; right: 6px;

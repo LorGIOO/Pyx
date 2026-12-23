@@ -7,12 +7,14 @@ import {
   toggleMaximize,
   isMaximized,
   closeWindow,
+  dragWindow,
   onWindowResized,
 } from '../../core/platform.js';
 import { runAction, withKey } from '../stores/keysStore.js';
 import { icons } from './ribbon/icons.js';
 import { collab, inSession } from '../stores/collabStore.js';
 import { openCollab, initials } from './CollabDialog.jsx';
+import CompileLed from './CompileLed.jsx';
 import { FEATURES } from '../../core/features.js';
 // Installs the drawn hover widget that replaces the native `title` tooltip,
 // app-wide. Imported here because the title bar is always mounted.
@@ -27,17 +29,41 @@ const LOGO = `<svg viewBox="0 0 254 270" fill="none">
   <path d="M212 200.867V250.867L254 225.867L212 200.867Z" fill="#007ACC"/>
 </svg>`;
 
-export default function TitleBar() {
+/** Minimize, maximize and close: of this window, or of the one named `label`. */
+function WindowButtons(props) {
   const [maximized, setMaximized] = createSignal(false);
   let stop = () => {};
 
   onMount(async () => {
     if (!isTauri()) return;
-    setMaximized(await isMaximized());
-    stop = onWindowResized(async () => setMaximized(await isMaximized()));
+    setMaximized(await isMaximized(props.label));
+    stop = onWindowResized(async () => setMaximized(await isMaximized(props.label)), props.label);
   });
   onCleanup(() => stop());
 
+  return (
+    <Show when={isTauri()}>
+      <button class="window-btn" title={t('Minimizar', 'Minimize')} onClick={() => minimizeWindow(props.label)}>
+        <svg width="10" height="1" viewBox="0 0 10 1"><rect width="10" height="1" fill="currentColor" /></svg>
+      </button>
+      <button class="window-btn" title={maximized() ? t('Restaurar', 'Restore') : t('Maximizar', 'Maximize')} onClick={() => toggleMaximize(props.label)}>
+        <Show
+          when={maximized()}
+          fallback={<svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>}
+        >
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
+            <rect x="3" y="1.5" width="7" height="7" /><rect x="1.5" y="3" width="7" height="7" fill="var(--theme-titlebar-bg-start)" />
+          </svg>
+        </Show>
+      </button>
+      <button class="window-btn window-btn-close" title={props.closeTitle || t('Cerrar', 'Close')} onClick={() => closeWindow(props.label)}>
+        <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2" /><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2" /></svg>
+      </button>
+    </Show>
+  );
+}
+
+export default function TitleBar() {
   const fileName = () => {
     const d = activeDoc();
     if (!d) return '';
@@ -95,24 +121,29 @@ export default function TitleBar() {
           </button>
         </div>
         </Show>
-        <Show when={isTauri()}>
-          <button class="window-btn" title={t('Minimizar', 'Minimize')} onClick={() => minimizeWindow()}>
-            <svg width="10" height="1" viewBox="0 0 10 1"><rect width="10" height="1" fill="currentColor" /></svg>
-          </button>
-          <button class="window-btn" title={maximized() ? t('Restaurar', 'Restore') : t('Maximizar', 'Maximize')} onClick={() => toggleMaximize()}>
-            <Show
-              when={maximized()}
-              fallback={<svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>}
-            >
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
-                <rect x="3" y="1.5" width="7" height="7" /><rect x="1.5" y="3" width="7" height="7" fill="var(--theme-titlebar-bg-start)" />
-              </svg>
-            </Show>
-          </button>
-          <button class="window-btn window-btn-close" title={t('Cerrar', 'Close')} onClick={() => closeWindow()}>
-            <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2" /><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2" /></svg>
-          </button>
-        </Show>
+        <WindowButtons />
+      </div>
+    </div>
+  );
+}
+
+/** The bar of a detached tab's window: its file, how the compile goes and the
+ *  window buttons. It is the main window that moves it: that page runs no code. */
+export function PaneTitleBar(props) {
+  // As Tauri does for the main window's data-tauri-drag-region.
+  const onMouseDown = (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    e.preventDefault(); // the editor keeps the focus
+    if (e.detail === 2) toggleMaximize(props.label);
+    else dragWindow(props.label);
+  };
+  return (
+    <div class="title-bar" onMouseDown={onMouseDown}>
+      <div class="title-bar-left"><span class="app-icon" innerHTML={LOGO}></span></div>
+      <div class="title-bar-center"><span class="app-title">{props.title}</span></div>
+      <div class="window-controls">
+        <CompileLed />
+        <WindowButtons label={props.label} closeTitle={t('Devolver la pestaña a Pyx', 'Return the tab to Pyx')} />
       </div>
     </div>
   );

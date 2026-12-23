@@ -7,7 +7,7 @@ import { mountPane, unmountPane, showDocInPane } from '../../editor/setup.js';
 import {
   focusPane, showInPane, splitPane, closePane, isPyxDoc, mainPanes, attachPane, detachDocument, detachedPaneOf,
 } from '../stores/docStore.js';
-import { paneBody, titlePaneWindow } from '../stores/detachStore.js';
+import { paneBody, paneLabel, titlePaneWindow } from '../stores/detachStore.js';
 import {
   clip, pasteClipboard, selectAll, doUndo, doRedo, openFind, insertCell, gotoLine,
 } from '../../editor/commands.js';
@@ -26,6 +26,7 @@ import { setLastArea } from '../stores/previewStore.js';
 import { comboOf } from '../stores/keysStore.js';
 import ImageViewerPane from './viewers/ImageViewerPane.jsx';
 import HtmlViewerPane from './viewers/HtmlViewerPane.jsx';
+import { PaneTitleBar } from './TitleBar.jsx';
 import { appDialogOpen } from './AppDialog.jsx';
 import { anyDialogOpen } from '../stores/dialogStore.js';
 import { focusSelf } from '../../core/platform.js';
@@ -228,11 +229,17 @@ export function DetachedPanes() {
           {(body) => {
             const win = body.ownerDocument.defaultView;
             win.addEventListener('focus', () => focusPane(pane.id));
-            createEffect(() => {
+            const title = createMemo((last) => {
               const d = state.documents.find((x) => x.id === pane.docId);
-              if (d) titlePaneWindow(pane.id, `${d.modified ? '• ' : ''}${d.fileName} — Pyx`);
-            });
-            return <Portal mount={body}><Pane pane={pane} /></Portal>;
+              return d ? `${d.modified ? '• ' : ''}${d.fileName}` : last;
+            }, '');
+            createEffect(() => titlePaneWindow(pane.id, `${title()} — Pyx`));
+            return (
+              <Portal mount={body} ref={(el) => { el.className = 'pane-window'; }}>
+                <PaneTitleBar label={paneLabel(pane.id)} title={title()} />
+                <Pane pane={pane} />
+              </Portal>
+            );
           }}
         </Show>
       )}

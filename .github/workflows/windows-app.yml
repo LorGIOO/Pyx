@@ -5,10 +5,6 @@ name: App en Windows
 # Actions → App en Windows → Run workflow.
 on:
   workflow_dispatch:
-    inputs:
-      guion:
-        description: 'Otro guion en lugar del del repositorio (gzip + base64).'
-        required: false
 
 permissions:
   contents: read
@@ -83,13 +79,10 @@ jobs:
 
       - name: Probar la app
         shell: bash
-        env:
-          GUION: ${{ inputs.guion }}
         run: |
           powershell -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force" || true
           src-tauri/target/release/bundle/nsis/*-setup.exe //S
           mkdir -p "$RUNNER_TEMP/prueba" && cd "$RUNNER_TEMP/prueba"
-          cp "$GITHUB_WORKSPACE/test/e2e/windows-app.mjs" . 2>/dev/null || true
-          if [ -n "$GUION" ]; then printf %s "$GUION" | base64 -d | gzip -d > windows-app.mjs; fi
+          cp "$GITHUB_WORKSPACE/test/e2e/windows-app.mjs" .
           npm init -y >/dev/null && npm i playwright-core >/dev/null
           node windows-app.mjs

@@ -32,22 +32,22 @@ export async function initMacrosFile() {
 }
 
 export const DEFAULT_MACROS = [
-  { name: 'Mayúsculas', code: 'resultado = seleccion.upper()' },
-  { name: 'Ordenar líneas', code: 'resultado = "\\n".join(sorted(seleccion.splitlines(), key=str.lower))' },
+  { name: t('Mayúsculas', 'Uppercase'), code: 'resultado = seleccion.upper()' },
+  { name: t('Ordenar líneas', 'Sort lines'), code: 'resultado = "\\n".join(sorted(seleccion.splitlines(), key=str.lower))' },
   {
-    name: 'Lista (itemize) desde líneas',
+    name: t('Lista (itemize) desde líneas', 'List (itemize) from lines'),
     code: 'lineas = [l.strip() for l in seleccion.splitlines() if l.strip()]\n'
       + 'resultado = "\\\\begin{itemize}\\n" + "".join(f"  \\\\item {l}\\n" for l in lineas) + "\\\\end{itemize}"',
   },
   {
-    name: 'Tabla de las variables',
+    name: t('Tabla de las variables', 'Table of the variables'),
     code: '# Una tabla con los números que ha calculado el documento.\n'
       + 'import numbers\n'
       + 'filas = [(k, v) for k, v in variables.items() if not k.startswith("_") and isinstance(v, numbers.Number)]\n'
       + 'cuerpo = "".join(f"  {k.replace(\'_\', chr(92) + \'_\')} & {v:.4g} \\\\\\\\\\n" for k, v in filas)\n'
       + 'resultado = "\\\\begin{tabular}{lr}\\n  \\\\hline\\n  Variable & Valor \\\\\\\\\\n  \\\\hline\\n" + cuerpo + "  \\\\hline\\n\\\\end{tabular}"',
   },
-  { name: 'Contar palabras de la selección', code: 'print(len(seleccion.split()), "palabras")' },
+  { name: t('Contar palabras de la selección', 'Count words in the selection'), code: 'print(len(seleccion.split()), "palabras")' },
 ];
 
 export function getMacros() {

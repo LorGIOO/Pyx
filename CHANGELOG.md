@@ -111,6 +111,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Corregido
 
+- **Gráficas de Python con el LaTeX que instala Pyx**: en un equipo sin LaTeX,
+  donde Pyx prepara Tectonic, un documento con una imagen (como el ejemplo de
+  la memoria de cálculo) terminaba con «Undefined control sequence» y sin PDF.
 - **Errores del chat con IA**: se quedaba bloqueado tras un fallo o al detener
   una respuesta, repetía la misma acción sin fin y mostraba errores técnicos.
   Ahora explica qué ha pasado, ofrece «Reintentar» y se detiene al momento,

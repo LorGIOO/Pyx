@@ -182,6 +182,12 @@ describe('findPyxLeaks', () => {
 });
 
 describe('safetyPreamble', () => {
+  it('solo usa variantes de expl3 que conoce el LaTeX de 2022 de Tectonic', () => {
+    const block = safetyPreamble({ envs: new Set(), styles: new Set(), usesPy: true, usesGraphics: true });
+    expect(block).toContain('Pyx@ifpdfok');
+    expect(block).not.toMatch(/_set:Ne\b/);
+  });
+
   it('guards graphicx when a \\py{} could expand into a figure', () => {
     const block = safetyPreamble({ envs: new Set(), styles: new Set(), usesPy: true });
     expect(block).toContain('\\@ifundefined{includegraphics}{\\usepackage{graphicx}}{}');

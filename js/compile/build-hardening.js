@@ -186,10 +186,11 @@ const MISSING_FILE_GUARDS = [
   //   - XeTeX: the engine's own page count (> 0);
   //   - pdfTeX/LuaTeX: the `%%EOF` trailer in the last kilobyte.
   // Names not ending in .pdf (a PNG through \includepdf) are left alone.
+  // `:Nx`, not `:Ne`: Tectonic ships the LaTeX of 2022, which has no `:Ne`.
   [
     String.raw`\ExplSyntaxOn`,
-    String.raw`\cs_if_exist:NF \Pyx@ifpdfok { \cs_new_protected:Npn \Pyx@ifpdfok #1#2#3 { \group_begin: \str_set:Ne \l_tmpa_str {#1} \bool_set_true:N \l_tmpa_bool`,
-    String.raw`\str_if_eq:eeT { \str_lowercase:f { \str_range:Nnn \l_tmpa_str {-4} {-1} } } { .pdf } { \tl_set:Ne \l_tmpa_tl { \file_size:n { \l_tmpa_str } } \bool_set_false:N \l_tmpa_bool`,
+    String.raw`\cs_if_exist:NF \Pyx@ifpdfok { \cs_new_protected:Npn \Pyx@ifpdfok #1#2#3 { \group_begin: \str_set:Nx \l_tmpa_str {#1} \bool_set_true:N \l_tmpa_bool`,
+    String.raw`\str_if_eq:eeT { \str_lowercase:f { \str_range:Nnn \l_tmpa_str {-4} {-1} } } { .pdf } { \tl_set:Nx \l_tmpa_tl { \file_size:n { \l_tmpa_str } } \bool_set_false:N \l_tmpa_bool`,
     String.raw`\tl_if_blank:VF \l_tmpa_tl { \int_compare:nNnT { \l_tmpa_tl } > { 64 } { \str_if_eq:eeT { \file_hex_dump:nnn { \l_tmpa_str } {1} {5} } { 255044462D } {`,
     String.raw`\sys_if_engine_xetex:TF { \int_compare:nNnT { \XeTeXpdfpagecount " \l_tmpa_str " \scan_stop: } > { 0 } { \bool_set_true:N \l_tmpa_bool } }`,
     String.raw`{ \exp_args:Ne \str_if_in:nnT { \file_hex_dump:nnn { \l_tmpa_str } { \int_max:nn {1} { \l_tmpa_tl - 1023 } } { \l_tmpa_tl } } { 2525454F46 } { \bool_set_true:N \l_tmpa_bool } } } } } }`,

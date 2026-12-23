@@ -204,7 +204,7 @@ export default function AiChat() {
         </Show>
         <For each={items}>{(it) => (
           <Show when={it.role === 'tool'} fallback={
-            <Show when={it.role !== 'assistant'} fallback={<Answer text={it.text} />}>
+            <Show when={it.role !== 'assistant'} fallback={<Show when={it.text}><Answer text={it.text} /></Show>}>
               <div class={`aichat-msg aichat-${it.role}`}>{it.text}
                 <Show when={it.retry}><button class="ctl-btn small" onClick={() => retryChat(it)}>{tr('Reintentar', 'Try again')}</button></Show>
               </div>

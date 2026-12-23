@@ -248,6 +248,12 @@ registerTool({
       hits = occurrences(content, repair(oldText));
       if (hits.length) newText = repair(newText);
     }
+    // A sentence the document breaks into lines, copied as one line.
+    if (!hits.length && !oldText.trim().includes('\n')) {
+      const words = oldText.trim().split(/\s+/).map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+      hits = [...content.matchAll(new RegExp(words.join('(?:[ \\t]+\\n?|\\n)[ \\t]*'), 'g'))].map((m) => ({ from: m.index, to: m.index + m[0].length }));
+      if (hits.length) newText = newText.trim();
+    }
     if (!hits.length) {
       const first = oldText.split('\n').map((l) => l.trim()).find((l) => l.length > 3);
       const at = first ? content.split('\n').findIndex((l) => l.includes(first)) + 1 : 0;

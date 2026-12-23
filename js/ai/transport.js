@@ -94,6 +94,9 @@ export function toOllama(messages) {
 
 // Reasoning models: what they think is not the answer.
 const THINK = /<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/g;
+// Some leave out the opening tag: all before the closing one is thought.
+const THOUGHT = /^[\s\S]*<\/think(?:ing)?>/;
+const said = (raw) => raw.replace(THINK, '').replace(THOUGHT, '');
 const REASONING = ['reasoning_content', 'reasoning', 'thinking'];
 // A call the server did not recognise and left in the text (llama.cpp, vLLM
 // without their tool parser).
@@ -125,13 +128,13 @@ export function answerReader({ onText, onThink } = {}) {
     (d.tool_calls || []).forEach(call);
     if (typeof d.content !== 'string' || !d.content) return;
     a.raw += d.content;
-    const text = a.raw.replace(THINK, '').replace(CALL_TEXT, '').trimStart();
+    const text = said(a.raw).replace(CALL_TEXT, '').trimStart();
     if (text === a.text) { onThink?.(); return; }
     onText?.(a.text = text);
   };
   a.end = () => {
     if (!a.calls.length) {
-      for (const m of a.raw.replace(THINK, '').matchAll(CALL_TEXT)) {
+      for (const m of said(a.raw).matchAll(CALL_TEXT)) {
         try { const c = JSON.parse(m[1]); call({ function: { name: c.name, arguments: c.arguments || {} } }); } catch (_) { /* not a call */ }
       }
     }
@@ -147,11 +150,13 @@ export async function ask({ base, model, apiKey, messages, tools, ctx, think, ol
   const a = answerReader({ onText, onThink });
   const body = { model, stream: true, messages: ollama ? toOllama(messages) : messages, ...(tools?.length ? { tools } : {}) };
   if (ollama) body.options = { num_ctx: ctx };
-  if (ollama?.thinks) body.think = !!think;
+  if (ollama?.thinks) body.think = !!think || !!ollama.always;
   const url = ollama ? `${base.replace(/\/v1$/, '')}/api/chat` : `${base}/chat/completions`;
   const res = await post(url, auth(apiKey), body, { onLine: a.line, signal });
   if (res.body) a.line(res.body); // answered all at once, or an error
   if (res.status >= 400 || a.error) throw Object.assign(new Error(a.error || String(res.body).slice(0, 400)), { status: res.status });
+  // Told not to think, it did so aloud (qwen3:4b): from now on, let it, apart.
+  if (body.think === false && THOUGHT.test(a.raw)) ollama.always = true;
   return a.end();
 }
 

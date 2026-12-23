@@ -35,6 +35,14 @@ beforeEach(() => {
 });
 
 describe('edit_document', () => {
+  it('finds a sentence the document breaks into lines, and not across paragraphs', async () => {
+    setup.disposeDoc(1);
+    setup.registerDoc(1, 'Cumple. Queda por\n  comprobar la flecha.\n\nFin.\n');
+    await edit('Queda por comprobar la flecha.', 'La flecha es admisible.');
+    expect(doc()).toBe('Cumple. La flecha es admisible.\n\nFin.\n');
+    await expect(edit('admisible. Fin.', 'x')).rejects.toThrow(/no aparece/);
+  });
+
   it('changes the exact text, and marks it with who did it', async () => {
     expect(await edit('Y pesa 5 kN.', 'Y pesa 6 kN.')).toContain('    3  El muro mide 3 m.   \n    4  Y pesa 6 kN.\n    5  ');
     expect(doc()).toBe(DOC.replace('5 kN', '6 kN'));

@@ -101,6 +101,13 @@ describe('a turn', () => {
     expect(seen[0][0]).toEqual({ v: 4 });
     expect(log.filter((x) => /think|tool_call/.test(x))).toEqual([]);
   });
+
+  it('nor when it leaves out the tag that opens it', async () => {
+    serve(sse({ content: 'Okay, let me see' }, { content: '…\n</think>\n\nHecho.' }));
+    const ms = user();
+    await turn(ms);
+    expect(ms.at(-1).content).toBe('Hecho.');
+  });
 });
 
 describe('when something fails', () => {

@@ -111,6 +111,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Corregido
 
+- **Modelos locales que piensan en voz alta** (el qwen3:4b actual de Ollama):
+  su razonamiento salía entero en el chat, acabado en `</think>`. Ya no.
+- **La IA no podía cambiar una frase partida en dos líneas** del documento.
 - **En inglés quedaban textos en español** en las celdas: «Instalar…»,
   «desactualizado», «salida oculta» o los nombres de las macros de fábrica.
 - **Gráficas de Python con el LaTeX que instala Pyx**: en un equipo sin LaTeX,

@@ -103,7 +103,7 @@ function renderTraceback(err, headerLine, body, view) {
     const row = document.createElement('div');
     const loc = document.createElement('span');
     loc.className = 'tb-loc';
-    loc.textContent = cur ? 'Celda' : 'Otra celda';
+    loc.textContent = cur ? tr('Celda', 'Cell') : tr('Otra celda', 'Another cell');
     row.appendChild(loc);
     row.appendChild(document.createTextNode(', '));
     const ln = document.createElement('span');
@@ -116,7 +116,7 @@ function renderTraceback(err, headerLine, body, view) {
     }
     row.appendChild(ln);
     if (name) {
-      row.appendChild(document.createTextNode(', en '));
+      row.appendChild(document.createTextNode(tr(', en ', ', in ')));
       const fn = document.createElement('span');
       fn.className = 'tb-func';
       fn.textContent = name + '()';
@@ -166,7 +166,7 @@ function renderTraceback(err, headerLine, body, view) {
     // A library that is not installed: one click installs it.
     const b = document.createElement('button');
     b.className = 'tb-install';
-    b.textContent = `Instalar ${err.module}…`;
+    b.textContent = tr(`Instalar ${err.module}…`, `Install ${err.module}…`);
     b.title = tr('Instalar el paquete en el Python que usa Pyx', 'Install the package in the Python Pyx uses');
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => import('../solid/components/SetupDialog.jsx').then((mod) => mod.offerPackage(err.module));
@@ -201,7 +201,7 @@ export class CellOutput extends WidgetType {
     row.appendChild(gutter);
     const body = document.createElement('div');
     body.className = 'cell-out-body slim';
-    body.textContent = `··· salida oculta${out.ms != null ? ` (${fmtMs(out.ms)})` : ''}`;
+    body.textContent = `··· ${tr('salida oculta', 'output hidden')}${out.ms != null ? ` (${fmtMs(out.ms)})` : ''}`;
     body.onmousedown = (e) => e.preventDefault();
     body.onclick = () => view.dispatch({ effects: toggleOutCollapse.of(this.key) });
     row.appendChild(body);
@@ -250,8 +250,8 @@ export class CellOutput extends WidgetType {
       state.innerHTML = icon;
       if (label) state.appendChild(document.createTextNode(' ' + label));
     };
-    if (out.running) setState('running', MI.refresh, 'Ejecutando…');
-    else if (this.stale) setState('stale', MI.refresh, 'desactualizado');
+    if (out.running) setState('running', MI.refresh, tr('Ejecutando…', 'Running…'));
+    else if (this.stale) setState('stale', MI.refresh, tr('desactualizado', 'stale'));
     else if (out.ok === true) setState('ok', MI.pass, '');
     else if (out.ok === false) setState('err', MI.error, 'error');
     bar.appendChild(state);

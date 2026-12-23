@@ -51,7 +51,7 @@ export default function TerminalPanel() {
             <button onClick={stopTerminal} title={t('Detener el comando en curso', 'Stop the running command')}>{t('Detener', 'Stop')}</button>
           </Show>
           <button onClick={clearTerminal} title={t('Limpiar la salida', 'Clear the output')}>{t('Limpiar', 'Clear')}</button>
-          <button onClick={() => (state.terminalVisible = false)} title="Cerrar">×</button>
+          <button onClick={() => (state.terminalVisible = false)} title={t('Cerrar', 'Close')}>×</button>
         </div>
       </div>
       <div class="terminal-body" ref={scrollRef}>

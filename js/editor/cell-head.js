@@ -166,7 +166,7 @@ export class CellToolbar extends WidgetType {
         status.title = tr('Una celda de la que depende ha cambiado. Ejecuta esa celda (Mayús+Intro) y Pyx volverá a ejecutar esta automáticamente, o compila.',
           'A cell it depends on has changed. Run that cell (Shift+Enter) and Pyx will run this one again automatically, or compile.');
       } else {
-        status.textContent = '⟳ resultado desactualizado';
+        status.textContent = tr('⟳ resultado desactualizado', '⟳ stale result');
         status.title = tr('La celda ha cambiado desde la última ejecución. Vuelve a ejecutarla.', 'The cell has changed since the last run. Run it again.');
       }
       left.appendChild(status);
@@ -232,7 +232,7 @@ export function appendLongText(body, text, view) {
   label.textContent = tr(`… ${hidden.toLocaleString('es-ES')} líneas más `, `… ${hidden.toLocaleString('en-US')} more lines `);
   const btn = document.createElement('button');
   btn.className = 'out-more-btn';
-  btn.textContent = 'Mostrarlas todas';
+  btn.textContent = tr('Mostrarlas todas', 'Show them all');
   btn.onmousedown = (e) => e.preventDefault();
   btn.onclick = () => {
     const rest = ansiFragment(all.slice(TEXT_HEAD, all.length - TEXT_TAIL).join('\n') + '\n');

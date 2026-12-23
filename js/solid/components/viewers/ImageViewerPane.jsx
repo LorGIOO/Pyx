@@ -76,9 +76,9 @@ export default function ImageViewerPane(props) {
   return (
     <div class="viewer-tab">
       <div class="viewer-toolbar">
-        <button class="pv-btn" title="Alejar" onClick={() => center(1 / 1.2)}>−</button>
+        <button class="pv-btn" title={t('Alejar', 'Zoom out')} onClick={() => center(1 / 1.2)}>−</button>
         <span class="viewer-zoom">{zoomPct()}%</span>
-        <button class="pv-btn" title="Acercar" onClick={() => center(1.2)}>+</button>
+        <button class="pv-btn" title={t('Acercar', 'Zoom in')} onClick={() => center(1.2)}>+</button>
         <button class="viewer-btn" onClick={fit}>Ajustar</button>
         <button class="viewer-btn" title={t('Guardar la imagen como PNG', 'Save the image as PNG')} onClick={saveAs}>{t('Guardar…', 'Save…')}</button>
         <span class="viewer-coord">{coord()}</span>

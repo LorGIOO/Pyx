@@ -111,6 +111,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Corregido
 
+- **En inglés quedaban textos en español** en las celdas: «Instalar…»,
+  «desactualizado», «salida oculta» o los nombres de las macros de fábrica.
 - **Gráficas de Python con el LaTeX que instala Pyx**: en un equipo sin LaTeX,
   donde Pyx prepara Tectonic, un documento con una imagen (como el ejemplo de
   la memoria de cálculo) terminaba con «Undefined control sequence» y sin PDF.

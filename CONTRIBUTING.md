@@ -26,7 +26,7 @@ src-tauri/     Backend Rust: kernel de Python, compilación LaTeX, comandos del 
 styles/        CSS temático (variables claro/oscuro/azul)
 public/dict/   Diccionarios del corrector ortográfico
 test/          Pruebas (npm test; las de Rust con cargo test)
-Manual de usuario/  El manual (Manual de usuario.pltx, hecho con Pyx) y su PDF
+Manual de usuario/  El manual en español e inglés (.pltx, hechos con Pyx), sus PDF y capturas
 ```
 
 ## Antes de abrir un Pull Request

@@ -9,7 +9,7 @@
 Un editor de LaTeX con celdas de Python dentro. Escribes el informe, calculas en él<br>
 y el PDF sale con los números ya puestos. Cambias un dato y todo se actualiza.
 
-[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-2.8.0-007ACC?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LorGIOO/Pyx/releases/latest)
+[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-2.9.0-007ACC?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LorGIOO/Pyx/releases/latest)
 &nbsp;
 [![Manual de usuario](https://img.shields.io/badge/Manual_de_usuario-PDF-1F2937?style=for-the-badge)](Manual%20de%20usuario/Manual%20de%20usuario%20de%20Pyx.pdf)
 &nbsp;
@@ -71,13 +71,13 @@ Celdas de Python como en Jupyter, con su salida debajo: tablas de pandas, gráfi
 
 **Tablas e imágenes**
 
-Pega celdas de Excel y salen como tabla. Asistentes con el código editable y una biblioteca de plantillas propias. Arrastra un Excel, un cuaderno, un PDF o una imagen al editor y se escribe su llamada. Pega una imagen y queda guardada en el proyecto con su figura escrita.
+Pega celdas de Excel y salen como tabla. Asistentes con el código editable y una biblioteca de plantillas propias. **Pulsa una celda en el PDF y edítala ahí mismo**: texto, filas, columnas, alineación y líneas; el código se cambia solo. Arrastra un Excel, un cuaderno, un PDF o una imagen al editor y se escribe su llamada. Pega una imagen y queda guardada en el proyecto con su figura escrita.
 
 </td><td valign="top">
 
 **Ver y revisar**
 
-Visor de PDF integrado y rápido con documentos largos, Ctrl+clic exacto entre código y PDF en los dos sentidos, marcadores, búsqueda y anotaciones editables que se exportan con el PDF.
+Visor de PDF integrado y rápido con documentos largos, Ctrl+clic exacto entre código y PDF en los dos sentidos, marcadores, búsqueda y modo noche que no altera las imágenes. Comentarios como los del Acrobat clásico, unidos al texto que seleccionas, con su lista; lápiz y rotulador que salen rectos con Mayús, y reglas que miden lo que trazas. Todo se exporta con el PDF.
 
 </td><td valign="top">
 
@@ -96,7 +96,7 @@ Elige Claude, ChatGPT (Codex), Cursor, Copilot… y pulsa un botón: Pyx se conf
 
 **Todo con el teclado**
 
-Atajos para cada acción, paleta de comandos (Ctrl+Mayús+P), selección en columna con el botón central y alineado de tablas (Alt+Mayús+F).
+Un atajo para cada herramienta, todos cambiables, paleta de comandos (Ctrl+Mayús+P), selección en columna con el botón central y alineado de tablas (Alt+Mayús+F).
 
 </td><td valign="top">
 
@@ -107,9 +107,28 @@ Si no tienes Python o LaTeX, Pyx los prepara en su carpeta con un clic, sin toca
 </td></tr>
 <tr><td valign="top">
 
+**Volver atrás en cualquier archivo**
+
+Un historial con la línea del tiempo de todo el proyecto, también los `.sty`, preámbulos y `.bib`: qué cambió, cuándo, lo que había antes y lo que hay ahora. Vuelves a una versión anterior solo en ese archivo.
+
+</td><td valign="top">
+
+**Pestañas en su ventana**
+
+Arrastra una pestaña fuera de Pyx y llévala a otro monitor: es el mismo documento y se compila igual. El PDF sigue a la vista aunque abras un `.sty` o un `.bib`.
+
+</td><td valign="top">
+
+**Un menú Archivo como el de Word**
+
+Documentos recientes con buscador, datos del documento, comparación de versiones y exportar a PDF o Word. Al abrir Pyx sigues donde lo dejaste, o empiezas de cero si lo prefieres.
+
+</td></tr>
+<tr><td valign="top">
+
 **Guardar como Word**
 
-Un botón convierte el documento a `.docx` sin plantillas: toma del PDF página, márgenes, fuentes, colores, numeración de páginas y páginas en blanco. Todos los estilos quedan en el panel de Estilos de Word con su letra y su tamaño, y el interlineado es el exacto de LaTeX. Conserva índices que se actualizan, referencias vivas, ecuaciones editables de Word (también en tablas), tablas centradas con líneas continuas, figuras TikZ a alta resolución y la bibliografía.
+*Archivo → Exportar* convierte el documento a `.docx` sin plantillas: toma del PDF página, márgenes, fuentes, colores, numeración de páginas y páginas en blanco. Todos los estilos quedan en el panel de Estilos de Word con su letra y su tamaño, y el interlineado es el exacto de LaTeX. Conserva índices que se actualizan, referencias vivas, ecuaciones editables de Word (también en tablas), tablas centradas con líneas continuas, figuras TikZ a alta resolución y la bibliografía.
 
 </td><td valign="top">
 
@@ -132,7 +151,7 @@ Pyx incluye una skill para IAs (también [en la web](https://lorgioo.github.io/P
 
 | Sistema | Archivo |
 |---|---|
-| **Windows** 10/11 (64 bits) | [`Pyx_2.8.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
+| **Windows** 10/11 (64 bits) | [`Pyx_2.9.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
 | **Linux** | [`.deb`, `.rpm` o `.AppImage`](https://github.com/LorGIOO/Pyx/releases/latest) |
 
 Si ya tienes Python (Anaconda, python.org…) o LaTeX (MiKTeX, TeX Live), Pyx los usa. Si no, al arrancar ofrece prepararlos. Las versiones nuevas se instalan desde **Configuración → General → Buscar actualizaciones**.
@@ -170,7 +189,7 @@ npm test              # pruebas
 npm run tauri:build   # el instalador
 ```
 
-Requiere Node.js 18+ y Rust. Los instaladores de las tres plataformas los genera GitHub Actions al publicar una etiqueta `v*`.
+Requiere Node.js 18+ y Rust. Los instaladores de Windows y Linux los genera GitHub Actions al publicar una etiqueta `v*`.
 
 ## Licencia
 

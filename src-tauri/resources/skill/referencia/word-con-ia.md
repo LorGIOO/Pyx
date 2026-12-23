@@ -1,7 +1,7 @@
 # Subskill: exportar a Word «a pelo» con una IA
 
 Úsala cuando el usuario quiera que **la IA misma** convierta su documento Pyx/LaTeX a Word
-(`.docx`), sin el botón **Word** de Pyx o además de él: «pásame esto a Word», «hazme el Word
+(`.docx`), sin la exportación a Word de Pyx (*Archivo → Exportar*) o además de él: «pásame esto a Word», «hazme el Word
 tú», «el exportador no lo deja bien, hazlo a mano», «quiero el Word idéntico al PDF».
 El objetivo es siempre el mismo: **un Word que se vea igual que el PDF compilado y que se pueda
 seguir editando** (títulos con estilos, ecuaciones editables, referencias vivas). El PDF es la
@@ -48,7 +48,7 @@ No conviertas nada hasta haber leído el proyecto entero. Haz un inventario:
 
 ## 2. Elige el camino
 
-1. **Primero, el exportador de Pyx** (botón **Word** con «Ayuda de IA»): hace el 90 % y
+1. **Primero, el exportador de Pyx** (*Archivo → Exportar → Word*, con «Ayuda de IA»): hace el 90 % y
    compara solo fórmulas, tablas y bibliografía con el PDF. Si el usuario quiere que lo hagas tú
    sin él, o lo que salió no basta, sigue con el 2.
 2. **Conversión propia**: escribe un script (Python con `python-docx` + `lxml`, o docx.js) que

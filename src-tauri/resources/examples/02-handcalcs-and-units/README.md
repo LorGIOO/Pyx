@@ -13,3 +13,7 @@ A single file showing the most striking side of Pyx for a technical calculation:
 Open `calculation-with-units.pltx` and press **Compile & view**. It uses the libraries
 `handcalcs`, `pint`, `numpy` and `matplotlib`: if your Python lacks any, click the **⚠ Missing**
 notice in the status bar and Pyx installs them.
+
+It is written for handcalcs 1. With version 2 it compiles too, with the same results, but `params`
+does not set the data in columns and the formulas look a little different. To see it as in the
+example PDF: `pip install "handcalcs<2" ipython` in the Pyx terminal.

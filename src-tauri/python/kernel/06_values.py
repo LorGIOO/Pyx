@@ -124,8 +124,19 @@ def _linked_dirs():
 
 
 def _eval_one(code, g):
-    with _USER_CODE:
-        return _check_size(_fmt(eval(code, g, g)))
+    # A function the expression calls reads the namespace itself, not `g`:
+    # while it runs, the names marked with another value hold it there too.
+    was = {n: NS.get(n, _eval_one) for n, v in g.items() if NS.get(n, _eval_one) is not v} if g is not NS else {}
+    NS.update((n, g[n]) for n in was)
+    try:
+        with _USER_CODE:
+            return _check_size(_fmt(eval(code, g, g)))
+    finally:
+        for n, v in was.items():
+            if v is _eval_one:
+                NS.pop(n, None)
+            else:
+                NS[n] = v
 
 
 def _evals(req):

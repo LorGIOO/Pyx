@@ -15,7 +15,7 @@
 // the report) still shows the final value, as before.
 
 import { analyzePython } from '../editor/py-deps.js';
-import { isBuiltin } from '../editor/dep-plan.js';
+import { isBuiltin, readsThrough } from '../editor/dep-plan.js';
 
 /** The mark a scoped expression carries (stripped by the kernel). */
 const SCOPE_TAG = /\s?#@s\d+/g;
@@ -49,10 +49,12 @@ export function scopeExpressions(program, occurrences) {
   for (const v of definers.values()) if (v.length > 1) { multi = true; break; }
   if (!multi) return { scopes, tags, captures };
 
+  // `\py{Mu()}` reads what Mu reads: the b of its chapter, not the last one's.
+  const through = readsThrough(program.map((p) => p.info).filter(Boolean));
   const bySig = new Map();
   for (const occ of occurrences) {
     let reads;
-    try { reads = analyzePython(String(occ.text)).reads; } catch (_) { continue; }
+    try { reads = through(analyzePython(String(occ.text)).reads); } catch (_) { continue; }
     const over = {};
     for (const n of reads) {
       if (isBuiltin(n)) continue;

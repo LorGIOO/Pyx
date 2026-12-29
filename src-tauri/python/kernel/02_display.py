@@ -635,8 +635,8 @@ _MOVED_TO_PYX = {
     "HTML", "Markdown", "Image", "Audio", "Video",
 }
 _REMOVED_HINTS = {
-    "hc": "importa handcalcs: from handcalcs.decorator import handcalc",
-    "handcalc": "importalo: from handcalcs.decorator import handcalc",
+    "hc": "importa handcalcs: from handcalcs import handcalc",
+    "handcalc": "importalo: from handcalcs import handcalc",
     "ureg": "crealo tu: import pint; ureg = pint.UnitRegistry()",
 }
 

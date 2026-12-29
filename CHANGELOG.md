@@ -16,6 +16,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   archivo que escribe otra, al cambiar celdas de sitio y con un `\py{}` que
   modifica datos (`\py{lista.pop()}`). El valor anterior se quedaba hasta
   *Recompilar desde cero*.
+- **`\py{Mu()}` con el dato de otro capítulo**: si dos capítulos dan otro valor
+  a la misma variable (`b = 0.30`, y más adelante `b = 0.40`), una función
+  llamada en el primero usaba el valor del último. Ahora usa el que hay en su
+  sitio, como ya hacía `\py{b}`.
 - **Cuadernos vinculados (`\pynotebook`, `\pyfile`) con números viejos**: con
   Jupyter cerrado, al borrar o cambiar una celda del cuaderno podía seguir
   saliendo el valor que daba la celda anterior, sobre todo al volver a abrir
@@ -91,6 +95,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Cambiado
 
+- **Pyx solo necesita Python**: *Preparar Pyx* instala Python a secas, sin
+  elegir bibliotecas por ti. Las que use un documento las instalas tú, con el
+  botón **Instalar** de la celda que las pide (que ahora también sale con
+  `pd.read_excel` si falta `openpyxl`) o con `pip install` en la terminal. Lo
+  que ya tengas instalado no se toca.
+- **handcalcs 1 o 2, la que tengas**: `%%render` compone el cálculo con
+  cualquiera de las dos, y un documento con `import handcalcs.render` funciona
+  igual con la 2. Con la 2 no hace falta IPython.
 - **Arranque sin parón**: preparar el corrector ortográfico dejaba la ventana
   quieta casi un segundo y ocupaba 50 MB. Ahora tarda unas 14 veces menos y ocupa
   6 MB, con las mismas palabras aceptadas y rechazadas (comprobado con las

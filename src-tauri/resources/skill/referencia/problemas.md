@@ -64,7 +64,7 @@
 | Síntoma | Causa | Solución |
 |---|---|---|
 | `MagicNotRegistered` | Falta `import handcalcs.render` en esta sesión | Ponlo antes (celda previa o líneas previas de la misma celda) |
-| `No module named 'handcalcs.render'` con handcalcs instalado | Es handcalcs 2, que ya no lo tiene | El botón «Instalar» de la celda, o `pip install "handcalcs<2" ipython` |
+| `No module named 'handcalcs'` | Pyx no trae bibliotecas: handcalcs se instala en el Python de cada uno | El botón «Instalar» de la celda, o `pip install handcalcs` |
 | `a` y `= 2` en líneas distintas / «Extra alignment tab» | Un `set_option("math_environment_start", "gathered")` activo | Quitarlo o fijar `"aligned"`; recompilar desde cero (las opciones se reinician) |
 | El bloque no aparece en el PDF | La celda no tiene `%%render`/`%%tex` en su propia línea, o falló | Revisar la celda; Compilar desde cero |
 | No compone un bucle o una función | handcalcs solo compone asignaciones de una línea y condicionales de una línea por rama | Calcula en una celda normal y compón solo el resultado |
@@ -75,7 +75,7 @@
 
 | Síntoma | Solución |
 |---|---|
-| No arranca / «Python no encontrado» | Configuración → Python: elegir el intérprete; la detección automática prefiere uno con numpy |
+| No arranca / «Python no encontrado» | Configuración → Python: elegir el intérprete; la detección automática prefiere el que prepara Pyx y, si no, uno con alguna biblioteca instalada |
 | `ModuleNotFoundError` | `%pip install paquete` en una celda (mismo Python que el kernel) y reiniciar el kernel |
 | Una celda no termina | Botón parar (KeyboardInterrupt, conserva variables); si no surte efecto, la parada forzada que ofrece la app; o Ctrl+Alt+R |
 | Las variables «desaparecen» al compilar | Normal: Compilar empieza desde cero y re-ejecuta todo |

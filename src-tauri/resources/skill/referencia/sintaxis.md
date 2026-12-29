@@ -111,6 +111,8 @@ W = b * h**2 / 6
 %#end
 ```
 
+- Vale handcalcs 1 o 2, la que tenga el Python del usuario (con la 2 basta `import handcalcs`,
+  y `params`, `short`… no hacen nada: usa sus comentarios `# hc: …`).
 - `import handcalcs.render` es **obligatorio**, igual que en Jupyter (si falta: error
   `MagicNotRegistered`). Puede ir en una celda anterior o en líneas **previas** de la misma
   celda (extensión de Pyx: lo que va antes de `%%render` se ejecuta pero no se compone).
@@ -130,7 +132,7 @@ W = b * h**2 / 6
   compilación completa se reinician a sus valores por defecto (o a los guardados con
   `handcalcs.save_config()`): ponlas en una celda del documento si las quieres.
 - Las variables de una celda handcalcs siguen disponibles para `\py{}` y celdas posteriores.
-- Decorador: `from handcalcs.decorator import handcalc`; `@handcalc()` devuelve `(latex, valor)`;
+- Decorador: `from handcalcs import handcalc`; `@handcalc()` devuelve `(latex, valor)`;
   el `latex` se inserta con `\py{…}`.
 
 ## 6. El módulo `pyx`

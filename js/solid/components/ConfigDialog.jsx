@@ -425,8 +425,8 @@ export default function ConfigDialog() {
                   </button>
                 </div>
                 <p class="cfg-hint">
-                  {tr('Crea, con uv, un Python propio de Pyx con numpy, scipy, sympy, pandas, matplotlib, handcalcs y pint, sin tocar el sistema. Pasa a ser el intérprete que usa Pyx.',
-                    'Creates, with uv, Pyx\'s own Python with numpy, scipy, sympy, pandas, matplotlib, handcalcs and pint, without touching the system. It becomes the interpreter Pyx uses.')}
+                  {tr('Crea, con uv, un Python propio de Pyx, sin bibliotecas y sin tocar el sistema. Pasa a ser el intérprete que usa Pyx.',
+                    'Creates, with uv, Pyx\'s own Python, with no library and without touching the system. It becomes the interpreter Pyx uses.')}
                 </p>
               </Show>
 

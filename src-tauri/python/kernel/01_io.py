@@ -652,7 +652,7 @@ def _install_import_hook():
                     _keep_library_changes(before)
                 except Exception:
                     pass
-        if _MAGIC_OWNERS:
+        if _MAGIC_OWNERS or "handcalcs" in sys.modules:
             level = args[3] if len(args) > 3 else kwargs.get("level", 0)
             if not level:
                 _activate_magics(name, args[2] if len(args) > 2 else kwargs.get("fromlist"))

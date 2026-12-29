@@ -36,6 +36,12 @@ describe('el valor del archivo más próximo', () => {
     ]);
   });
 
+  it('una función lee lo de su capítulo, también a través de otra', () => {
+    const p = ['b = 1\ndef area(): return b * 2', 'def Mu(): return area() + 1', 'b = 5'].map((c, i) => ({ key: `c${i}`, info: analyzePython(c) }));
+    const r = scopeExpressions(p, [occ(2, 'Mu()'), occ(3, 'Mu()')]);
+    expect(r.tags.get('doc.pltx').map((t) => [t.start, r.scopes[t.sid]])).toEqual([[200, { b: 'c0' }]]);
+  });
+
   it('sin nombres repetidos no se marca nada', () => {
     const r = scopeExpressions([entry('a::v', ['x']), entry('b::v', ['y'])], [occ(1, 'x + y')]);
     expect(r.tags.size).toBe(0);

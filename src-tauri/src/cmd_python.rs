@@ -12,8 +12,8 @@ pub(crate) async fn install_tectonic(app: tauri::AppHandle) -> Result<String, St
 
 /// Create Pyx's own Python environment with the scientific stack (uv).
 #[tauri::command]
-pub(crate) async fn setup_python(app: tauri::AppHandle, packages: Option<Vec<String>>) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || runtime::setup_python(&setup_say(&app), &packages.unwrap_or_default()))
+pub(crate) async fn setup_python(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || runtime::setup_python(&setup_say(&app)))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -354,6 +354,15 @@ describe.skipIf(!python)('\\pynotebook: resolveNotebook con el kernel real', { t
     runner.nsReset(base);
   });
 
+  it('\\py{Mu()} entre dos celdas que dan otro valor a lo que usa Mu', async () => {
+    const root = join(base, 'cap.pltx');
+    const text = '%#python id=a1\nb = 1\ndef Mu():\n    return b * 10\n%#end\n\\py{Mu()}\n%#python id=a2\nb = 5\n%#end\n\\py{ Mu() }\n\\py{b}\n';
+    const files = await gatherTree(root, text, base, { save: false });
+    const { valueMap } = await runProjectPython({ files, rootPath: root, cwd: base, phase: {}, mine: () => true });
+    expect(Object.values(valueMap).map((v) => v.value).sort()).toEqual(['10', '5', '50']);
+    runner.nsReset(base);
+  });
+
   it.skipIf(!hasIpykernel)('con el cuaderno abierto en Jupyter: sus valores, en vivo', async () => {
     const cf = join(runtime, 'kernel-v3prueba.json');
     const jp = spawn(python, [

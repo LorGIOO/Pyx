@@ -259,6 +259,17 @@ function fnEffects(name, ctx, seen = new Set()) {
   return out;
 }
 
+/** For the cells `infos`: names → those names and what the document's
+ *  functions among them read when they are called. */
+export function readsThrough(infos) {
+  const { fns } = buildContext(infos);
+  return (names) => {
+    const out = new Set(names);
+    for (const n of out) for (const ref of (fns.get(n) || { refs: [] }).refs) out.add(ref); // (a Set visits what it gains)
+    return out;
+  };
+}
+
 const RNG = '@rng';
 const callsRng = (calls) => (calls || []).some((c) => RNG_CALLS.has(c.name));
 

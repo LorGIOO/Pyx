@@ -1,5 +1,5 @@
 // "Preparar Pyx": what a new user needs and does not have, set up with one
-// click — Python with the scientific stack (uv, in Pyx's own folder) and
+// click — Python (uv, in Pyx's own folder; no library comes with it) and
 // LaTeX (Tectonic). Offered once when something is missing, from
 // Configuración at any time, and for a single package when a cell fails with
 // ModuleNotFoundError. The log of what is being done is shown live.
@@ -39,14 +39,13 @@ export function offerSetupIfMissing(env) {
   if (python || latex) openSetup({ python, latex });
 }
 
-// Import name → what to install, where they differ. handcalcs 2 dropped
-// `handcalcs.render`, and version 1 does not bring the IPython it needs.
+// Import name → what to install, where they differ.
 const PYPI = {
   sklearn: 'scikit-learn', cv2: 'opencv-python', PIL: 'pillow', yaml: 'pyyaml', bs4: 'beautifulsoup4',
   skimage: 'scikit-image', Crypto: 'pycryptodome', dateutil: 'python-dateutil', docx: 'python-docx',
   pptx: 'python-pptx', serial: 'pyserial', attr: 'attrs', jwt: 'PyJWT', dotenv: 'python-dotenv',
   fitz: 'pymupdf', OpenGL: 'PyOpenGL', usb: 'pyusb', mpl_toolkits: 'matplotlib', win32com: 'pywin32',
-  handcalcs: ['handcalcs<2', 'ipython'], IPython: 'ipython',
+  IPython: 'ipython',
 };
 
 /** Install one missing library into the kernel's interpreter. */
@@ -63,7 +62,7 @@ async function start() {
       await installTectonic();
     }
     if (w.python) {
-      const py = await setupPython([]);
+      const py = await setupPython();
       await setKernelPython(py);
     } else if (w.packages.length) {
       const py = state.env.python;
@@ -114,8 +113,8 @@ export default function SetupDialog() {
                 <input type="checkbox" checked={w().python} disabled={running() || done()}
                   onChange={(e) => setWant({ ...w(), python: e.currentTarget.checked })} />
                 <span>
-                  <b>Python</b> {t('con numpy, scipy, sympy, pandas, matplotlib, handcalcs y pint', 'with numpy, scipy, sympy, pandas, matplotlib, handcalcs and pint')}
-                  <small>{t('Lo instala uv (≈ 400 MB en disco, unos minutos la primera vez).', 'Installed by uv (≈ 400 MB on disk, a few minutes the first time).')}</small>
+                  <b>Python</b>
+                  <small>{t('Solo Python, sin bibliotecas: las que use cada documento las instalas tú, desde el aviso de la celda o con «pip install» en la terminal.', 'Python alone, with no library: the ones each document uses are yours to install, from the cell\'s notice or with "pip install" in the terminal.')}</small>
                 </span>
               </label>
               <label class="setup-opt">

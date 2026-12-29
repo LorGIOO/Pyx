@@ -373,7 +373,7 @@ export const kernelInterrupt = (hard = false) => invoke('kernel_interrupt', { ha
 export const listPythons = () => invoke('list_pythons');
 // What Pyx sets up by itself (runtime.rs): its own Python (uv) and Tectonic.
 export const installTectonic = () => invoke('install_tectonic');
-export const setupPython = (packages = []) => invoke('setup_python', { packages });
+export const setupPython = () => invoke('setup_python');
 export const installPackages = (python, packages) => invoke('install_packages', { python, packages });
 export const revealInExplorer = (path) => invoke('reveal_in_explorer', { path });
 export const openExternal = (path) => invoke('open_external', { path });

@@ -1,9 +1,9 @@
 //! Tools Pyx can set up by itself, so a new user installs Pyx and nothing else.
 //!
 //! * **Python** — through [uv](https://github.com/astral-sh/uv): uv downloads a
-//!   standalone CPython (python-build-standalone) and creates an environment
-//!   with the scientific stack, all inside Pyx's own data folder. Nothing is
-//!   added to PATH and nothing outside that folder changes.
+//!   standalone CPython (python-build-standalone) and creates an environment,
+//!   with no library, inside Pyx's own data folder. Nothing is added to PATH
+//!   and nothing outside that folder changes.
 //! * **LaTeX** — [Tectonic](https://tectonic-typesetting.github.io/): one
 //!   program that downloads the packages each document needs on first use.
 //! * **Packages** — `uv pip install` into the interpreter the kernel runs, for
@@ -143,17 +143,6 @@ pub fn env_python() -> Option<PathBuf> {
     };
     p.exists().then_some(p)
 }
-
-/// The packages Pyx's environment starts with: what a calculation report uses.
-pub const DEFAULT_PACKAGES: &[&str] = &[
-    "numpy", "scipy", "sympy", "pandas", "matplotlib", "openpyxl", "pint", "jedi",
-    // handcalcs 2 dropped `import handcalcs.render`, which every document uses.
-    "handcalcs<2",
-    // handcalcs' %%render and %%tex are IPython magics: without IPython they cannot exist.
-    "ipython",
-    // pandas' to_latex (pyx.tex / pyx.tabletex on a DataFrame) goes through jinja2.
-    "jinja2",
-];
 
 const TECTONIC: &str = "0.15.0";
 
@@ -319,9 +308,10 @@ fn uv_command(uv: &Path) -> Command {
     c
 }
 
-/// Create Pyx's Python environment (standalone CPython + `packages`).
+/// Create Pyx's Python environment: a standalone CPython with pip and no
+/// library — which ones a document uses is the user's choice.
 /// Returns the environment's interpreter.
-pub fn setup_python(app: Say, packages: &[String]) -> Result<String, String> {
+pub fn setup_python(app: Say) -> Result<String, String> {
     let uv = ensure_uv(app)?;
     let env = env_dir();
     if env_python().is_none() {
@@ -329,14 +319,6 @@ pub fn setup_python(app: Say, packages: &[String]) -> Result<String, String> {
         run(app, uv_command(&uv).args(["venv", "--python", "3.12", "--managed-python", "--seed"]).arg(&env))?;
     }
     let py = env_python().ok_or("No se creó el entorno de Python.")?;
-    let mut pkgs: Vec<String> = DEFAULT_PACKAGES.iter().map(|s| s.to_string()).collect();
-    for p in packages {
-        if !pkgs.contains(p) {
-            pkgs.push(p.clone());
-        }
-    }
-    say(app, format!("Instalando {}…", pkgs.join(", ")));
-    run(app, uv_command(&uv).args(["pip", "install", "--python"]).arg(&py).args(&pkgs))?;
     say(app, "Python listo.");
     Ok(py.to_string_lossy().to_string())
 }

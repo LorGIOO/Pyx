@@ -27,6 +27,12 @@ def _reset_library_state():
             g._config.update(fresh)
         except Exception:
             pass
+    g = sys.modules.get("handcalcs.config")  # version 2
+    if g is not None:
+        try:
+            g._config = g._load_config()
+        except Exception:
+            pass
     h = sys.modules.get("handcalcs.handcalcs")
     if h is not None and "dec_sep" in vars(h.LatexRenderer):
         try:

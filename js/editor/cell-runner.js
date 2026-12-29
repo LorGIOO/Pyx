@@ -187,7 +187,7 @@ export async function ensureKernel() {
   state.kernelStatus = 'starting';
   try {
     // Honor the user's chosen interpreter (Python tab) on first start; empty =
-    // automatic detection (prefers an interpreter with numpy).
+    // automatic detection (kernel.rs find_python).
     const path = general.pythonPath;
     const res = path ? await kernelSetPython(path) : await kernelStart();
     if (res && res.python) state.env.python = res.python;

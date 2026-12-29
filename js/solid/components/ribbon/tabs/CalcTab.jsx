@@ -48,7 +48,7 @@ export default function CalcTab() {
         AUTO(),
         ...list.map((p) => ({
           label: `Python ${p.version}`,
-          sym: p.has_numpy ? '🐍' : '∅',
+          sym: p.has_packages ? '🐍' : '∅',
           hint: p.exe,
           exe: p.exe,
         })),

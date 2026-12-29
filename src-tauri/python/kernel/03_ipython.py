@@ -35,11 +35,43 @@ def _activate_magics(name, fromlist):
     names = _MAGIC_OWNERS.get(name)
     if names:
         _MAGICS_ACTIVE.update(names)
+    # Version 2 registers its magic only if IPython is there; Pyx does not need it.
+    if name.split(".")[0] == "handcalcs" and _handcalcs2():
+        _MAGICS_ACTIVE.update(("render", "tex"))
     for f in fromlist or ():
         if isinstance(f, str):
             names = _MAGIC_OWNERS.get(name + "." + f)
             if names:
                 _MAGICS_ACTIVE.update(names)
+
+
+class _HandcalcsRender:
+    """`import handcalcs.render`, which version 2 dropped (`import handcalcs`
+    is enough there): the document keeps working with the version there is.
+    Asked last, once Python has not found the module."""
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name == "handcalcs.render" and _handcalcs2():
+            from importlib.machinery import ModuleSpec
+            return ModuleSpec(name, _HandcalcsRender)
+        return None
+
+    @staticmethod
+    def create_module(spec):
+        return None
+
+    @staticmethod
+    def exec_module(module):
+        pass
+
+
+sys.meta_path.append(_HandcalcsRender)
+
+
+def _handcalcs2():
+    """The document's handcalcs, when it is version 2 or later."""
+    h = sys.modules.get("handcalcs")
+    return h if hasattr(h, "HandCalcs") else None
 
 
 def _magic_registered(name):
@@ -528,6 +560,8 @@ def _render_handcalcs(magic):
             "magia en esta sesion. Anade `import handcalcs.render` (igual que en "
             "Jupyter) en una celda anterior o al principio de esta."
         )
+    if _handcalcs2():
+        return _render_handcalcs2(magic, filename)
     _hand = sys.modules.get("handcalcs.handcalcs")
     if _hand is None:
         import handcalcs.handcalcs as _hand  # part of the library already loaded
@@ -577,6 +611,56 @@ def _render_handcalcs(magic):
         raise
 
 
+def _render_handcalcs2(magic, filename):
+    """The same with handcalcs 2, through its own renderer: only what goes
+    around a formula changes (`\\[…\\]`, as version 1 writes it: what the
+    editor, the PDF and Word already show), and no `\\resizebox` box."""
+    from handcalcs.parsing import line_values, sympy_substitution
+    from handcalcs.renderers.latex import LatexRenderer
+
+    if "=" in magic["args"]:
+        raise ValueError("Pyx no admite argumentos con «=» en %%render: "
+                         "escribe los valores en la celda")
+
+    class Renderer(LatexRenderer):
+        name = None  # not one more for the document to choose
+        MATH_OPEN = "\\[\n\\begin{aligned}"
+        MATH_CLOSE = "\\end{aligned}\n\\]"
+        MATH_SKIP = FIT_DEFINITION = ""
+
+        def math_group(self, rows):
+            return "%s\n%s\n%s" % (self.MATH_OPEN, self.ROW_SEP.join(rows), self.MATH_CLOSE)
+
+        def paragraph(self, text):
+            return text if text.startswith("\\[") else super().paragraph(text)
+
+    # Padded so that its line numbers are the cell's.
+    src = "\n" * (magic.get("magic_idx", 0) + 1) + textwrap.dedent(magic["calc"])
+    if not src.strip():
+        return None
+    codes = set()
+
+    def run(chunk):
+        tree = compile(chunk, filename, "exec", ast.PyCF_ONLY_AST | _FLAGS)
+        _scan_for_patches(tree)
+        co = compile(tree, filename, "exec", _FLAGS)
+        codes.add(co)
+        _exec_code(co)
+        return True
+
+    # What each line was worth when it ran (`x = x + 1` shows both).
+    values = line_values.LineValues(src)
+    with line_values.recording(values, lambda frame: frame.f_code in codes):
+        if sympy_substitution.has_sympy_commands(src):
+            src = sympy_substitution.run_staged(
+                src, NS, run, lambda s: values.add_names(s.line, s.names))
+        else:
+            run(src)
+    # Imports run, but are not part of the calculation.
+    body = "\n".join("" if ln.strip().startswith(("import ", "from ")) else ln for ln in src.split("\n"))
+    return _handcalcs2().HandCalcs(Renderer()).render_run(body, NS, values).strip() or None
+
+
 def _run_magic_cell(kind, line, cell):
     """get_ipython().run_cell_magic('render', '', '...') — what `jupyter
     nbconvert --to script` writes for every %%render cell: run it for real."""
@@ -600,8 +684,10 @@ def _run_magic_cell(kind, line, cell):
 
 def _latex_display(latex):
     """A handcalcs result, as a display entry the app renders itself (the app
-    bundles KaTeX; see js/editor/math-render.js)."""
-    return {"kind": "latex", "data": latex}
+    bundles KaTeX; see js/editor/math-render.js). The text version 2 puts
+    between the formulas goes without its page commands."""
+    text = re.sub(r"\\noindent |\\(?:begin|end)\{list\}(?:\{\}\{.*\}\\item\[\])?|\\vspace\{[^}]*\}|\\newpage\b", "", latex)
+    return {"kind": "latex", "data": re.sub(r"\\(?:sub)*(?:section|paragraph)\*\{(.*)\}", r"\1", text)}
 
 
 def _capture_images():
@@ -757,15 +843,16 @@ def _format_cell_tb(exc):
     info = {"type": type(exc).__name__, "msg": msg, "line": line,
             "frames": frames, "syntax": syntax}
     # A missing library: the app offers to install it ("Instalar …").
-    if isinstance(exc, ModuleNotFoundError) and getattr(exc, "name", None):
-        info["module"] = exc.name.split(".")[0]
-    # handcalcs, two ways to be there and not work: version 2 has no `render`
-    # any more, and version 1 takes IPython for granted (a bare NameError).
-    if getattr(exc, "name", None) == "handcalcs.render":
-        info["msg"] = msg + " — handcalcs 2 ya no lo tiene: instala la versión 1"
-    elif isinstance(exc, NameError) and any(
+    # (pandas' "`Import openpyxl` failed" has it one step behind.)
+    lost = exc
+    if isinstance(exc, ImportError) and not isinstance(exc, ModuleNotFoundError):
+        lost = exc.__cause__ or exc.__context__
+    if isinstance(lost, ModuleNotFoundError) and getattr(lost, "name", None):
+        info["module"] = lost.name.split(".")[0]
+    # handcalcs 1 takes IPython for granted (a bare NameError).
+    if isinstance(exc, NameError) and any(
             f.filename.replace("\\", "/").endswith("handcalcs/render.py") for f in tbe.stack):
-        info["module"] = "handcalcs"
+        info["module"] = "IPython"
         info["msg"] = "a handcalcs le falta IPython para componer los cálculos"
     return text, info
 

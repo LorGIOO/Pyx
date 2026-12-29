@@ -150,13 +150,13 @@ pub struct PyProbe {
     pub exe: String,
     /// Interpreter version (e.g. "3.13.7").
     pub version: String,
-    /// Whether `import numpy` succeeds — our proxy for "has the scientific
-    /// stack". Used to prefer a real environment over an empty one.
-    pub has_numpy: bool,
+    /// Whether any library is installed: a real environment is preferred over
+    /// an empty one.
+    pub has_packages: bool,
 }
 
 /// Probe a candidate interpreter. Returns `None` if it is NOT a genuine, usable
-/// Python; otherwise its real `sys.executable` and whether numpy imports.
+/// Python; otherwise its real `sys.executable` and whether it has libraries.
 ///
 /// Two Windows traps this avoids:
 ///   * The Microsoft Store "App execution alias" `python.exe` prints a
@@ -166,13 +166,15 @@ pub struct PyProbe {
 ///     reaches the code, so it is rejected.
 ///   * An empty project `.venv` (e.g. one that happens to be first on PATH when
 ///     the app is launched from an activated shell) is a real interpreter but
-///     has no packages. We report `has_numpy` so `find_python` can prefer an
-///     interpreter that can actually do scientific work.
+///     has no packages. We report `has_packages` (anything beyond pip) so
+///     `find_python` can prefer an interpreter somebody uses.
 fn probe_python(cmd: &std::path::Path) -> Option<PyProbe> {
-    // Print PYX_OK<exe>|<version> on one line, then NUMPY only if numpy imports.
+    // Print PYX_OK<exe>|<version> on one line, then PYX_PKGS if any library is installed.
     let code = "import sys\n\
                 sys.stdout.write('PYX_OK' + sys.executable + '|' + sys.version.split()[0] + '\\n')\n\
-                try:\n import numpy\n sys.stdout.write('NUMPY')\n\
+                try:\n from importlib.metadata import distributions\n\
+                \x20if any((d.metadata['Name'] or '').lower() not in ('pip', 'setuptools', 'wheel', '') for d in distributions()):\n\
+                \x20 sys.stdout.write('PYX_PKGS')\n\
                 except Exception:\n pass\n";
     let mut c = Command::new(cmd);
     c.arg("-c")
@@ -195,7 +197,7 @@ fn probe_python(cmd: &std::path::Path) -> Option<PyProbe> {
     if exe.is_empty() {
         return None;
     }
-    Some(PyProbe { exe, version, has_numpy: s.contains("NUMPY") })
+    Some(PyProbe { exe, version, has_packages: s.contains("PYX_PKGS") })
 }
 
 /// Candidate interpreters to probe, in priority order: PATH names first
@@ -205,8 +207,7 @@ fn probe_python(cmd: &std::path::Path) -> Option<PyProbe> {
 /// `list_interpreters` so the discovery logic lives in ONE place.
 fn candidate_pythons() -> Vec<std::path::PathBuf> {
     let mut cands: Vec<std::path::PathBuf> = Vec::new();
-    // The environment Pyx prepared itself (runtime.rs) comes first: the user
-    // asked for it, and it has the scientific stack by construction.
+    // The environment Pyx prepared itself (runtime.rs) comes first: the user asked for it.
     if let Some(p) = crate::runtime::env_python() {
         cands.push(p);
     }
@@ -250,15 +251,16 @@ fn candidate_pythons() -> Vec<std::path::PathBuf> {
     cands
 }
 
-/// Find a Python interpreter. PREFERS one that has numpy, so an empty `.venv`
-/// sitting first on PATH is skipped in favour of a real scientific environment;
-/// if none has numpy, the first interpreter that runs is used (pure Python still
-/// works). Always returns an absolute path, and never the Store stub.
+/// Find a Python interpreter: the one Pyx prepared, if there is one, else the
+/// first with a library installed, so an empty `.venv` sitting first on PATH is
+/// skipped in favour of the Python the user works with; if none has any, the
+/// first that runs (Pyx itself needs nothing but Python). Always returns an absolute path, and never the Store stub.
 pub fn find_python() -> Option<String> {
+    let own = crate::runtime::env_python();
     let mut fallback: Option<String> = None;
     for cand in candidate_pythons() {
         if let Some(p) = probe_python(&cand) {
-            if p.has_numpy {
+            if p.has_packages || Some(&cand) == own.as_ref() {
                 return Some(p.exe);
             }
             if fallback.is_none() {
@@ -270,7 +272,7 @@ pub fn find_python() -> Option<String> {
 }
 
 /// The interpreter to launch: the user's override if set and it exists, else
-/// the autodetected one (prefers an interpreter with numpy).
+/// the autodetected one (find_python).
 fn chosen_python() -> Option<String> {
     if let Ok(g) = py_override().lock() {
         if let Some(p) = g.clone() {

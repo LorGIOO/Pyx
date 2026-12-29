@@ -163,6 +163,8 @@ Cada acción de la app tiene atajo editable en Configuración → Atajos (2.6); 
 
 ## Requisitos
 
-Python 3 en el PATH (o elegido en Configuración → Python; la detección automática prefiere uno
-con numpy) y una distribución LaTeX con xelatex (MiKTeX en Windows). Paquetes habituales:
+Python 3 en el PATH (o elegido en Configuración → Python; la detección automática prefiere el que
+prepara Pyx y, si no, uno con alguna biblioteca) y una distribución LaTeX con xelatex (MiKTeX en
+Windows). Pyx no trae ni necesita ninguna biblioteca de Python: las que use el documento las
+instala el usuario. Habituales en cálculo:
 `pip install numpy scipy matplotlib pandas sympy pint handcalcs openpyxl jinja2`.

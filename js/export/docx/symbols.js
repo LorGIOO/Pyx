@@ -6,7 +6,7 @@ export const SYMBOLS = {
   textless: '<', textgreater: '>', textbullet: '•', textperiodcentered: '·', textendash: '–', textemdash: '—',
   textquoteleft: '‘', textquoteright: '’', textquotedblleft: '“', textquotedblright: '”', guillemotleft: '«', guillemotright: '»',
   guillemetleft: '«', guillemetright: '»', quotedblbase: '„', quotesinglbase: '‚', textexclamdown: '¡', textquestiondown: '¿',
-  S: '§', P: '¶', dag: '†', ddag: '‡', textdagger: '†', textdaggerdbl: '‡', copyright: '©', textcopyright: '©',
+  star: '⋆', ast: '∗', bullet: '•', S: '§', P: '¶', dag: '†', ddag: '‡', textdagger: '†', textdaggerdbl: '‡', copyright: '©', textcopyright: '©',
   textregistered: '®', texttrademark: '™', pounds: '£', textsterling: '£', euro: '€', texteuro: '€', EUR: '€', textyen: '¥',
   textdollar: '$', textcent: '¢', textdegree: '°', degree: '°', textcelsius: '°C', celsius: '°C', textmu: 'µ', textohm: 'Ω',
   textpm: '±', texttimes: '×', textdiv: '÷', textminus: '−', checkmark: '✓', textonehalf: '½', textonequarter: '¼',

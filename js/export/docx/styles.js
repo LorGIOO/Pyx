@@ -193,8 +193,9 @@ export function buildStyles(conv, pdf) {
   add('Bibliography', 'Bibliography', { p: { jc: 'both', spacing: { after: conv.para.parskip || pitch / 4, line: pitch, rule: 'atLeast' }, ind: { firstLine: 0 } }, ui: 37 });
   const mc = M('code');
   const codeSize = mc?.size || body.size * 0.9;
+  const mid = [...(conv.codeSpace || [])].sort((a, b) => a - b)[(conv.codeSpace?.length || 0) >> 1], codeSpace = Math.abs(mid) > 0.1 && Math.abs(mid) < 2 ? { spacing: mid } : {};
   const codeLine = [...(conv.codePitch || [])].sort((a, b) => a - b)[(conv.codePitch?.length || 0) >> 1];
-  add('Code', 'Code', { f: { font: mc?.family || conv.faces.mono, size: codeSize }, p: { jc: 'left', spacing: { before: 0, after: 0, line: codeLine || codeSize * 1.2, rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
+  add('Code', 'Code', { f: { font: mc?.family || conv.faces.mono, size: codeSize, ...codeSpace }, p: { jc: 'left', spacing: { before: 0, after: 0, line: codeLine || codeSize * 1.2, rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Quote', 'Quote', { p: { jc: 'both', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { left: 25, right: 25, firstLine: 0 } }, ui: 29 });
   add('TableText', 'Table Text', { p: { jc: 'left', spacing: { before: 0, after: 0, line: conv.linePitch(body.size, 1), rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Equation', 'Equation', { p: { jc: 'center', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { firstLine: 0 } }, custom: true });

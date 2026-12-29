@@ -14,8 +14,11 @@ function moveFloats(conv, find) {
   for (const id of new Set(body.map((b) => b.float).filter(Boolean))) {
     const group = order.filter((o) => o.b.float === id);
     const cap = group.map((o) => (/Caption$/.test(o.b.style || '') ? conv.pdf.find(blocksText([o.b]), { move: false }) : null)).find(Boolean);
-    const first = order.indexOf(group[0]);
+    let first = order.indexOf(group[0]);
     if (!cap || group.some((o, k) => order[first + k] !== o)) continue;
+    // (one across both columns moves with the columns it closes and opens)
+    const seam = (o) => o?.b.t === 'sect' && !('landscape' in o.b);
+    if (seam(order[first - 1]) && seam(order[first + group.length])) { group.push(order[first + group.length]); group.unshift(order[--first]); }
     // (what the float's first line is: its table's, or the caption's own)
     const r = group.map((o) => o.b.region).find((x) => x && x.page === cap.line.page && x.y0 < cap.line.y);
     const lines = r ? conv.pdf.lines.filter((l) => l.page === r.page && l.y >= r.y0 && l.y <= r.y1 && l.x0 >= r.x0 - 2) : [];
@@ -154,8 +157,17 @@ export function settle(conv, pdf, styles) {
    *  one block of code share theirs: Word draws it once, around them all). */
   const edge = (b, side, other) => { const e = b?.pPr?.border?.[side]; return !e || ORNAMENT(b) || JSON.stringify(b.pPr.border) === JSON.stringify(other?.pPr?.border) ? 0 : (e.space ?? 1) + (e.width || 0.4); };
 
-  let from = 0;
+  /** A page left empty so that a chapter opens on the right-hand one. */
+  const empty = (n) => { const p = pdf.pages[n - 1]; return !p.art?.length && p.lines.every((l) => l.y < g.top || l.y > p.h - g.bottom + 3 || pdf.isHeader(l)); };
+  const blanks = [];
+  let from = 0, seen = 0; // (seen: the page of the last block found)
   walk(body, null);
+  for (const b of blanks.reverse()) {
+    let i = body.indexOf(b);
+    if (body[i - 1]?.t === 'sect') i--;
+    body.splice(i, 0, { t: 'p', style: 'Normal', blank: true, keep: true, pPr: { pageBreakBefore: true }, runs: [] });
+    for (const p of conv.parts || []) for (const k of ['from', 'to']) if (p[k] > i) p[k]++;
+  }
 
   /** Each block of a list (the document's, or a box's) after the one before. */
   function walk(list, start) {
@@ -164,9 +176,11 @@ export function settle(conv, pdf, styles) {
   list.forEach((b, i) => {
     // (an empty line kept between two tables is as high as the room there)
     if (b.t === 'p' && !b.runs.length && b.pPr?.spacing?.rule === 'exact' && !b.pPr.border && last && list[i + 1]?.t === 'table') { filler = b; return; }
+    if (b.wrap) return; // (beside the text: the lines go on as if it were not there)
     const prev = last, room = filler;
     last = filler = null;
-    if (b.t === 'sect') return;
+    // (columns that begin or end keep the page: what was before still counts)
+    if (b.t === 'sect') { if (!('landscape' in b)) last = prev && { ...prev, crossed: true }; return; }
     let here = null; // { page, top, bottom?, line? }
     const h = find(b, from);
     const image = b.t === 'p' && !h && b.runs.filter((r) => r.t === 'img').length === 1 && b.runs.every((r) => r.t === 'img' || (r.t === 'text' && !r.text.trim())) && b.runs.find((r) => r.t === 'img' && !r.page);
@@ -200,6 +214,8 @@ export function settle(conv, pdf, styles) {
       if (r) here = { page: r.page, top: r.y0, bottom: r.y1 + (conv.bodySize || 10) * 0.25, y: r.y1 };
     }
     if (!here) return;
+    if (list === body && b.t === 'p' && seen && here.page === seen + 2 && breaks(b) && empty(seen + 1)) blanks.push(b);
+    seen = here.page;
     last = { ...here, b };
     const set = (x, v) => { x.pPr.spacing = { ...(x.pPr.spacing || {}), ...v }; };
     if (!prev || prev.page !== here.page) {
@@ -215,11 +231,12 @@ export function settle(conv, pdf, styles) {
       if (!pdf.pages[here.page - 1]?.turned) fit(here.top - g.top, null);
       return;
     }
-    let bottom = prev.bottom;
+    let bottom = prev.crossed && here.line ? undefined : prev.bottom;
     if (bottom === undefined && ruled.has(prev.b)) bottom = ruled.get(prev.b);
     if (bottom === undefined) {
       // where the paragraph before ends: its last line
-      const end = pdf.lines.findLast((l) => l.page === here.page && l.i >= prev.line.i && l.y < (here.line ? here.line.y - 1 : here.top + 2) && l.size > prev.line.size * 0.8 && (!here.line || l.i < here.line.i) && l.col === prev.line.col);
+      const end = prev.crossed && here.line ? pdf.lines.filter((l) => l.page === here.page && l.i < here.line.i && l.y < here.line.y - 1 && !pdf.isHeader(l)).sort((x, z) => x.y - z.y).at(-1)
+        : pdf.lines.findLast((l) => l.page === here.page && l.i >= prev.line.i && l.y < (here.line ? here.line.y - 1 : here.top + 2) && l.size > prev.line.size * 0.8 && (!here.line || l.i < here.line.i) && l.col === prev.line.col);
       if (!end) return;
       bottom = end.y + prev.L * 0.2;
     }
@@ -231,7 +248,7 @@ export function settle(conv, pdf, styles) {
       gap -= edge(b, 'top', a) + (a ? edge(a, 'bottom', b) : 0);
       const after = a && a.t === 'p' ? eff(a, 'after') : 0;
       // (Word keeps the whole line inside the page's text, TeX only its baseline)
-      if (here.line) gap -= Math.max(0, here.line.y + here.L * 0.2 + 6 - (g.h - g.bottom));
+      if (here.line) gap -= Math.max(0, here.line.y + here.L * (0.2 + (b.runs || []).filter((r) => r.t === 'br').length) + 6 - (g.h - g.bottom));
       if (b.t !== 'p') { if (a && a.t === 'p' && Math.abs(gap - after) > 1) set(a, { after: Math.max(0, gap) }); return; }
       const before = eff(b, 'before'), same = Math.abs(gap - after - before) <= 1;
       // Word takes the larger of two spaces that meet, or their sum, as the

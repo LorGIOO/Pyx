@@ -6,6 +6,10 @@ import { splitRows } from '../js/export/docx/reader.js';
 import { Macros } from '../js/export/docx/macros.js';
 import { Src } from '../js/export/docx/reader.js';
 import { tableCheck } from '../js/export/docx/review-check.js';
+import { physics } from '../js/export/docx/physics.js';
+import { latexToOmml } from '../js/export/docx/math.js';
+import { joinAccents } from '../js/export/docx/pdf-probe.js';
+import { parseContents } from '../js/export/docx/aux-file.js';
 import { improveWithAi, parseDefinitions, parseFixes } from '../js/export/word-ai.js';
 
 /** Read one file out of a .zip (stored or deflated entries). */
@@ -452,5 +456,67 @@ describe('exportador a Word: ayuda de la IA', () => {
     const { r } = await doc();
     const c = new AbortController();
     await expect(improveWithAi(r, { signal: c.signal, ask: async () => { c.abort(); return ''; } })).rejects.toMatchObject({ cancelled: true });
+  });
+});
+
+describe('exportador a Word: clases y paquetes con órdenes propias', () => {
+  it('una carta, un examen y un currículum no pierden texto', async () => {
+    const doc = (cls, body, pre = '') => ({ '/w/doc.tex': `\\documentclass{${cls}}\n${pre}\n\\begin{document}\n${body}\n\\end{document}\n` });
+    const carta = await project(doc('letter', '\\begin{letter}{Ayuntamiento}\\opening{Estimados:}Va el informe.\\closing{Atentamente,}\\cc{Archivo}\\end{letter}', '\\signature{Ana Ruiz}'));
+    for (const t of ['Ayuntamiento', 'Estimados:', 'Va el informe.', 'Atentamente,', 'Ana Ruiz', 'Archivo']) expect(carta.text).toContain(t);
+    const examen = await project(doc('exam', '\\begin{questions}\\question[2] Fuerza\\begin{choices}\\choice Julio\\CorrectChoice Newton\\end{choices}\\question Peso\\begin{parts}\\part[1] Masa\\end{parts}\\end{questions}', '\\pointname{ puntos}'));
+    expect(examen.text).toContain('(2 puntos) Fuerza');
+    expect(examen.text).toContain('(1 puntos) Masa');
+    expect(examen.text).toMatch(/Julio.*Newton/);
+    const cv = await project(doc('moderncv', '\\makecvtitle\\section{Trabajo}\\cventry{2015}{Jefa}{Lorem}{Tenerife}{}{Obras.}\\cvitem{Idioma}{Inglés}', '\\name{Ana}{Ruiz}'));
+    for (const t of ['Ana Ruiz', '2015', 'Jefa', 'Lorem, Tenerife', 'Obras.', 'Inglés']) expect(cv.text).toContain(t);
+    for (const x of [carta, examen, cv]) expect(x.r.unknown).toEqual([]);
+  });
+
+  it('las abreviaturas de physics se escriben enteras', () => {
+    expect(physics('\\norm{T}+\\abs{x}')).toBe('\\left\\lVert T\\right\\rVert +\\left|x\\right|');
+    expect(physics('\\dv[2]{y}{x}')).toBe('\\frac{\\mathrm{d}^{2}y}{\\mathrm{d}x^{2}}');
+    expect(physics('\\qty(a)\\qty{5}{m}')).toBe('\\left(a\\right)\\qty{5}{m}');
+  });
+
+  it('el texto dentro de una fórmula cumple el esquema de Word', () => {
+    expect(latexToOmml('x\\text{ si }y')).toMatch(/<m:rPr><m:nor\/><\/m:rPr>/);
+    expect(latexToOmml('\\xrightarrow[n]{}')).not.toMatch(/<m:lim><\/m:lim>/);
+  });
+
+  it('una figura con texto alrededor sigue teniéndolo', async () => {
+    const { xml } = await project(article('\\begin{wrapfigure}{r}{5cm}Dibujo\\caption{Uno}\\end{wrapfigure}\nTexto que rodea.', '\\usepackage{wrapfig}'));
+    expect(xml).toMatch(/<w:tblpPr[^>]*w:tblpXSpec="right"/);
+  });
+});
+
+describe('exportador a Word: lo que se lee del PDF y del .aux', () => {
+  it('los acentos sueltos de un documento sin T1 vuelven a su letra', () => {
+    const it2 = (str, x, w) => ({ str, x, y: 10, w, size: 10, ems: null });
+    const items = [it2('Direcci´', 0, 40), it2('on', 34, 10), it2('Espa˜na', 60, 40), it2('´', 110, 5), it2('ı', 111, 3)];
+    joinAccents(items);
+    expect(items.map((i) => i.str)).toEqual(['Direcci', 'ón', 'España', 'í']);
+  });
+
+  it('un índice con la página en una orden de babel', () => {
+    const [e] = parseContents('\\contentsline {section}{\\numberline {1}Uno}{\\es@scroman {iii}}{}');
+    expect(e.num).toBe('1');
+    expect(e.page).toBe('iii');
+  });
+});
+
+describe('exportador a Word: documentos rotos', () => {
+  it('una orden redefinida con su copia guardada no lo cuelga', async () => {
+    const { text } = await project(article('\\textbf{Hola}', '\\let\\viejo\\textbf\\renewcommand{\\textbf}[1]{\\viejo{#1}!}'));
+    expect(text).toContain('Hola!');
+  });
+
+  it('vacío, a medias o cortado en cualquier sitio: sale un .docx', async () => {
+    const full = '\\section{Uno}\\begin{itemize}\\item a $x^2$\\item[b] c\\end{itemize}\\begin{table}\\caption{T}\\begin{tabular}{|l|p{2cm}|}a&b\\\\\\hline\\multicolumn{2}{c}{z}\\end{tabular}\\end{table}\\begin{align}a&=b\\\\c&=\\frac{1}{2}\\end{align}\\footnote{n}\\verb|x|';
+    const cuts = ['', '\\', '{', '}}}', '$', '\\begin{', ...Array.from({ length: 40 }, (_, i) => full.slice(0, (i * 7) % full.length)), ...Array.from({ length: 40 }, (_, i) => full.slice((i * 11) % full.length))];
+    for (const c of cuts) {
+      const { xml } = await project(article(c));
+      expect(xml, c).toMatch(/<\/w:document>$/);
+    }
   });
 });

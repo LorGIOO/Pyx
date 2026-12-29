@@ -25,7 +25,9 @@ const VARIANT = {
 /** A run of math text. sty: p(lain) b i bi; scr: script family; nor: normal text. */
 function run(text, { sty = null, scr = null, nor = false } = {}) {
   if (!text) return '';
-  const pr = [nor ? '<m:nor/>' : '', scr ? `<m:scr m:val="${scr}"/>` : '', sty ? `<m:sty m:val="${sty}"/>` : ''].join('');
+  // (a normal text takes no style of formula: its bold and italic are the letter's own)
+  if (nor) return `<m:r><m:rPr><m:nor/></m:rPr>${/^(b|i|bi)$/.test(sty || '') ? `<w:rPr>${/b/.test(sty) ? '<w:b/>' : ''}${/i/.test(sty) ? '<w:i/>' : ''}</w:rPr>` : ''}<m:t xml:space="preserve">${esc(text)}</m:t></m:r>`;
+  const pr = [scr ? `<m:scr m:val="${scr}"/>` : '', sty ? `<m:sty m:val="${sty}"/>` : ''].join('');
   return `<m:r>${pr ? `<m:rPr>${pr}</m:rPr>` : ''}<m:t xml:space="preserve">${esc(text)}</m:t></m:r>`;
 }
 
@@ -108,7 +110,7 @@ function conv(n, ctx, fname = false) {
           if (c.tag === 'mo' && c.attrs.fence === 'true') parts.push([]); else parts[parts.length - 1].push(c);
         }
         const sep = inner.find((c) => c.tag === 'mo' && c.attrs.fence === 'true');
-        const beg = textOf(first), end = textOf(last);
+        const bar = (s) => s.replace(/∣/g, '|').replace(/∥/g, '‖'), beg = bar(textOf(first)), end = bar(textOf(last));
         // binom: (mfrac linethickness=0) → the fraction keeps no bar
         return `<m:d><m:dPr><m:begChr m:val="${esc(beg)}"/>${sep ? `<m:sepChr m:val="${esc(textOf(sep))}"/>` : ''}<m:endChr m:val="${esc(end)}"/><m:grow m:val="1"/></m:dPr>${parts.map((p) => e(convertChildren(p, ctx))).join('')}</m:d>`;
       }
@@ -160,6 +162,7 @@ function conv(n, ctx, fname = false) {
       const mark = k[1];
       const mt = mark && mark.tag === 'mo' ? textOf(mark).trim() : '';
       const body = conv(k[0], ctx);
+      if (mark && !textOf(mark).replace(/[\s\u200b\u2061]/g, '')) return body; // (an empty one: Word would print a box)
       if (mt && /^[‾¯_―─]$/.test(mt)) return `<m:bar><m:barPr><m:pos m:val="${over ? 'top' : 'bot'}"/></m:barPr>${e(body)}</m:bar>`;
       if (mt && /^[⏞⏟⏜⏝⎴⎵]$/.test(mt)) return `<m:groupChr><m:groupChrPr><m:chr m:val="${mt}"/><m:pos m:val="${over ? 'top' : 'bot'}"/><m:vertJc m:val="${over ? 'bot' : 'top'}"/></m:groupChrPr>${e(body)}</m:groupChr>`;
       if (over && mt && (n.attrs.accent === 'true' || mt.length === 1) && /^[\^ˆ~˜˙¨ˊˋ˘ˇ→←⃗.´`]$/.test(mt)) {
@@ -174,6 +177,7 @@ function conv(n, ctx, fname = false) {
         : `<m:limLow>${e(body)}<m:lim>${conv(mark, ctx)}</m:lim></m:limLow>`;
     }
     case 'munderover':
+      for (const x of [1, 2]) if (!textOf(k[x]).replace(/[\s\u200b\u2061]/g, '')) return conv({ ...n, tag: x === 1 ? 'mover' : 'munder', children: [k[0], k[3 - x]] }, ctx);
       return `<m:limUpp>${e(`<m:limLow>${e(conv(k[0], ctx))}<m:lim>${conv(k[1], ctx)}</m:lim></m:limLow>`)}<m:lim>${conv(k[2], ctx)}</m:lim></m:limUpp>`;
     case 'menclose': {
       const notes = (n.attrs.notation || '').split(/\s+/);

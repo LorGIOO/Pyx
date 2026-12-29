@@ -10,6 +10,9 @@ Converter.prototype.envs = {};
  *  positioned after \begin{name}; the handler reads its arguments and body. */
 export const env = (map) => Object.assign(Converter.prototype.envs, map);
 
+/** What draws in a TikZ picture (its nodes are only text). */
+export const TIKZ_DRAWS = /\\(?:draw|fill|filldraw|shade|shadedraw|pattern|pic|clip|foreach)(?![A-Za-z])/;
+
 const DEFINERS = ['newcommand', 'renewcommand', 'providecommand', 'DeclareRobustCommand', 'newenvironment', 'renewenvironment',
   'def', 'gdef', 'edef', 'xdef', 'let', 'DeclareMathOperator', 'NewDocumentCommand', 'RenewDocumentCommand', 'ProvideDocumentCommand',
   'DeclareDocumentCommand', 'newunicodechar', 'DeclareUnicodeCharacter', 'NewDocumentEnvironment', 'RenewDocumentEnvironment'];
@@ -94,6 +97,8 @@ handle({
     let code;
     if (src.nextIsGroup()) code = src.readArg();
     else { const j = src.s.indexOf(';', src.i); code = src.s.slice(src.i, j < 0 ? src.s.length : j); src.i = j < 0 ? src.s.length : j + 1; }
+    const drawn = TIKZ_DRAWS.test(code) && this.takeCrop('tikz');
+    if (drawn) { this.put(drawn); return; }
     const re = /\\node\s*(\[[^\]]*\])?\s*(?:\([^)]*\))?\s*(?:at\s*\([^)]*\))?\s*\{/g;
     let m;
     while ((m = re.exec(code))) {
@@ -360,7 +365,7 @@ handle({
     const body = src.readArg();
     this.footnote(body);
   },
-  thanks(src) { const body = src.readArg(); this.footnote(body); },
+  thanks(src) { const body = src.readArg(); if (this.inBody) this.footnote(body); else (this.docMeta.feet ||= []).push(body); },
   footnotemark(src) { src.readOpt(); },
   footnotetext(src) { src.readOpt(); this.footnote(src.readArg()); },
 
@@ -513,25 +518,26 @@ Object.assign(Converter.prototype, {
     if (this.par !== p) return [];
     return p.runs.splice(n);
   },
-  footnote(body) {
+  /** (a bare one has no mark; its text may be the PDF's own lines) */
+  footnote(body, bare = false) {
     const id = this.notes.length + 1;
-    const note = { id, blocks: [] };
+    const note = { id, blocks: [], bare };
     this.notes.push(note);
-    this.put({ t: 'note', id });
+    this.put({ t: 'note', id, bare });
     const savedPar = this.par, savedPending = this.pending, savedAnchor = this.anchor;
     this.par = null;
     this.pending = { before: null, pageBreak: false, noIndent: true };
     this.cont.push({ blocks: note.blocks, kind: 'note', parStyle: 'FootnoteText', width: this.geom.textWidth });
     const n = this.fmt.length;
     this.fmt.push({ baseSize: this.styles?.footnote?.size });
-    try { this.exec(new Src(body, this.file)); this.endPar(); } finally {
+    try { if (typeof body === 'function') body(); else this.exec(new Src(body, this.file)); this.endPar(); } finally {
       this.fmt.length = n;
       this.cont.pop();
       this.par = savedPar;
       this.pending = savedPending;
       this.anchor = savedAnchor;
     }
-    if (this.samples) (this.samples.footnote ||= []).push(this.plain(body));
+    if (this.samples) (this.samples.footnote ||= []).push(typeof body === 'function' ? '' : this.plain(body));
   },
   /** \newpage and kin: the next block starts a page. A page that holds only
    *  invisible matter (\null, \mbox{}) stays as a blank page, as in LaTeX. */

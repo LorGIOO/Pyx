@@ -107,7 +107,7 @@ const FAMILIES = [
   [/^CMU ?Serif/i, 'CMU Serif'],
   [/^CMU ?Sans/i, 'CMU Sans Serif'],
   [/^CMU ?Typewriter/i, 'CMU Typewriter Text'],
-  [/^(CMSS|SFSS|SFSX|SFSI|SFSO|ECSS|ECSX|ECSI)\d/i, 'Latin Modern Sans'],
+  [/^(CMSS|CMSSI|CMSSBX|CMSSDC|CMSSQ|CMSSQI|SFSS|SFSX|SFSI|SFSO|ECSS|ECSX|ECSI)\d/i, 'Latin Modern Sans'],
   [/^(CMTT|CMITT|CMSLTT|CMTCSC|SFTT|SFIT|SFST|SFTC|ECTT|ECIT|ECST|ECTC)\d/i, 'Latin Modern Mono'],
   [/^(CMR|CMBX|CMTI|CMSL|CMCSC|CMB|CMBXTI|CMBXSL|CMDUNH|CMFIB|CMU|SFRM|SFBX|SFTI|SFSL|SFCC|SFBI|SFXC|SFRB|SFXI|SFSO|SFUI|SFUS|ECRM|ECBX|ECTI|ECSL|ECCC|ECBI|ECXC)\d/i, 'Latin Modern Roman'],
   // TeX's maths fonts: Computer Modern's (and New CM's) are Latin Modern Math's design
@@ -209,6 +209,7 @@ export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {})
         font: faceOf(it.fontName), fill, bg, ems, rot: Math.abs(t[1]) > 0.01, up: t[1] > 0,
       });
     }
+    joinAccents(items);
     // a landscape page inside a portrait document: its text runs sideways; read turned
     const side = items.filter((i) => i.rot);
     const turned = side.length > items.length * 0.6 && side.length > 1;
@@ -217,6 +218,35 @@ export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {})
     if (page.cleanup) page.cleanup();
   }
   return { pages };
+}
+
+// TeX's old fonts (OT1, no \usepackage[T1]{fontenc}) have no «ó»: the page
+// draws an accent and a letter under it, and the PDF says «´o».
+const ACCENT = { '´': '\u0301', '`': '\u0300', '¨': '\u0308', 'ˆ': '\u0302', '˜': '\u0303', 'ˇ': '\u030c', '˘': '\u0306', '¯': '\u0304', '˙': '\u0307', '˝': '\u030b', '˚': '\u030a' };
+const accented = (acc, c) => { const s = ((({ ı: 'i', ȷ: 'j' })[c] || c) + ACCENT[acc]).normalize('NFC'); return s.length === 1 ? s : null; };
+
+/** Put the accents back on their letters. */
+export function joinAccents(items) {
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i], next = items[i + 1];
+    const str = it.str.replace(/([´¨ˆ˜ˇ˘¯˙˝˚])([A-Za-zıȷ])/g, (m, a, c) => accented(a, c) || m).replace(/([cCsS])¸/g, (m, c) => `${c}\u0327`.normalize('NFC'));
+    if (str !== it.str) { it.str = str; it.ems = null; }
+    if (!next || next.rot !== it.rot || Math.abs(next.y - it.y) > it.size * 0.5) continue;
+    const last = it.str.at(-1), over = next.x < it.x + it.w - 0.1;
+    const whole = over && ACCENT[last] && accented(last, next.str[0]);
+    if (whole) {
+      next.str = whole + next.str.slice(1);
+      it.str = it.str.slice(0, -1);
+      it.w = Math.min(it.w, next.x - it.x);
+      it.ems = it.ems && it.ems.slice(0, -1);
+      if (!it.str) items.splice(i--, 1);
+    } else if (over && next.str[0] === '¸' && /[cCsS]/.test(last)) {
+      it.str = it.str.slice(0, -1) + `${last}\u0327`.normalize('NFC');
+      next.str = next.str.slice(1);
+      next.ems = next.ems && next.ems.slice(1);
+      if (!next.str) items.splice(i + 1, 1);
+    }
+  }
 }
 
 /** Do two pieces stand on the same baseline? (their main letters do) */

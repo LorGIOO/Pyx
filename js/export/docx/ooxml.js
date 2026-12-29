@@ -89,7 +89,7 @@ export function rPr(f = {}) {
   if (f.vanish) p.push('<w:vanish/>');
   if (f.color) p.push(`<w:color w:val="${hex(f.color)}"/>`);
   if (f.spacing) p.push(`<w:spacing w:val="${tw(f.spacing)}"/>`);
-  if (f.w) p.push(`<w:w w:val="${f.w}"/>`);
+  if (f.w && f.w !== 100) p.push(`<w:w w:val="${f.w}"/>`);
   if (f.size) p.push(`<w:sz w:val="${hp(f.size)}"/><w:szCs w:val="${hp(f.size)}"/>`);
   if (f.highlight) p.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex(f.highlight)}"/>`);
   if (f.u) p.push(`<w:u w:val="${f.u === true ? 'single' : f.u}"/>`);
@@ -115,6 +115,7 @@ export function pPr(style, p = {}, runsXml = '') {
   if (p.keepLines) x.push('<w:keepLines/>');
   if (p.pageBreakBefore) x.push('<w:pageBreakBefore/>');
   else if (p.pageBreakBefore === false && p.sectStart) x.push('<w:pageBreakBefore w:val="0"/>');
+  if (p.frame) x.push(`<w:framePr w:dropCap="drop" w:lines="${p.frame}" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>`);
   if (p.numPr) x.push(`<w:numPr><w:ilvl w:val="${p.numPr.ilvl}"/><w:numId w:val="${p.numPr.numId}"/></w:numPr>`);
   if (p.border) x.push(`<w:pBdr>${['top', 'left', 'bottom', 'right'].map((s) => border(s, p.border[s])).join('')}</w:pBdr>`);
   if (p.shd) x.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex(p.shd)}"/>`);
@@ -172,7 +173,7 @@ export function runsXml(runs, ctx) {
       case 'br': out += r.page ? '<w:r><w:br w:type="page"/></w:r>' : '<w:r><w:br/></w:r>'; break;
       case 'page': out += '<w:r><w:br w:type="page"/></w:r>'; break;
       case 'col': out += '<w:r><w:br w:type="column"/></w:r>'; break;
-      case 'note': out += `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${r.id}"/></w:r>`; break;
+      case 'note': out += `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference${r.bare ? ' w:customMarkFollows="1"' : ''} w:id="${r.id}"/>${r.bare ? '<w:t></w:t>' : ''}</w:r>`; break;
       case 'bm': if (r.end ? !r.of || r.of.name : r.name) out += r.end ? `<w:bookmarkEnd w:id="${r.id}"/>` : `<w:bookmarkStart w:id="${r.id}" w:name="${esc(r.name)}"/>`; break;
       case 'field':
         out += `<w:r>${rPr(r.f)}<w:fldChar w:fldCharType="begin"${r.dirty ? ' w:dirty="true"' : ''}/></w:r><w:r>${rPr(r.f)}<w:instrText xml:space="preserve"> ${esc(r.instr)} </w:instrText></w:r><w:r>${rPr(r.f)}<w:fldChar w:fldCharType="separate"/></w:r>${runsXml(r.runs || [], ctx)}<w:r>${rPr(r.f)}<w:fldChar w:fldCharType="end"/></w:r>`;
@@ -313,7 +314,7 @@ function tableXml(t, ctx) {
     ? '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders>'
     : '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
   const pad = t.padding ?? 3;
-  let out = `<w:tbl><w:tblPr><w:tblStyle w:val="LaTeXTable"/>${tblW}${t.jc ? `<w:jc w:val="${t.jc}"/>` : ''}${t.ind ? `<w:tblInd w:w="${tw(t.ind)}" w:type="dxa"/>` : ''}${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(pad)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(pad)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${grid}`;
+  let out = `<w:tbl><w:tblPr><w:tblStyle w:val="LaTeXTable"/>${t.wrap ? `<w:tblpPr w:leftFromText="${t.wrap === 'right' ? 200 : 0}" w:rightFromText="${t.wrap === 'right' ? 0 : 200}" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="${t.wrap}" w:tblpY="60"/>` : ''}${tblW}${t.jc && !t.wrap ? `<w:jc w:val="${t.jc}"/>` : ''}${t.ind ? `<w:tblInd w:w="${tw(t.ind)}" w:type="dxa"/>` : ''}${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(pad)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(pad)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${grid}`;
   t.rows.forEach((row, ri) => {
     // a table kept on one page: every row holds on to the next (and the last
     // to its caption below, when there is one)
@@ -382,7 +383,7 @@ function footnotesXml(notes, ctx) {
     // the mark goes at the start of the first paragraph
     const first = blocks[0];
     const mark = { t: 'raw', xml: '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>' };
-    const withMark = [{ ...first, style: first.style || 'FootnoteText', runs: [mark, ...(first.runs || [])] }, ...blocks.slice(1)];
+    const withMark = [{ ...first, style: first.style || 'FootnoteText', runs: [...(n.bare ? [] : [mark]), ...(first.runs || [])] }, ...blocks.slice(1)];
     out += `<w:footnote w:id="${n.id}">${blocksXml(withMark, ctx)}</w:footnote>`;
   }
   return out + '</w:footnotes>';
@@ -420,8 +421,9 @@ function sectionsOf(doc) {
       const page = next.landscape !== state.landscape;
       if (!page && (next.cols?.count || 1) === (state.cols?.count || 1)) return;
       // the numbers go on from the section before
-      state = { ...next, num: next.num && { ...next.num, start: undefined, header: again(next.num.header), footer: again(next.num.footer) } };
-      open(!page);
+      state = { ...next, num: next.num && !cur.blocks.length ? next.num : next.num && { ...next.num, start: undefined, header: again(next.num.header), footer: again(next.num.footer) } };
+      // (one that opens a page starts it, and leaves the columns before it as they fill)
+      open(!page && !doc.body[i + 1]?.pPr?.pageBreakBefore);
       return;
     }
     cur.blocks.push(b);

@@ -81,15 +81,18 @@ export class PdfIndex {
     const right = B ? B.inner + B.width : mode(long.map((l) => l.x1), 0.5) ?? (this.pages[0]?.w || 595) - edge;
     // line pitch: consecutive body lines of one paragraph (raised marks aside)
     const seq = this.lines.filter((l) => !(l.size < size * 0.85 && l.text.length < 12));
-    const gaps = [];
+    const gaps = [], full = [];
     for (let i = 1; i < seq.length; i++) {
       const a = seq[i - 1], b = seq[i];
       if (a.page === b.page && isBody(a) && isBody(b)) {
         const g = b.y - a.y;
-        if (g > size * 0.9 && g < size * 1.8) gaps.push(g);
+        if (g > size * 0.9 && g < size * 1.8) { gaps.push(g); full.push(a.text.length > 50); }
       }
     }
-    const pitch = mode(gaps, 0.05) ?? size * 1.2;
+    // (a list of one-line items repeats a wider one: the tighter one, if it is as common, is the text's)
+    const usual = mode(gaps, 0.05), times = (v) => gaps.filter((g) => Math.abs(g - v) < 0.1).length;
+    const tight = usual > size * 1.3 && gaps.filter((g, i) => g > size * 1.1 && g < size * 1.26 && full[i]).sort((a, b) => a - b)[0];
+    const pitch = (tight && times(tight) * 12 > times(usual) ? tight : usual) ?? size * 1.2;
     // paragraph starts: a body line after a body line that ended short (the end of a paragraph)
     const starts = [];
     const item = /^(?:[•–∗·▪■◦‣-]|\(?(?:\d+|[a-z]|[ivxl]+)[.)])\s/i;
@@ -316,18 +319,28 @@ PdfIndex.prototype.stretchOf = function stretchOf(size) {
   return near && near[1] > 80 && near[1] < 125 ? near[1] : 100;
 };
 
-PdfIndex.prototype.xAt = function xAt(hit) {
-  if (!hit) return null;
+/** Where what was found starts, from the left of the text (or, with `end`,
+ *  where what is before it ends). */
+PdfIndex.prototype.xAt = function xAt(hit, end = false) {
+  if (!hit || (end && !hit.at)) return null;
   const { left } = this.edges(hit.line);
-  let n = 0;
+  let n = 0, before = hit.line.x0;
   for (const it of hit.line.items) {
     const k = squash(it.str).length;
     if (n + k > hit.at) {
-      // inside this item: proportional position
-      const frac = k ? (hit.at - n) / k : 0;
-      return it.x + it.w * frac - left;
+      if (end && n === hit.at) return before - left;
+      const want = hit.at - n, chars = [...it.str.trim()], blanks = chars.filter((c) => /\s/.test(c)).length;
+      // inside this item: the letters before it, each with its own width
+      if (want && it.ems?.length === k && chars.length - blanks === k && it.ems.every((e) => e > 0)) {
+        const blank = blanks ? (it.w - it.ems.reduce((a, b) => a + b) * it.size) / blanks : 0;
+        let x = it.x, m = 0;
+        for (const c of chars) { if (end && m === want) break; if (/\s/.test(c)) { x += blank; continue; } if (m === want) break; x += it.ems[m++] * it.size; }
+        return x - left;
+      }
+      return it.x + it.w * (k ? want / k : 0) - left; // (or in proportion)
     }
     n += k;
+    if (k) before = it.x + it.w;
   }
   return hit.line.x0 - left;
 };

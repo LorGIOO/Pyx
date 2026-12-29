@@ -1,10 +1,12 @@
 /* Maths: inline formulas and displayed equations, as Word equations. */
 import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
+import { CROP_ENVS } from './h-floats.js';
 import { latexToOmml } from './math.js';
 import { splitRows, splitCells } from './reader.js';
 import { esc } from './xml.js';
 import { siUnit } from './units.js';
+import { physics } from './physics.js';
 import { mathMiss } from './review-check.js';
 
 const SUPS = { '⁻': '-', '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
@@ -80,6 +82,7 @@ Object.assign(Converter.prototype, {
 
   mathPrep(tex) {
     let t = this.mathConditionals(this.macros.expandAll(this.mathConditionals(String(tex))));
+    if (['physics', 'physics2', 'braket', 'diffcoeff', 'derivative'].some((p) => this.doc.pkgs.has(p))) t = physics(t);
     if (this.mathDecimal === ',') t = t.replace(/(\d)\.(\d)/g, '$1{,}$2');
     t = t
       .replace(/\\label\s*\{[^}]*\}/g, '').replace(/\\(nonumber|notag|allowbreak|nobreak|displaybreak(\[\d\])?|qedhere)\b/g, '')
@@ -139,6 +142,9 @@ Object.assign(Converter.prototype, {
   },
 
   display(name, body) {
+    // a diagram in a display: a picture, as anywhere else
+    const drawn = new RegExp(`\\\\begin\\{(?:${CROP_ENVS.join('|')})\\}`).test(body);
+    if (drawn) { this.aligned(body, 'center'); this.pending.noIndent = true; return; }
     const starred = /\*$/.test(name) || name === 'displaymath';
     const multi = /^(align|alignat|flalign|gather|eqnarray|multline)/.test(name);
     // rows, their labels and whether each one is numbered
@@ -148,7 +154,7 @@ Object.assign(Converter.prototype, {
       const labels = [...r.matchAll(/\\label\s*\{([^}]*)\}/g)].map((m) => m[1]);
       const tag = /\\tag\*?\s*\{([^}]*)\}/.exec(r);
       const off = /\\(nonumber|notag)\b/.test(r);
-      return { tex: r, labels, tag: tag ? (/\\tag\*/.test(r) ? tag[1] : this.tagText(tag[1])) : null, numbered: (!starred && !off) || !!tag };
+      return { tex: r, labels, tag: tag ? (/\\tag\*/.test(r) ? this.plain(tag[1]) : this.tagText(this.plain(tag[1]))) : null, numbered: (!starred && !off) || !!tag };
     });
     // multline and a single equation: one number for the whole display
     const single = !multi || /^multline/.test(name);
@@ -253,6 +259,7 @@ Object.assign(Converter.prototype, {
         for (const l of labels[r] || []) { this.anchor = a; this.label(l); }
         this.anchor = null;
       }
+      if (this.tagsLeft) return { cells: [{ blocks: [{ ...num, pPr: { jc: 'left' } }] }, ...out.slice(1), out[0]] };
       out.push({ blocks: [num] });
       return { cells: out };
     });

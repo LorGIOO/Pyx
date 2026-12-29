@@ -20,6 +20,7 @@ export function parseLabel(label) {
   const m = /^(\D*?)(\d+|[ivxlcdm]+|[IVXLCDM]+|[a-z]|[A-Z])(\D*)$/.exec(label.trim());
   if (!m) return null;
   const [, pre, core, post] = m;
+  if (/\p{L}/u.test(post)) return null; // (a word: not a label)
   let fmt, start;
   if (/^\d+$/.test(core)) { fmt = 'decimal'; start = +core; }
   else if (/^[ivxlcdm]+$/.test(core) && (core.length > 1 || core === 'i')) { fmt = 'lowerRoman'; start = romanVal(core); }
@@ -38,8 +39,11 @@ handle({
     const L = c.list;
     L.count++;
     // what the item says, to find it in the PDF
-    const peek = this.plain(src.s.slice(src.i, src.i + 160).split(/\\item\b|\\(?:begin|end)\s*\{/)[0]).slice(0, 40);
-    const hit = this.pdf && peek.length > 3 ? this.pdf.find(peek, { move: false, accept: (h) => this.pdf.prefixOf(h).length <= (L.kind === 'description' || opt ? 60 : 9) }) : null;
+    const peek = this.plain(src.s.slice(src.i, src.i + 160).split(/\\(?:item|question|(?:sub)*part|(?:[Cc]orrect)?[Cc]hoice)\b|\\(?:begin|end)\s*\{/)[0].replace(/^([^$]{12,}?)(?:\$|\\[[(])[^]*$/, '$1')).slice(0, 40);
+    // (a very short item: a line that says its label and nothing else)
+    const alone = (h) => h && this.pdf.prefixOf(h) && this.pdf.prefixOf(h).length <= 4 && h.line.key.length === h.at + h.key.length;
+    const near = this.pdf && peek.length > 1 && peek.length <= 3 ? this.pdf.find(peek, { move: false, accept: alone }) : null;
+    const hit = alone(near) ? near : this.pdf && peek.length > 3 ? this.pdf.find(peek, { move: false, accept: (h) => this.pdf.prefixOf(h).length <= (L.kind === 'description' || opt ? 60 : 9) }) : null;
     if (hit) this.measureItem(L, hit);
     c.item = { pending: true, numPr: { numId: L.numId, ilvl: 0 }, ind: { left: L.textLeft, hanging: L.textLeft - L.labelLeft }, textLeft: L.textLeft };
     const p = this.openPar('ListParagraph');
@@ -138,8 +142,15 @@ Object.assign(Converter.prototype, {
   measureItem(L, hit) {
     const pdf = this.pdf;
     const line = hit.line;
-    const g = pdf.edges(line);
-    const textX = pdf.xAt(hit);
+    // inside a box or a cell, its indents count from the box's own text
+    const g = { ...pdf.edges(line) }, box = this.cont.findLast((c) => c.kind === 'cell'), home = g.left;
+    if (box) {
+      const over = pdf.lines[line.i - 1];
+      box.left ??= box.blocks.length && over && over.page === line.page && line.y - over.y < pdf.para.pitch * 3 && over.x0 < line.x0 + 1 ? over.x0 : home + (pdf.xAt(hit) || 0) - L.textLeft;
+      g.left = box.left;
+    }
+    const x = (end) => { const v = pdf.xAt(hit, end); return v == null ? null : v + home - g.left; };
+    const textX = x();
     const label = pdf.prefixOf(hit);
     const firstNow = !L.measured;
     if (!L.measured) {
@@ -162,20 +173,21 @@ Object.assign(Converter.prototype, {
         else { L.textLeft = L.parentLeft + em * 1.5; L.descGuess = true; }
       } else if (textX != null && textX > 1) {
         L.textLeft = Math.round(textX * 2) / 2;
+        if (label) L.labelLeft = Math.max(0, x(true));
         let n = 0, last = null, text = null;
         for (const it of line.items) { const k = it.str.replace(/\s/g, '').length; if (n + k > hit.at) { text = it; break; } n += k; if (k) last = it; }
         if (label && last && n === hit.at) {
-          L.labelLeft = Math.max(0, last.x + last.w - g.left);
           // its own letters: a coloured number, one in a painted circle
           const first = line.items[0], f = {};
           if (first.bg) f.color = first.bg; else if (first.fill !== text.fill && first.fill) f.color = first.fill;
           if (first.font.bold && L.kind === 'enumerate') f.b = true;
+          if (first.font.italic && L.kind === 'enumerate') f.i = true;
           L.face = f;
         }
       }
       if (label && L.kind !== 'description') {
         const f = L.kind === 'enumerate' ? parseLabel(label) : null;
-        if (f) L.fmt = f;
+        if (f) L.fmt = { ...f, start: Math.max(1, f.start - L.count + 1) };
         else if (L.kind === 'itemize' && label.length <= 3) L.fmt = { fmt: 'bullet', text: label, start: 1 };
       }
       // space above the list

@@ -10,7 +10,7 @@ import { blocksText } from './h-tables.js';
 
 const squash = (s) => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
-const fromRoman = (r) => [...r.toLowerCase()].reduce((n, c, k, a) => n + (ROMAN[c] < (ROMAN[a[k + 1]] || 0) ? -1 : 1) * ROMAN[c], 0);
+export const fromRoman = (r) => [...r.toLowerCase()].reduce((n, c, k, a) => n + (ROMAN[c] < (ROMAN[a[k + 1]] || 0) ? -1 : 1) * ROMAN[c], 0);
 const LONE_ROMAN = /^m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
 const top = (values) => { const by = new Map(); for (const v of values) by.set(v, (by.get(v) || 0) + 1); return [...by].sort((a, b) => b[1] - a[1])[0] || [null, 0]; };
 
@@ -120,7 +120,9 @@ export function readBands(pdf, conv, styles) {
           const at = t ? all.indexOf(t) : -1;
           if (at < 0) return null;
           const pre = all.slice(0, at), num = squash(m.prefix).replace(/[.:)]$/, '');
-          return { s, m, withNum: !!num && pre.startsWith(num), sep: num && pre.startsWith(num) ? pre.slice(num.length) : pre };
+          // («Capítulo 1. Title» where the heading itself only says «1»)
+          const [, lead, after] = (num && new RegExp(`^(\\p{L}{3,})?${num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])(.*)$`, 'u').exec(pre)) || [];
+          return { s, m, withNum: after !== undefined, lead: lead || '', sep: after ?? pre };
         }).filter(Boolean);
         if (hits.length >= texts.length * 0.6 && hits.length > (best?.hits.length || 0)) best = { level, last, hits };
       }
@@ -128,9 +130,9 @@ export function readBands(pdf, conv, styles) {
       const withNum = best.hits.some((h) => h.withNum);
       const sep = withNum ? top(best.hits.filter((h) => h.withNum).map((h) => h.sep))[0] : '';
       const upper = best.hits.every((h) => { const t = h.s.text1; return t === t.toUpperCase(); }) && best.hits.some((h) => h.m.title !== h.m.title.toUpperCase());
-      const apart = best.hits.some((h) => h.withNum && !h.m.whole);
+      const apart = best.hits.some((h) => h.withNum && (h.lead || !h.m.whole));
       used.set(best.level, { num: withNum || used.get(best.level)?.num, apart: apart || used.get(best.level)?.apart });
-      for (const s of texts) s.mark = { level: best.level, last: best.last, withNum, apart, sep, upper };
+      for (const s of texts) s.mark = { level: best.level, last: best.last, withNum, apart, sep, upper, lead: best.hits.find((h) => h.s === s)?.lead || '' };
     }
   }
 
@@ -138,7 +140,7 @@ export function readBands(pdf, conv, styles) {
   const variants = [];
   const variantOf = (p, band) => {
     const segs = p.segs.filter((s) => s.band === band).filter((s) => {
-      if (s.fields.length || s.mark) return true;
+      if (s.fields.length || s.mark || (N < 3 && p.segs.some((x) => x !== s && x.y === s.y && x.band === band && (x.fields.length || !bodyText.includes(squash(x.text1)))))) return true;
       const same = bySlot.get(s.slot).filter((x) => x.text1 === s.text1).length;
       // (the text of a cover, or of a page that runs over, is the document's own)
       return bodyText.includes(squash(s.text1)) ? same > Math.max(2, N * 0.3) : same > 1 || N < 3;
@@ -147,7 +149,7 @@ export function readBands(pdf, conv, styles) {
     const drawn = (r) => pages.filter((q) => q.art.some((a) => Math.abs(a.x0 - r.x0) < 2 && Math.abs(a.y0 - r.y0) < 2 && Math.abs(a.x1 - r.x1) < 2)).length > (N > 2 ? 1 : 0);
     const pics = art.filter(drawn);
     if (!segs.length && !pics.length) return -1;
-    const sig = JSON.stringify([band, segs.map((s) => [s.slot, s.mark ? [s.mark.level, s.mark.withNum] : s.text1]), rules.map((r) => Math.round(r.y0 / 2)), pics.map((r) => [Math.round(r.x0 / 3), Math.round(r.y0 / 3)])]);
+    const sig = JSON.stringify([band, segs.map((s) => [s.slot, s.mark ? [s.mark.level, s.mark.withNum, s.mark.lead] : s.text1]), rules.map((r) => Math.round(r.y0 / 2)), pics.map((r) => [Math.round(r.x0 / 3), Math.round(r.y0 / 3)])]);
     let i = variants.findIndex((v) => v.sig === sig);
     if (i < 0) { i = variants.length; variants.push({ sig, band, page: p.n, h: pdf.pages[p.n - 1].h, segs, rules, pics, side: p.side }); }
     return i;
@@ -167,7 +169,7 @@ function sectionsAt(pdf, conv, styles, pages, number) {
   const opens = new Map();
   let from = 0;
   body.forEach((b, i) => {
-    if (i && b.t === 'p' && (b.pPr?.pageBreakBefore ?? breaks.has(b.style))) {
+    if (i && b.t === 'p' && !b.blank && (b.pPr?.pageBreakBefore ?? breaks.has(b.style))) {
       const text = body.slice(i, i + 4).map((x) => blocksText([x]).trim()).find((t) => (t.match(/\p{L}/gu) || []).length > 2);
       const hit = b.at ? { line: b.at } : text && pdf.find(text, { move: false, from, toc: /^TOC/.test(b.style || '') });
       if (hit && hit.line.i >= from) { from = hit.line.i; if (!opens.has(hit.line.page)) opens.set(hit.line.page, i); }
@@ -296,8 +298,9 @@ function segRuns(s, body) {
   if (s.mark) {
     // (the page's number, when it shares the piece, stays on its side)
     const m = s.mark, f = { ...fmt(s.spans.find((x) => /\p{L}/u.test(x.text))?.f || s.spans[0].f, body), ...(m.upper ? { caps: true } : {}) };
-    const t = s.text1.replace(/\u0001/g, ' ').trim(), sw = m.last ? ' \\l' : '';
-    const num = m.apart ? (/^\S*\d\S*|^\p{L}+\s\S+/u.exec(t) || [''])[0].replace(/[.:]$/, '') : '';
+    const all = s.text1.replace(/\u0001/g, ' ').trim(), lead = all.slice(0, m.lead.length), t = all.slice(lead.length).trim(), sw = m.last ? ' \\l' : '';
+    const num = m.apart ? ((lead ? /^\S+/ : /^\S*\d\S*|^\p{L}+\s\S+/u).exec(t) || [''])[0].replace(/[.:]$/, '') : '';
+    if (lead) out.push({ t: 'text', text: `${lead} `, f });
     if (m.apart) out.push(field(`STYLEREF "Section Number ${m.level}"${sw}`, num, f), { t: 'text', text: `${m.sep} `, f });
     out.push(field(`STYLEREF "Section Title ${m.level}"${sw}`, t.slice(num.length).replace(/^[\s.:–—-]+/, ''), f));
     const page = s.fields.find((x) => x.instr === 'PAGE');

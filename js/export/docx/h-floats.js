@@ -48,8 +48,10 @@ env({
     }
     if (/^sideways/.test(name) && !this.turned && this.cont.length === 1) { this.section({ landscape: true }, () => this.envs[name.replace('sideways', '')].call(this, src, name)); return; }
     if (name.endsWith('*') && this.columns) { this.section({ cols: null }, () => this.envs[name.slice(0, -1)].call(this, src, name)); return; }
-    if (/^wrap/.test(name)) { src.readOpt(); src.readArg(); src.readOpt(); src.readArg(); } else src.readOpt();
+    let side = null, wide = 0;
+    if (/^wrap/.test(name)) { src.readOpt(); side = /[ro]/i.test(src.readArg()) ? 'right' : 'left'; src.readOpt(); wide = this.len(src.readArg()) || 0; } else src.readOpt();
     const body = src.readEnv(name);
+    if (wide > 20 && this.cont.length === 1) { this.wrapped(kind, side, wide, body); return; }
     if (kind === 'algorithm' && this.crops) {
       // an algorithm is drawn by its package: the whole float, cropped
       const crop = this.takeCrop('algorithm');
@@ -93,6 +95,7 @@ env({
     const opt = src.readOpt();
     const body = src.readEnv('proof');
     this.endPar();
+    this.pending.noIndent = true;
     this.openPar();
     this.run(opt || this.names.proof, { i: true });
     this.text('. ');
@@ -114,6 +117,17 @@ env({
 });
 
 Object.assign(Converter.prototype, {
+  /** \begin{wrapfigure}: a one-cell table the text runs around, as Word does it. */
+  wrapped(kind, side, width, body) {
+    this.endPar();
+    const blocks = [], kinds = this.floatKind, pending = this.pending;
+    this.pending = { before: null, pageBreak: false, noIndent: true };
+    this.floatKind = kind;
+    this.cont.push({ blocks, kind: 'cell', parStyle: 'Normal', width });
+    try { this.grouped(() => { this.run(body); this.endPar(); }); } finally { this.cont.pop(); this.floatKind = kinds; this.pending = pending; }
+    this.container.blocks.push({ t: 'table', wrap: side, rows: [{ cells: [{ blocks }] }], cols: [width], padding: 0 });
+  },
+
   /** \begin{figure} … : its content in source order, the caption where it is. */
   float(kind, body) {
     this.endPar();
@@ -190,7 +204,10 @@ Object.assign(Converter.prototype, {
         above = !/[:.—–-]$/.test(prefix) && Math.abs(prev.x0 + prev.x1 - hit.line.x0 - hit.line.x1) < 12;
       }
     }
-    if (hit) (this.measured[sub ? 'subcaption' : isTable ? 'tcaption' : 'caption'] ||= []).push(pdf.styleAt(hit));
+    // (inside a box of its own, its place on the page says nothing of the style)
+    const look = hit && pdf.styleAt(hit);
+    if (look && (sub || this.container.kind === 'cell' || (look.align === 'left' && look.x0 > 30))) Object.assign(look, { align: hit.line.key.length + 3 < squash(plainText).length ? 'both' : 'center', x0: 0 });
+    if (hit) (this.measured[sub ? 'subcaption' : isTable ? 'tcaption' : 'caption'] ||= []).push(look);
     // the label's form as the PDF writes it ("Tabla 2: ", "Fig. 2.1 — "), learnt
     // from the captions found there; the class's default only as a last resort
     const ck = isTable ? 'table' : 'figure';

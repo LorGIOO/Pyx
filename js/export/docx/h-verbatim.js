@@ -56,7 +56,7 @@ Object.assign(Converter.prototype, {
     const frame = o('frame');
     const ruleW = o('framerule') != null ? this.len(o('framerule')) : 0.4;
     const ruleC = colorArg(o('rulecolor')) || '000000';
-    const sides = !frame || frame === 'none' || ruleW < 0.05 ? [] : frame === 'single' || frame === 'shadowbox' ? ['top', 'bottom', 'left', 'right'] : frame === 'lines' ? ['top', 'bottom'] : frame === 'leftline' ? ['left'] : frame === 'topline' ? ['top'] : frame === 'bottomline' ? ['bottom'] : [];
+    const sides = !frame || frame === 'none' || ruleW < 0.05 ? [] : frame === 'single' || frame === 'shadowbox' ? ['top', 'bottom', 'left', 'right'] : frame === 'lines' || frame === 'tb' || frame === 'bt' ? ['top', 'bottom'] : frame === 'leftline' ? ['left'] : frame === 'topline' ? ['top'] : frame === 'bottomline' ? ['bottom'] : /^[tblr]+$/i.test(frame) ? Object.entries({ t: 'top', b: 'bottom', l: 'left', r: 'right' }).filter(([k]) => frame.toLowerCase().includes(k)).map(([, v]) => v) : [];
     const sep = o('framesep') != null ? this.len(o('framesep')) : 3;
     const border = sides.length || bg ? Object.fromEntries(['top', 'bottom', 'left', 'right'].map((k) => [k, sides.includes(k) ? { color: ruleC, width: ruleW, space: sep } : bg ? { color: bg, width: 0.25, space: sep } : null]).filter(([, v]) => v)) : null;
     const xl = o('xleftmargin') ? this.len(o('xleftmargin')) : 0, xr = o('xrightmargin') ? this.len(o('xrightmargin')) : 0;
@@ -70,6 +70,13 @@ Object.assign(Converter.prototype, {
       if (xl || xr || border) p.pPr.ind = { ...(p.pPr.ind || {}), left: xl + inside, right: xr + inside };
       if (n === 0 && above != null) p.pPr.spacing = { ...(p.pPr.spacing || {}), before: above + (border ? sep : 0) };
       const runs = pdf && line.trim() ? this.colorize(line) : null;
+      // its number, in the margin or before the code
+      if (runs?.number) {
+        const { text, f, x } = runs.number, left = p.pPr.ind?.left || 0;
+        p.pPr.ind = { ...(p.pPr.ind || {}), left, hanging: left - x };
+        p.pPr.tabs = [{ val: 'left', pos: left }];
+        p.runs.push({ t: 'text', text, f }, { t: 'tab' });
+      }
       if (runs) p.runs.push(...runs);
       else if (line) p.runs.push({ t: 'text', text: line, f: {} });
       this.par = p;
@@ -87,21 +94,29 @@ Object.assign(Converter.prototype, {
     const key = squash(line);
     if (key.length < 3) return null;
     const hit = pdf.find(line, { move: false });
-    if (!hit || hit.at !== 0 || squash(hit.line.text).length > key.length + 8) return null;
+    const num = hit && hit.at ? pdf.prefixOf(hit) : '';
+    if (!hit || (hit.at && !/^\d{1,4}$/.test(num)) || hit.line.key.length - hit.at > key.length + 8) return null;
     pdf.cursor = Math.max(pdf.cursor, hit.line.i + 1);
     // the distance from one line of code to the next
     const prev = pdf.lines[hit.line.i - 1];
     if (prev && prev === this.lastCode && prev.page === hit.line.page) (this.codePitch ||= []).push(hit.line.y - prev.y);
     this.lastCode = hit.line;
-    (this.measured.code ||= []).push({ size: hit.line.size, family: hit.line.items[0]?.font.family, mono: true });
+    const { family, size } = pdf.styleAt(hit);
+    (this.measured.code ||= []).push({ size, family, mono: true });
+    // (listings sets each letter in a column wider than the letter)
+    const its = hit.line.items.filter((it) => it.font.mono && it.ems?.length), a = its[0], z = its.at(-1);
+    const own = a && a.ems[0] * a.size, n = z && line.lastIndexOf(z.str.trim()) - line.indexOf(a.str.trim());
+    if (n > 5) (this.codeSpace ||= []).push((z.x - a.x) / n - own);
     // character → look, along the line's items
     const looks = [];
-    for (const it of hit.line.items) for (const ch of squash(it.str)) looks.push({ ch, fill: it.fill, b: it.font.bold, i: it.font.italic });
+    for (const it of hit.line.items) if (!num || it !== hit.line.items[0]) for (const ch of squash(it.str)) looks.push({ ch, fill: it.fill, b: it.font.bold, i: it.font.italic });
     // (what follows a wide blank was read as a line of its own)
     for (let n = hit.line.i + 1; looks.length < key.length && pdf.lines[n]?.page === hit.line.page && Math.abs(pdf.lines[n].y - hit.line.y) < 1; n++) {
       for (const it of pdf.lines[n].items) for (const ch of squash(it.str)) looks.push({ ch, fill: it.fill, b: it.font.bold, i: it.font.italic });
     }
     const runs = [];
+    const n0 = hit.line.items[0];
+    if (num && squash(n0.str) === num) runs.number = { text: num, x: n0.x - pdf.edges(hit.line).left, f: { size: n0.size, ...(n0.fill !== '#000000' ? { color: n0.fill } : {}) } };
     let k = 0;
     let cur = null;
     for (const ch of line) {
@@ -130,12 +145,16 @@ Object.assign(Converter.prototype, {
     const hit = pdf && first ? pdf.find(first, { move: false }) : null;
     let head = hit ? pdf.prefixOf(hit) : '';
     let bodyItalic = th.style === 'plain';
-    let headFmt = { b: true };
+    let headFmt = th.style === 'remark' ? { i: true } : { b: true };
+    const faces = [];
     if (hit) {
-      const st = pdf.styleAt(hit);
-      bodyItalic = st.italic;
+      let n = 0, said = 0;
+      for (const it of hit.line.items) { if (n >= hit.at && !/Math/.test(it.font.family) && /\p{L}{2}/u.test(it.str)) said += it.font.italic ? it.str.length : -it.str.length; n += it.str.replace(/\s/g, '').length; }
+      bodyItalic = said ? said > 0 : th.style === 'plain';
       const h0 = hit.line.items[0];
       if (h0) headFmt = { b: h0.font.bold, i: h0.font.italic, sc: h0.font.smallCaps || undefined };
+      // (its name in brackets may be in other letters than the number)
+      for (const it of hit.line.items) for (const ch of it.str.replace(/\s/g, '')) if (faces.length < hit.at) faces.push({ ch, f: { b: it.font.bold, i: it.font.italic, sc: it.font.smallCaps || undefined } });
     }
     if (!head) {
       this.thCount[name] = (this.thCount[name] || 0) + 1;
@@ -145,9 +164,17 @@ Object.assign(Converter.prototype, {
     p.pPr.ind = { ...(p.pPr.ind || {}), firstLine: 0 };
     const a = this.anchorStart('theorem');
     const num = /(\d+(?:\.\d+)*)/.exec(head);
+    const rest = (text, n) => {
+      const out = [];
+      for (const ch of `${text} `) {
+        const f = /\s/.test(ch) ? out.at(-1)?.f || headFmt : faces[n++]?.f || headFmt;
+        if (out.length && JSON.stringify(out.at(-1).f) === JSON.stringify(f)) out.at(-1).text += ch; else out.push({ t: 'text', text: ch, f });
+      }
+      return out;
+    };
     if (num) {
       const at = head.indexOf(num[1]);
-      p.runs.push({ t: 'text', text: head.slice(0, at), f: headFmt }, a.start, { t: 'text', text: num[1], f: headFmt }, a.end, { t: 'text', text: `${head.slice(at + num[1].length)} `, f: headFmt });
+      p.runs.push({ t: 'text', text: head.slice(0, at), f: headFmt }, a.start, { t: 'text', text: num[1], f: headFmt }, a.end, ...rest(head.slice(at + num[1].length), head.slice(0, at + num[1].length).replace(/\s/g, '').length));
     } else p.runs.push({ t: 'text', text: `${head} `, f: headFmt });
     a.runs = p.runs;
     this.anchor = a;

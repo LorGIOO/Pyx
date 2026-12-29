@@ -69,6 +69,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
     código conservan su color y un bloque largo se parte entre páginas.
   - *Idioma*: con `\setdefaultlanguage` o `main=spanish` el documento salía en
     inglés y Word subrayaba todo el texto.
+  - *Acentos*: en un documento sin `\usepackage[T1]{fontenc}` el PDF guarda
+    «´o» en vez de «ó», y no se reconocía ningún título ni párrafo con tilde.
+  - *Índices*: los títulos largos, los números de página en romanos y los
+    niveles que no se imprimen ya no lo descolocan.
+  - *Cartas, exámenes, currículums (`moderncv`), artículos con varios autores,
+    novelas (`memoir`)*: salían a medias, porque sus órdenes propias se
+    ignoraban. También la letra capitular y las citas de principio de capítulo.
+  - *Fórmulas*: el paquete `physics` (`\dv`, `\norm`, `\qty`…) no imprimía
+    nada; los números de ecuación a la izquierda se perdían, y un `\text{}`
+    dentro de una fórmula dejaba el archivo fuera de la norma de Word.
+  - *Figuras*: `wrapfigure` conserva el texto alrededor, los dibujos `\tikz` en
+    línea ya no desaparecen y una referencia a una subfigura dice «2b», no «b».
+  - *Código*: con números de línea, cada uno queda en el margen.
+  - *Páginas en blanco*: las que LaTeX deja para empezar en impar.
+  - *Cuelgue*: redefinir `\textbf` a partir de su copia (`\let\viejo\textbf`)
+    dejaba la exportación dando vueltas sin fin.
 - **Números con ruido en `\py{}`**: una lista o un diccionario salía como lo
   escribe Python (`0.30000000000000004`, `np.float64(1.5)`), y `tex()` hacía lo
   mismo con números, matrices y magnitudes con unidades. Ahora siguen la misma

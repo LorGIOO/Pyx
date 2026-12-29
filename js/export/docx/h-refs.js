@@ -87,6 +87,9 @@ Object.assign(Converter.prototype, {
     const bm = this.nameFor(key);
     const runs = [{ t: 'text', text: val, f: this.runFmt() }];
     if (kind === 'sub') runs[0].text = val.replace(/^.*?\(?([a-z])\)?$/, '$1');
+    // a subfigure's «2b»: its bookmark holds only the «b»
+    const part = kind !== 'page' && kind !== 'sub' && (this.aux.labels.get(`sub@${key}`)?.num || '').replace(/[()]/g, '');
+    if (part && val.length > part.length && val.endsWith(part)) { this.put({ t: 'link', anchor: bm, runs: [{ ...runs[0], text: val.slice(0, -part.length) }] }); runs[0].text = part; }
     this.put({ t: 'field', instr: `${kind === 'page' ? 'PAGEREF' : 'REF'} ${bm} \\h`, runs, f: this.linkFmt('link') });
   },
   namedRef(key, table, lower = false, cap = false) {

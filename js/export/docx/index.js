@@ -13,7 +13,7 @@
  *   renderPdfFile(path, page = 1, dpi) → { bytes, w, h, pages } | null (a page of a PDF file)
  * Everything is read first; the conversion itself is synchronous. */
 import { Converter } from './convert.js';
-import './h-text.js';
+import { TIKZ_DRAWS } from './h-text.js';
 import './h-structure.js';
 import './h-math.js';
 import './h-lists.js';
@@ -25,6 +25,7 @@ import { plainSlides, slidesOn } from './h-beamer.js';
 import './h-refs.js';
 import './h-verbatim.js';
 import './h-logic.js';
+import './h-classes.js';
 import { CROP_ENVS } from './h-floats.js';
 import { parseBiblatexBbl } from './h-refs.js';
 import { COVER } from './h-structure.js';
@@ -262,6 +263,23 @@ async function figurePages(io, rootText, bd, stem, dpi, shown = null) {
   };
 }
 
+/** The drawings inside a region, apart: the boxes of what touches, in reading order. */
+function drawingsIn(page, r) {
+  const out = [];
+  for (const a of page.art || []) {
+    if (a.x0 < r.x0 - 60 || a.x1 > r.x1 + 60 || a.y1 < r.y0 || a.y0 > r.y1 || a.x1 - a.x0 > page.w * 0.9) continue;
+    let box = { x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1 };
+    for (let k = out.length - 1; k >= 0; k--) {
+      const o = out[k];
+      if (o.x0 > box.x1 + 2 || o.x1 < box.x0 - 2 || o.y0 > box.y1 + 2 || o.y1 < box.y0 - 2) continue;
+      box = { x0: Math.min(o.x0, box.x0), y0: Math.min(o.y0, box.y0), x1: Math.max(o.x1, box.x1), y1: Math.max(o.y1, box.y1) };
+      out.splice(k, 1);
+    }
+    out.push(box);
+  }
+  return out.sort((a, b) => (Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0 ? a.x0 - b.x0 : a.y0 - b.y0));
+}
+
 function cropSpots(text, bodyLine = 1, macros = new Set()) {
   const t = stripComments(text);
   const spots = [];
@@ -274,6 +292,11 @@ function cropSpots(text, bodyLine = 1, macros = new Set()) {
     }
   }
   const re = /\\begin\s*\{([A-Za-z*]+)\}|\\includegraphics\*?\s*(\[[^\]]*\])?\s*\{([^}]*)\}/g;
+  // \tikz…; in a line, when it draws something (nodes alone are written as text)
+  for (const m of t.matchAll(/\\tikz(?![A-Za-z@])\s*(?:\[[^\]]*\])?\s*(\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|[^;]*;)/g)) {
+    const l = lineAt(t, m.index);
+    if (l >= bodyLine && TIKZ_DRAWS.test(m[1])) spots.push({ kind: 'tikz', from: l, to: l, at: m.index });
+  }
   const want = new Set([...CROP_ENVS, 'algorithm', 'titlepage']);
   let m, skipTo = -1;
   while ((m = re.exec(t))) {
@@ -535,6 +558,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
         await step('Compilando las figuras TikZ…', 0.52);
         figs = await figurePages(io, rootText, bd, stem, figureDpi, pdf ? (r) => pdf.textIn(r) : null).catch(() => null);
       }
+      const inline = new Map(); // drawings already taken on each line
       const drawCmds = cropMacros([...localDefs, ...texts.map((t) => (t.path === rootPath ? { ...t, text: preamble } : t))]);
       for (const t of texts) {
         const bodyLine = t.path === rootPath ? preLines + 1 : /\.(sty|cls)$/i.test(t.path) ? Infinity : 1;
@@ -546,6 +570,14 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
           // an image Word cannot show (EPS, a PDF with no renderer): the area it took in the PDF
           if (ikey && (!needCrop.has(ikey) || images.get(ikey)?.crop)) continue;
           let r = regionFor(syn, t.path, s.from, s.to);
+          // (a caption written on the drawing's own lines is not part of it)
+          const cap = r && PREVIEW_ENVS.has(s.kind) && pdf.lines.find((l) => l.page === r.page && l.y > r.y0 && l.y < r.y1 + 2 && /^(fig|tab|cuadro|gr[aá]f|img|imagen|abb)\p{L}*\.?\s*[\dIVX]/iu.test(l.text));
+          if (cap) { if (cap.y > (r.y0 + r.y1) / 2) r = { ...r, y1: cap.y - cap.size * 1.1 }; else r = { ...r, y0: cap.y + cap.size * 0.4 }; }
+          if (s.kind === 'tikz' && r) {
+            const k = inline.get(`${t.path}:${s.from}`) || 0, d = drawingsIn(pdf.pages[r.page - 1], r)[k];
+            inline.set(`${t.path}:${s.from}`, k + 1);
+            r = d ? { page: r.page, x0: d.x0 - 1, y0: d.y0 - 1, x1: d.x1 + 1, y1: d.y1 + 1 } : null;
+          }
           if (s.kind === 'titlepage') {
             // the whole page the cover is on
             const page = r ? r.page : 1;
@@ -578,7 +610,12 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
   const eqLines = [];
   const TAG = /^([(\[{⟨<]?)([^\s()[\]{}⟨⟩<>]{1,12})([)\]}⟩>]?)$/;
   const isTag = (t) => { const m = TAG.exec(t); return m && m[1] && m[3] && '([{⟨<'.indexOf(m[1]) === ')]}⟩>'.indexOf(m[3]) ? m : null; };
-  if (pdf) {
+  // (leqno, the AMS classes: at the left)
+  const tagsLeft = /(^|,)\s*leqno/.test(doc.opts) || /leqno/.test(doc.pkgs.get('amsmath') || '') || (/^ams(art|book|proc)$/.test(doc.cls) && !/reqno/.test(doc.opts));
+  if (pdf && tagsLeft) for (const l of pdf.lines) {
+    const tag = l.items[0].str.trim(), ink = l.items.slice(1).filter((it) => it.str.trim());
+    if (isTag(tag) && Math.abs(l.x0 - pdf.edges(l).left) < 3 && (!ink.length || ink[0].x - l.items[0].x - l.items[0].w > 8)) { eqTags.push(tag); eqLines.push({ tag, line: l, x0: ink.length ? ink[0].x - pdf.edges(l).left : null }); }
+  } else if (pdf) {
     for (const l of pdf.lines) {
       const whole = l.text.replace(/\s+/g, '');
       if (isTag(whole) && Math.abs(l.x1 - pdf.edges(l).right) < 3) { eqTags.push(whole); eqLines.push({ tag: whole, line: l, x0: null }); continue; }
@@ -648,7 +685,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     // each pass reads the PDF afresh: nothing it took in the last one is spent
     if (pdf) { pdf.cursor = 0; for (const l of pdf.lines) l.used = false; }
     const conv = new Converter({
-      io, aux, contents, bbl: bblText, bblText, pdf, doc, lang,
+      io, aux, auxText, contents, bbl: bblText, bblText, pdf, doc, lang,
       names: defaultNames(lang), macros: new Macros(), colors: new Colors(`${doc.pkgs.get('xcolor') || ''},${doc.opts}`),
       geom, faces, bodySize, bodyFamily, para,
       theorems: new Map(), thCount: {}, capCount: {}, si: { decimal: /^(spanish|french|german|ngerman|italian|portuguese|brazilian|catalan|galician|dutch|polish|russian)/.test(lang) ? ',' : '.', perMode: 'power' },
@@ -656,7 +693,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       columns: pdf && pdf.twoColumn, hasChapters, hasParts, indentAfterHeading: indentUnder,
       spanishQuotes: /^spanish/.test(lang) && !/es-noquoting/.test(doc.pkgs.get('babel') || ''),
       grids: syn ? tableGrids(syn) : null,
-      images, crops, pdfPages, eqTags, eqLines, tagForm, biblatex, biblatexEntries,
+      images, crops, pdfPages, eqTags, eqLines, tagForm, tagsLeft, biblatex, biblatexEntries,
       inputBase: '',
       resolveInput: (name, base = '') => {
         const key = `${base}|${norm(name).trim()}`;
@@ -705,6 +742,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     conv.inBody = true;
     conv.exec(new conv.Src('\n'.repeat(preLines) + body, rootPath));
     conv.endPar();
+    conv.lastLines();
     return conv;
   };
   /** The conversion itself, with everything read: it can be done again with

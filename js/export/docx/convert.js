@@ -201,7 +201,7 @@ export class Converter {
     this.endPar();
     const c = this.container;
     const same = 'landscape' in change ? this.turned : (change.cols?.count || 1) === (this.columns?.count || 1);
-    if (this.cont.length > 1 || !this.inBody || same) { fn(); this.endPar(); return; }
+    if (this.cont.some((x) => x.kind !== 'list' && x !== this.cont[0]) || !this.inBody || same) { fn(); this.endPar(); return; }
     const { width } = c, columns = this.columns, back = 'landscape' in change ? { landscape: false, cols: columns || null } : { cols: columns || null };
     if (change.landscape) { this.turned = true; this.columns = null; c.width = this.geom.textHeight; } else { this.columns = change.cols; c.width = change.cols ? change.cols.width : this.geom.textWidth; }
     c.blocks.push({ t: 'sect', ...(change.landscape ? { cols: null } : {}), ...change });
@@ -225,7 +225,7 @@ export class Converter {
     const runs = this.par.runs;
     const last = runs[runs.length - 1], f = this.runFmt();
     // (the blank a framed word ends with is the frame's own)
-    if (s[0] === ' ' && (!last || (last.t === 'text' && /[ \u00a0\n]$/.test(last.text) && !(last.f?.border && !f.border)) || last.t === 'br')) s = s.replace(/^ +/, '');
+    if (s[0] === ' ' && (!last || (last.t === 'text' && /[ \u00a0\u2003\n]$/.test(last.text) && !(last.f?.border && !f.border)) || last.t === 'br')) s = s.replace(/^ +/, '');
     if (!s) return;
     if (last && last.t === 'text' && sameFmt(last.f, f)) last.text += s;
     else runs.push({ t: 'text', text: s, f });
@@ -259,6 +259,7 @@ export class Converter {
           const m = /^\n[ \t\r]*\n[\s]*/.exec(src.s.slice(src.i, src.i + 200));
           if (m) {
             src.i += m[0].length;
+            if (this.par?.runIn && this.par.runs.length <= this.par.runIn) continue; // (\paragraph{Title} and its text)
             this.endPar();
             // a blank line after a display: the next paragraph is a new one, indented
             if (this.pending.afterDisplay) { this.pending.noIndent = false; this.pending.afterDisplay = false; }
@@ -285,7 +286,7 @@ export class Converter {
 
   command(src) {
     const at = src.i;
-    const name = src.readCs();
+    let name = src.readCs();
     if (!name) return;
     if (name.startsWith('if') && this.isIf(name)) { this.conditional(src, name); return; }
     // the document's own definitions win, except over the commands that carry
@@ -295,8 +296,10 @@ export class Converter {
     let def = STRUCTURAL.has(name) || this.sizes[name] !== undefined ? null : this.macros.cmds.get(name);
     if (!def && !STRUCTURAL.has(name) && this.macros.lets.has(name)) {
       const alias = this.macros.lets.get(name);
-      def = this.macros.cmds.get(alias);
-      if (!def) { src.splice(src.i, `\\${alias}${/^[A-Za-z]/.test(alias) ? ' ' : ''}`); return; }
+      // (\let\old\textbf: LaTeX's own, whatever \textbf is redefined as later)
+      const native = this.handlers[alias] || DECL[alias] || alias in WRAP || this.sizes[alias] !== undefined;
+      if (native) name = alias; else def = this.macros.cmds.get(alias);
+      if (!def && !native) { src.splice(src.i, `\\${alias}${/^[A-Za-z]/.test(alias) ? ' ' : ''}`); return; }
     }
     // A definition that names itself (\renewcommand\normalsize{\@setfontsize\normalsize…})
     // only uses its own name as data for a primitive: expanding it again would
@@ -393,6 +396,7 @@ export class Converter {
         .replace(/\\texorpdfstring\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '$1')
         .replace(/\\(?:textcolor|color|colorbox|fontsize)\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g, ' ')
         .replace(/\\([`'^"~=.]|[uvHcdbkr](?![A-Za-z]))\s*(?:\{(\\[ij]|\p{L})\}|(\\[ij](?![A-Za-z])|\p{L}))/gu, (all, n, a, b) => (isAccent(n) ? accent(n, a || b) : all))
+        .replace(/\\(ker|det|sin|cos|tan|cot|sec|csc|log|ln|lg|exp|lim|sup|inf|min|max|dim|arg|gcd|Pr|deg|hom|arcsin|arccos|arctan|sinh|cosh|tanh|liminf|limsup)(?![A-Za-z@])\s*/g, '$1 ')
         .replace(/\\([A-Za-z]+)(?![A-Za-z@])\s*(?:\{\})?/g, (all, n) => (Object.prototype.hasOwnProperty.call(SYMBOLS, n) && n !== 'today' ? SYMBOLS[n] : all))
         .replace(/\\\\(\[[^\]]*\])?/g, ' ').replace(/\\([&%$#_{}])/g, '$1');
     }

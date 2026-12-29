@@ -33,7 +33,8 @@ export function parseSpec(spec, conv) {
       const vr = /\\vrule\s*(?:width\s*([\d.]+\s*[a-z]{2}))?/.exec(a);
       if (vr) { rule(vr[1] && conv ? conv.len(vr[1]) : 0.4); continue; }
       const text = a.replace(/\\(?:extracolsep|hspace\*?)\s*\{[^}]*\}|\\[,;:! ]|\s/g, '');
-      if (c === '@') { if (last()) last().padR = 0; padL = 0; }
+      const gap = !text && c === '@' && conv && /\\hspace\*?\s*\{([^}]*)\}/.exec(a);
+      if (c === '@') { if (last()) last().padR = 0; padL = gap ? Math.max(0, conv.len(gap[1]) || 0) : 0; }
       // what is printed between two columns (r@{,}l): part of the cell before
       if (text) { if (last()) last().post += a; else pre += a; }
       continue;
@@ -251,6 +252,7 @@ Object.assign(Converter.prototype, {
       if (used.has(g) || g.cols.length !== ncol) continue;
       g.key ??= this.pdf.textIn({ page: g.page, x0: g.x, x1: g.x + g.w, y0: g.y0, y1: g.y1 }).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
       const seen = keys.length ? keys.filter((k) => g.key.includes(k)).length / keys.length : 0;
+      if (keys.length && !seen) continue;
       const score = seen + (g.rows.length === nrow ? 0.5 : 0);
       if (score > top) { best = g; top = score; }
     }

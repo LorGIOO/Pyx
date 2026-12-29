@@ -1,6 +1,7 @@
 /* Document structure: headings, title block, abstract, contents lists. */
 import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
+import { fromRoman } from './bands.js';
 
 export const COVER = /overlay|remember picture|AddToShipout|eso-pic|pagecolor|textblock|current page|\\put\s*\(|wallpaper|background/;
 const LEVEL = { part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
@@ -80,6 +81,29 @@ Object.assign(Converter.prototype, {
     return null;
   },
 
+  /** \paragraph: a title that opens the line its text goes on in. */
+  runInTitle(kind, title, num, star) {
+    const pdf = this.pdf, plain = this.plain(title);
+    if (!plain) return false;
+    const hit = pdf && pdf.find(plain, { move: false, accept: (h) => !pdf.isHeader(h.line) && squash(pdf.prefixOf(h)).replace(/[.:)]$/, '') === squash(num).replace(/[.:)]$/, '') });
+    if (hit && hit.line.key.length <= hit.at + squash(plain).length + 1) return false;
+    if (hit) pdf.cursor = hit.line.i + 1;
+    this.pending.noIndent = true;
+    const p = this.openPar();
+    const it = hit && hit.line.items[0], f = it ? { b: it.font.bold, i: it.font.italic, ...(it.font.smallCaps ? { sc: true } : {}), ...(it.fill && it.fill !== '#000000' ? { color: it.fill } : {}) } : { b: true };
+    const anchor = this.anchorStart('heading'), n = p.runs.length;
+    if (num) { this.numberRuns(num, num, anchor, p.runs); for (const r of p.runs.slice(n)) if (r.t === 'text') r.f = f; this.text('\u2002'); } else p.runs.push(anchor.start);
+    this.run(title, f);
+    if (!num) p.runs.push(anchor.end);
+    anchor.runs = p.runs;
+    p.runs.push({ t: 'text', text: '\u2003', f: {} });
+    p.runIn = p.runs.length;
+    this.headings.push({ kind, num, title: plain, star });
+    if (!star) this.resetCounters(kind);
+    this.anchor = anchor;
+    return true;
+  },
+
   heading(src, kind, forceStar = false) {
     const star = src.readStar() || forceStar;
     const short = src.readOpt();
@@ -90,6 +114,7 @@ Object.assign(Converter.prototype, {
     this.contentsGap(plainTitle);
     const entry = this.tocEntry(kind, plainTitle);
     const num = entry && !star ? entry.num : '';
+    if (/paragraph$/.test(kind) && this.runInTitle(kind, title, num, star)) return;
     const lvl = this.wordLevel(kind);
     const style = `Heading${lvl}`;
     // how the PDF shows it
@@ -100,7 +125,7 @@ Object.assign(Converter.prototype, {
       const pre = squash(pdf.prefixOf(h));
       const p = pre.replace(/[.:)]$/, ''), n = squash(num).replace(/[.:]$/, '');
       // («II.» for II, «A.» for II-A; any plain number where the .toc says none)
-      if (pre && !(n ? n.endsWith(p) || p.endsWith(n) : !star && /^(?:[a-z]?\d+(?:[.-]\d+)*|[ivxlc]+|[a-z])$/.test(p))) return false;
+      if (pre && !(n ? n.endsWith(p) || p.endsWith(n) || (/^[ivxlc]+$/.test(p) && fromRoman(p) === +n.split('.').at(-1)) : !star && /^(?:[a-z]?\d+(?:[.-]\d+)*|[ivxlc]+|[a-z])$/.test(p))) return false;
       if (pdf.isHeader(h.line)) return false; // (the running header says it too)
       return h.key.length >= 30 || h.line.key.length - h.at - h.key.length <= 1;
     };
@@ -115,7 +140,7 @@ Object.assign(Converter.prototype, {
     const labelStyle = kind === 'part' ? 'partLabel' : 'chapterLabel';
     if (hit && !prefix && !star) {
       const prev = pdf.lines[hit.line.i - 1];
-      if (prev && prev.page === hit.line.page && hit.line.y - prev.y < hit.line.size * 4 && prev.text.length < 40 && (!num || squash(prev.text).includes(squash(num)))) {
+      if (prev && prev.page === hit.line.page && hit.line.y - prev.y < hit.line.size * 4 && prev.text.length < 40 && (num ? squash(prev.text).includes(squash(num)) : /^(chapter|part)$/.test(kind))) {
         prefixLine = prev.text;
         label = { ...pdf.styleAt({ line: prev, at: 0 }), after: null, line: prev };
         (this.measured[labelStyle] ||= []).push(label);
@@ -139,6 +164,14 @@ Object.assign(Converter.prototype, {
       const boxed = label?.bg;
       if (boxed) p.runs.push({ t: 'text', text: '\u200d\u2007', f: {} });
       this.numberRuns(prefixLine, num, anchor, p.runs);
+      // (a huge number, out in the margin)
+      const big = label && num && label.line.items.find((i) => squash(i.str) === squash(num) && i.size > label.line.size * 1.3);
+      if (big) {
+        for (const r of p.runs) if (r.t === 'text' && squash(r.text) === squash(num)) r.f = { ...r.f, size: big.size, ...(big.fill && big.fill !== '#000000' ? { color: big.fill } : {}) };
+        const out = label.line.x1 - pdf.edges(label.line).right;
+        p.pPr.spacing = { ...p.pPr.spacing, line: big.size * 1.2, rule: 'exact' };
+        if (out > 1) p.pPr.ind = { ...p.pPr.ind, right: -out - 2 };
+      }
       mark.numRuns = p.runs.filter((r) => r.t === 'text' && /\S/.test(r.text) && r.text !== '\u200d\u2007');
       if (boxed) p.runs.push({ t: 'text', text: '\u2007', f: {} });
       this.endPar();
@@ -149,6 +182,10 @@ Object.assign(Converter.prototype, {
     // a title LaTeX lets run past the margin stays on its line
     const past = hit ? hit.line.x1 - pdf.edges(hit.line).right : 0;
     if (past > 0.5 && past < 60) p.pPr.ind = { right: -past - 3 };
+    // a title of several lines: their own distance
+    const second = hit && squash(plainTitle).length > hit.line.key.length - hit.at + 2 && pdf.lines[hit.line.i + 1];
+    const step = second && second.page === hit.line.page && Math.abs(second.size - hit.line.size) < 0.3 ? second.y - hit.line.y : 0;
+    if (step > hit?.line.size * 0.9 && step < hit.line.size * 2.5) p.pPr.spacing = { ...(p.pPr.spacing || {}), line: step, rule: 'exact' };
     // an unnumbered chapter (no «Chapter n» line) starts its page itself
     if ((kind === 'chapter' || kind === 'part') && !prefixLine && (!hit || this.measured[`h:${kind}`]?.at(-1)?.atTop)) p.pPr.pageBreakBefore = true;
     if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
@@ -232,7 +269,9 @@ Object.assign(Converter.prototype, {
       this.endPar();
     }
     if (m.subtitle) { measure('subtitle', m.subtitle); this.openPar('Subtitle'); this.run(m.subtitle); this.endPar(); }
-    if (m.author) {
+    const block = this.authorLines(this.measured.title?.at(-1)?.line);
+    if (block.length) this.fromPdf(block);
+    else if (m.author) {
       measure('author', m.author);
       const authors = m.author.split(/\\and\b/);
       if (authors.length > 1 && authors.some((a) => /\\\\/.test(a))) {
@@ -247,7 +286,7 @@ Object.assign(Converter.prototype, {
       }
     }
     const date = m.date === null ? '\\today' : m.date;
-    if (date && (date === '\\today' || this.plain(date) !== '')) {
+    if (this.titleFeet()) { /* (the AMS classes print the date there) */ } else if (date && (date === '\\today' || this.plain(date) !== '')) {
       measure('date', date === '\\today' ? null : date);
       if (date === '\\today' && pdf) {
         // the date LaTeX printed (not today's), if the class prints one: a line of the title block
@@ -266,6 +305,8 @@ Object.assign(Converter.prototype, {
       }
     }
     this.pending.noIndent = true;
+    this.titled = true;
+    if (this.heldAbstract) { this.abstract(...this.heldAbstract); this.heldAbstract = null; }
     // a title page of its own (report, book, KOMA, the titlepage option)
     if (this.titlePageAlone()) this.pending.pageBreak = true;
   },
@@ -310,6 +351,8 @@ Object.assign(Converter.prototype, {
   /** An abstract, or keywords: its title on a line of its own, or running in (`lead`). */
   abstract(body, lead = '') {
     this.endPar();
+    // (the AMS classes print it under the title, wherever it was written)
+    if (/^ams/.test(this.doc.cls) && !this.titled && this.pdf) { this.heldAbstract = [body, lead]; return; }
     const pdf = this.pdf;
     const first = this.plain(body).slice(0, 40);
     const hit = pdf ? pdf.find(first, { move: false }) : null;
@@ -345,7 +388,7 @@ Object.assign(Converter.prototype, {
         const up = hit && pdf.lines[hit.line.i - 1];
         if (up && up.page === hit.line.page) p.pPr.spacing = { before: Math.max(0, Math.min(60, hit.line.y - up.y - hit.line.size * 1.2)) };
         this.text(/[—–]$/.test(lead) ? lead : `${lead.trim()} `);
-        this.par.runs.at(-1).f = { b: f.bold, i: f.italic };
+        this.par.runs.at(-1).f = { b: f.bold, i: f.italic, sc: f.smallCaps || undefined };
       }
       this.run(body);
       this.endPar();
@@ -385,9 +428,16 @@ Object.assign(Converter.prototype, {
     const nameKey = { toc: 'contents', lof: 'lof', lot: 'lot' }[kind];
     let title = this.names[nameKey];
     let titleLine = null;
+    // an entry of the list, not a sentence with the same words: it ends in its page
+    const row = (e) => (h) => [0, 1, 2, 3, -1].some((k) => {
+      const l = pdf.lines[h.line.i + k], n = squash(e.page);
+      if (!l || l.page !== h.line.page || l.y - h.line.y > h.line.size * 3) return false;
+      return (l.leader && k >= 0) || (n && (l.key === n || (l.key.endsWith(n) && (k ? k > 0 : l.key.length > h.at + h.key.length))));
+    });
+    const seek = (t, e, from = null) => { const h = pdf.find(t, { move: false, from, toc: true, accept: row(e) }); return h && row(e)(h) ? h : null; };
     // the list's title: the line before its first entry in the PDF
     if (pdf && entries.length) {
-      const h = pdf.find(this.plain(entries[0].title), { move: false, toc: true });
+      const h = seek(this.plain(entries[0].title), entries[0]);
       if (h) {
         for (let k = h.line.i - 1; k >= Math.max(0, h.line.i - 4); k--) {
           const l = pdf.lines[k];
@@ -407,12 +457,12 @@ Object.assign(Converter.prototype, {
     const paras = [];
     let from = titleLine ? titleLine.i : null;
     // the levels LaTeX printed (deeper than tocdepth, it leaves them out)
-    const shown = new Set(entries.filter((e) => { const h = titleLine && pdf.find(this.plain(e.title), { move: false, from: titleLine.i, toc: true }); return h && h.line.page <= titleLine.page + 12 && h.line.leader; }).map((e) => e.level));
+    const shown = new Set(entries.filter((e) => { const h = titleLine && seek(this.plain(e.title), e, titleLine.i); return h && h.line.page <= titleLine.page + 12; }).map((e) => e.level));
     entries.forEach((e, k) => {
       const plainT = this.plain(e.title);
       let hit = null;
       if (pdf) {
-        hit = pdf.find(plainT, { move: false, from: from ?? 0, toc: true });
+        hit = seek(plainT, e, from ?? 0);
         // (a logo's letters stand on several heights: the words before it)
         if (!hit && /TeX/.test(plainT)) { const lead = plainT.split(/\S*TeX/)[0]; if (squash(lead).length > 3) hit = pdf.find(lead, { move: false, from: from ?? 0, toc: true }); }
         // a title with maths ($h_{in}$) may print differently: its text up to the formula

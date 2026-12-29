@@ -518,7 +518,7 @@ describe('exportador a Word: documentos rotos', () => {
       const { xml } = await project(article(c));
       expect(xml, c).toMatch(/<\/w:document>$/);
     }
-  });
+  }, 60000); // 86 documents: more than the default 5 s on a slow machine
 
   it('un texto estropeado no rompe la exportación: entornos con signos raros, llaves de más, figure* en una celda', async () => {
     const open = (body, cls = 'article') => exportDocx({

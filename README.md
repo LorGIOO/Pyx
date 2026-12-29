@@ -9,7 +9,7 @@
 Un editor de LaTeX con celdas de Python dentro. Escribes el informe, calculas en él<br>
 y el PDF sale con los números ya puestos. Cambias un dato y todo se actualiza.
 
-[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-2.9.0-007ACC?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LorGIOO/Pyx/releases/latest)
+[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-3.0.0-007ACC?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LorGIOO/Pyx/releases/latest)
 &nbsp;
 [![Manual de usuario](https://img.shields.io/badge/Manual_de_usuario-PDF-1F2937?style=for-the-badge)](Manual%20de%20usuario/Manual%20de%20usuario%20de%20Pyx.pdf)
 &nbsp;
@@ -58,7 +58,7 @@ Editor de LaTeX con autocompletado de más de 300 comandos, errores marcados ant
 
 **Calcular**
 
-Celdas de Python como en Jupyter, con su salida debajo: tablas de pandas, gráficas, fórmulas. Autocompletado con jedi. Solo se repite lo que depende de un cambio. Tus cuadernos `.ipynb` y scripts `.py` se vinculan con `\pynotebook{}` y `\pyfile{}`.
+Celdas de Python como en Jupyter, con su salida debajo: tablas de pandas, gráficas, fórmulas. Autocompletado (con jedi, si lo tienes instalado). Solo se repite lo que depende de un cambio. Tus cuadernos `.ipynb` y scripts `.py` se vinculan con `\pynotebook{}` y `\pyfile{}`.
 
 </td><td width="33%" valign="top">
 
@@ -151,7 +151,7 @@ Pyx incluye una skill para IAs (también [en la web](https://lorgioo.github.io/P
 
 | Sistema | Archivo |
 |---|---|
-| **Windows** 10/11 (64 bits) | [`Pyx_2.9.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
+| **Windows** 10/11 (64 bits) | [`Pyx_3.0.0_x64-setup.exe`](https://github.com/LorGIOO/Pyx/releases/latest) — no pide permisos de administrador |
 | **Linux** | [`.deb`, `.rpm` o `.AppImage`](https://github.com/LorGIOO/Pyx/releases/latest) |
 
 Si ya tienes Python (Anaconda, python.org…) o LaTeX (MiKTeX, TeX Live), Pyx los usa. Si no, al arrancar ofrece prepararlos. Las versiones nuevas se instalan desde **Configuración → General → Buscar actualizaciones**.
@@ -169,12 +169,12 @@ El [manual de usuario](Manual%20de%20usuario/Manual%20de%20usuario%20de%20Pyx.pd
 | [CodeMirror 6](https://codemirror.net) | El editor de código |
 | [PDF.js](https://mozilla.github.io/pdf.js/) · [pdf-lib](https://pdf-lib.js.org) | Mostrar el PDF · guardarlo con las anotaciones |
 | Kernel de Python propio | Ejecutar las celdas y conservar sus variables entre compilaciones |
-| [jedi](https://github.com/davidhalter/jedi) | Autocompletado y ayuda de Python |
+| [jedi](https://github.com/davidhalter/jedi) | Autocompletado y ayuda de Python, si está instalado; si no, Pyx usa el suyo, más sencillo |
 | [XeLaTeX / pdfLaTeX / LuaLaTeX](https://www.latex-project.org) · [Tectonic](https://tectonic-typesetting.github.io) | Componer el PDF |
 | [uv](https://github.com/astral-sh/uv) | Preparar un Python propio cuando no hay ninguno |
 | Diccionarios [Hunspell](https://hunspell.github.io) (RLA) | El corrector ortográfico |
 | [KaTeX](https://katex.org) | La vista previa de fórmulas en el editor |
-| [handcalcs](https://github.com/connorferster/handcalcs) | El desarrollo de los cálculos en el PDF |
+| [handcalcs](https://github.com/connorferster/handcalcs) | El desarrollo de los cálculos en el PDF, si la tienes instalada: Pyx no la trae |
 
 Ideas tomadas de TeXstudio, Jupyter, marimo (ejecución reactiva), latexmk y tex-fast-recompile (el motor de LaTeX con el preámbulo precargado).
 

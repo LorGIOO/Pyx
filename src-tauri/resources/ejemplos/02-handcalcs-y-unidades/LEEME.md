@@ -10,5 +10,6 @@ Un solo archivo que enseña lo más vistoso de Pyx para un cálculo técnico:
 - `\pyif` compara magnitudes con unidades distintas sin errores.
 - Una gráfica (curva de pandeo) con el punto del pilar.
 
-Abre `calculo-con-unidades.pltx` y pulsa **Compilar y ver**. Necesita `handcalcs` y `pint`
-(el Python que prepara Pyx ya los trae).
+Abre `calculo-con-unidades.pltx` y pulsa **Compilar y ver**. Usa las bibliotecas
+`handcalcs`, `pint`, `numpy` y `matplotlib`: si a tu Python le falta alguna, pulsa el aviso
+**⚠ Falta** de la barra de estado y Pyx las instala.

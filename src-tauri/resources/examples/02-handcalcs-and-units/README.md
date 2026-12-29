@@ -10,5 +10,6 @@ A single file showing the most striking side of Pyx for a technical calculation:
 - `\pyif` compares quantities in different units without errors.
 - A plot (buckling curve) with the column's point.
 
-Open `calculation-with-units.pltx` and press **Compile & view**. It needs `handcalcs` and `pint`
-(the Python Pyx sets up already brings them).
+Open `calculation-with-units.pltx` and press **Compile & view**. It uses the libraries
+`handcalcs`, `pint`, `numpy` and `matplotlib`: if your Python lacks any, click the **⚠ Missing**
+notice in the status bar and Pyx installs them.

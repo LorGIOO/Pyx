@@ -2704,7 +2704,7 @@ dependencies = [
 
 [[package]]
 name = "pyx"
-version = "2.9.0"
+version = "3.0.0"
 dependencies = [
  "flate2",
  "quick-xml",

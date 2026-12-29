@@ -45,7 +45,7 @@ recibe el axil y el momento de un pilar. Los datos van con sus unidades:
 \texttt{N = 850 * u.kN}, \texttt{B = 2.2 * u.m}\ldots
 
 \subsection{Datos}
-La celda \verb|%%render params| los escribe en columnas, sin desarrollo. La
+La celda \verb|%%render params| los escribe en columnas. La
 línea \verb|# hc: -g -c 3 -u| se lo pide a handcalcs~2; la versión~1 la pasa por alto.
 
 %#python

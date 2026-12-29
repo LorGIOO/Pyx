@@ -45,7 +45,7 @@ the axial force and the moment of a column. The data carry their units:
 \texttt{N = 850 * u.kN}, \texttt{B = 2.2 * u.m}\ldots
 
 \subsection{Data}
-The \verb|%%render params| cell writes them in columns, without development. The
+The \verb|%%render params| cell writes them in columns. The
 line \verb|# hc: -g -c 3 -u| asks handcalcs~2 for that; version~1 skips it.
 
 %#python

@@ -172,7 +172,7 @@ El [manual de usuario](Manual%20de%20usuario/Manual%20de%20usuario%20de%20Pyx.pd
 | [jedi](https://github.com/davidhalter/jedi) | Autocompletado y ayuda de Python |
 | [XeLaTeX / pdfLaTeX / LuaLaTeX](https://www.latex-project.org) · [Tectonic](https://tectonic-typesetting.github.io) | Componer el PDF |
 | [uv](https://github.com/astral-sh/uv) | Preparar un Python propio cuando no hay ninguno |
-| [Hunspell](https://hunspell.github.io) ([nspell](https://github.com/wooorm/nspell)) · diccionario RLA | El corrector ortográfico |
+| Diccionarios [Hunspell](https://hunspell.github.io) (RLA) | El corrector ortográfico |
 | [KaTeX](https://katex.org) | La vista previa de fórmulas en el editor |
 | [handcalcs](https://github.com/connorferster/handcalcs) | El desarrollo de los cálculos en el PDF |
 

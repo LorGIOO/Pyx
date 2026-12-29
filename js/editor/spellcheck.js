@@ -13,7 +13,7 @@ import { RangeSetBuilder, StateEffect } from '@codemirror/state';
 import { parseCells } from './cells.js';
 import { general, setGeneral } from '../solid/stores/settingsStore.js';
 import { lang } from '../core/i18n.js';
-import Nspell from 'nspell';
+import { hunspell } from './hunspell.js';
 import { suggestWords } from './spell-suggest.js';
 import { docIdOf } from './doc-id.js';
 import { state as appState } from '../core/state.js';
@@ -53,7 +53,7 @@ export const spellRefresh = StateEffect.define();
    A language whose dictionary is not installed simply turns spell-checking off
    for that language instead of failing: drop `public/dict/<lang>.aff` and
    `.dic` in and it starts working, no code change. */
-const spellers = new Map();  // lang -> Nspell | null
+const spellers = new Map();  // lang -> dictionary (hunspell.js) | null
 const building = new Map();  // lang -> Promise
 
 export function spellLang() {
@@ -82,14 +82,8 @@ function loadDict(code) {
       loadExtra(code),
     ])
       .then(([aff, dic, extra]) => {
-        const s = Nspell(aff, dic);
-        const words = extra.split('\n')
-          .map((l) => l.trim())
-          .filter((l) => l && !l.startsWith('#'));
-        // One at a time: a malformed line must not cost us the whole list.
-        for (const w of words) {
-          try { s.add(w); } catch (_) { /* skip that word */ }
-        }
+        const s = hunspell(aff, dic);
+        for (const l of extra.split('\n')) if (l.trim() && !l.startsWith('#')) s.add(l.trim());
         spellers.set(code, s);
         return s;
       })
@@ -235,10 +229,8 @@ function isCorrect(word) {
 }
 function spellSuggest(word) {
   if (!speller || !word) return [];
-  let base = [];
-  try { base = speller.suggest(word); } catch (_) { /* none */ }
   // ranked so the right word comes first, accents and sounds included
-  try { return suggestWords(word, isCorrect, base); } catch (_) { return base.slice(0, 8); }
+  return suggestWords(word, isCorrect);
 }
 
 /* ---------------- masking out non-prose ----------------

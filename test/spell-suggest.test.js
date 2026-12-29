@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { hunspell } from '../js/editor/hunspell.js';
 import { suggestWords, distance } from '../js/editor/spell-suggest.js';
 
-const Nspell = createRequire(import.meta.url)('nspell');
-const sp = Nspell(fs.readFileSync('public/dict/es.aff', 'utf8'), fs.readFileSync('public/dict/es.dic', 'utf8'));
-const first = (w) => suggestWords(w, (x) => sp.correct(x), sp.suggest(w))[0];
+const sp = hunspell(fs.readFileSync('public/dict/es.aff', 'utf8'), fs.readFileSync('public/dict/es.dic', 'utf8'));
+const first = (w) => suggestWords(w, (x) => sp.correct(x))[0];
 
 describe('spelling suggestions: the right word first', () => {
   it.each([

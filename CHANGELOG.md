@@ -81,6 +81,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   o corchetes detrás de `\hline` se tomaba por parte de la línea y la celda salía
   vacía en el visor.
 
+### Cambiado
+
+- **Arranque sin parón**: preparar el corrector ortográfico dejaba la ventana
+  quieta casi un segundo y ocupaba 50 MB. Ahora tarda unas 14 veces menos y ocupa
+  6 MB, con las mismas palabras aceptadas y rechazadas (comprobado con las
+  780.000 formas de los dos diccionarios).
+
 ## [2.9.0] — 2026-12-23
 
 ### Añadido

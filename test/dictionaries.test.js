@@ -8,13 +8,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import Nspell from 'nspell';
+import { hunspell } from '../js/editor/hunspell.js';
+import { suggestWords } from '../js/editor/spell-suggest.js';
 
 const DICT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'dict');
 
 /** Build a speller exactly the way js/editor/spellcheck.js does. */
 function speller(code) {
-  const s = Nspell(
+  const s = hunspell(
     readFileSync(join(DICT, `${code}.aff`), 'utf8'),
     readFileSync(join(DICT, `${code}.dic`), 'utf8'),
   );
@@ -63,7 +64,19 @@ describe('diccionario · español', () => {
   });
 
   it('sugiere la forma correcta de una palabra del suplemento', () => {
-    expect(es.suggest('flecktor')).toContain('flector');
+    expect(suggestWords('flecktor', es.correct)).toContain('flector');
+  });
+});
+
+describe('las reglas de un .aff', () => {
+  it('raíz que cambia entera, prefijo con sufijo, y un sufijo detrás de otro', () => {
+    for (const w of ['yerro', 'irregularidades', 'desatornillarían', 'calculaciones', 'habláramos']) {
+      expect(es.correct(w), w).toBe(w !== 'calculaciones');
+    }
+    const d = hunspell('PFX a Y 1\nPFX a 0 re .\nSFX b Y 1\nSFX b ar ación/c ar\nSFX c Y 1\nSFX c ón ones ón\nSFX d N 1\nSFX d errar yerro errar', '2\nformar/ab\nerrar/ad');
+    const ok = ['formar', 'reformar', 'formación', 'formaciones', 'reformaciones', 'Formar', 'FORMACIÓN', 'yerro', 'rerrar'];
+    expect(ok.filter((w) => !d.correct(w))).toEqual(['rerrar']);
+    expect(['formación/c', 'reyerro', 'formarones'].filter((w) => d.correct(w))).toEqual([]);
   });
 });
 

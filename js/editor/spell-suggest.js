@@ -1,11 +1,10 @@
 // Spelling suggestions that put the right word first.
 //
-// nspell (Hunspell in JS) only looks one edit away and ranks its finds in the
-// order it generated them: «tambien» offered «cambien» before «también»,
-// «mustra» offered «custra» before «muestra», and «erocion» (two slips: a
-// missing accent and c for s) offered nothing useful at all. Here:
+// Hunspell's own suggestions offered «cambien» before «también» for «tambien»,
+// and nothing useful for «erocion» (two slips: a missing accent and c for s).
+// Here:
 //
-//  · the candidates are nspell's own plus every word one edit away, every
+//  · the candidates are every word one edit away, every
 //    accent variant (up to three accents: «caracteristica» → «característica»)
 //    and the common Spanish confusions (c/s/z, b/v, ll/y, g/j, a missing or
 //    extra h, qu/k), also combined with one more edit — all checked against
@@ -115,9 +114,9 @@ function sameCase(model, w) {
 
 /**
  * The best suggestions for `word`: `correct(w)` is the dictionary check (the
- * same one that underlines), `base` nspell's own list.
+ * same one that underlines).
  */
-export function suggestWords(word, correct, base = [], { limit = 8, budgetMs = 120 } = {}) {
+export function suggestWords(word, correct, { limit = 8, budgetMs = 120 } = {}) {
   if (!word) return [];
   const t0 = Date.now();
   const lower = word.toLowerCase();
@@ -128,7 +127,6 @@ export function suggestWords(word, correct, base = [], { limit = 8, budgetMs = 1
     if (k === lower || found.has(k)) return;
     if (ok(w) || ok(sameCase(word, w))) found.set(k, w);
   };
-  base.forEach(add);
   const vs = variants(lower);
   vs.forEach(add);
   const e1 = edits1(lower);
@@ -146,9 +144,8 @@ export function suggestWords(word, correct, base = [], { limit = 8, budgetMs = 1
       for (const f of edits1(e)) add(f);
     }
   }
-  const order = new Map(base.map((w, i) => [w.toLowerCase(), i]));
   return [...found.entries()]
-    .map(([k, w]) => ({ w: sameCase(word, w), d: distance(lower, k) + (order.has(k) ? -0.05 : 0) + Math.abs(k.length - lower.length) * 0.02 }))
+    .map(([k, w]) => ({ w: sameCase(word, w), d: distance(lower, k) + Math.abs(k.length - lower.length) * 0.02 }))
     .sort((a, b) => a.d - b.d)
     .slice(0, limit)
     .map((x) => x.w);

@@ -79,7 +79,7 @@ Object.assign(Converter.prototype, {
   },
 
   mathPrep(tex) {
-    let t = this.macros.expandAll(String(tex));
+    let t = this.mathConditionals(this.macros.expandAll(this.mathConditionals(String(tex))));
     if (this.mathDecimal === ',') t = t.replace(/(\d)\.(\d)/g, '$1{,}$2');
     t = t
       .replace(/\\label\s*\{[^}]*\}/g, '').replace(/\\(nonumber|notag|allowbreak|nobreak|displaybreak(\[\d\])?|qedhere)\b/g, '')
@@ -106,7 +106,7 @@ Object.assign(Converter.prototype, {
     const labels = [...String(tex).matchAll(/\\label\s*\{([^}]*)\}/g)].map((m) => m[1]);
     const x = this.omml(tex, false);
     if (x) {
-      this.put({ t: 'math', xml: x });
+      this.put({ t: 'math', xml: x, f: this.runFmt() });
       if (this.par) this.par.hasMath = true;
     } else {
       this.warn('Una fórmula en línea no se pudo convertir: queda como texto.');

@@ -2,23 +2,43 @@
 
 const UNIT_PT = { pt: 1, bp: 72.27 / 72, mm: 72.27 / 25.4, cm: 72.27 / 2.54, in: 72.27, pc: 12, dd: 1238 / 1157, cc: 14856 / 1157, sp: 1 / 65536, px: 72.27 / 96 };
 
-/** A TeX length ("0.5\textwidth", "3cm", "2em") → points (TeX pt ≈ PostScript pt). */
+/** A TeX length ("0.5\textwidth", "3cm", "2em", "\linewidth-2\fboxsep") → points (TeX pt ≈ PostScript pt). */
 export function lengthPt(expr, env = {}) {
-  const s = String(expr || '').replace(/\s+/g, '').replace(/\\(?:dimexpr|relax)/g, '');
+  const s = String(expr || '').replace(/\s+(?:plus|minus)\b.*$/, '').replace(/\\(?:dimexpr|glueexpr|relax|real)(?![A-Za-z])/g, '').replace(/[\s{}]+/g, '');
   if (!s) return null;
-  const m = /^(-?[\d.,]*)(\\?[A-Za-z@]+)$/.exec(s);
-  if (!m) return null;
-  const f = m[1] === '' || m[1] === '-' ? (m[1] === '-' ? -1 : 1) : parseFloat(m[1].replace(',', '.'));
-  if (!Number.isFinite(f)) return null;
-  const u = m[2];
-  if (u.startsWith('\\')) {
-    const v = env[u.slice(1)];
-    return v != null ? f * v : null;
+  // one signed number, unit or register at a time, with calc's * and /
+  let sum = 0, rest = s;
+  for (let first = true; rest; first = false) {
+    const m = /^([-+]*)([\d.,]*)(\\[A-Za-z@]+|[a-z]{2})?((?:[*/][\d.,]+)*)/.exec(rest);
+    if (!m || !m[0] || (!first && !m[1])) return null;
+    let f = m[2] ? parseFloat(m[2].replace(',', '.')) : 1;
+    if (!Number.isFinite(f)) return null;
+    if ((m[1].match(/-/g) || []).length % 2) f = -f;
+    const unit = m[3], tail = m[4];
+    // (2*\baselineskip: the number first)
+    if (!unit) {
+      const n = /^\*(\\[A-Za-z@]+|[\d.]+[a-z]{2})/.exec(rest.slice(m[0].length - tail.length));
+      if (!n) return null;
+      const v = lengthPt(n[1], env);
+      if (v == null) return null;
+      sum += f * v;
+      rest = rest.slice(m[0].length - tail.length + n[0].length);
+      continue;
+    }
+    const v = unitPt(unit, env);
+    if (v == null) return null;
+    let t = f * v;
+    for (const [, op, k] of tail.matchAll(/([*/])([\d.,]+)/g)) { const n = parseFloat(k.replace(',', '.')); t = op === '*' ? t * n : t / n; }
+    sum += t;
+    rest = rest.slice(m[0].length);
   }
-  if (u === 'em') return f * (env.em || 10);
-  if (u === 'ex') return f * (env.em || 10) * 0.43;
-  const k = UNIT_PT[u];
-  return k ? (f * k * 72) / 72.27 : null;
+  return sum;
+}
+function unitPt(u, env) {
+  if (u[0] === '\\') return env[u.slice(1)] ?? null;
+  if (u === 'em') return env.em || 10;
+  if (u === 'ex') return (env.em || 10) * 0.43;
+  return UNIT_PT[u] ? (UNIT_PT[u] * 72) / 72.27 : null;
 }
 
 const PREFIX = {

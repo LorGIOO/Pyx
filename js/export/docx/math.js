@@ -199,6 +199,11 @@ function table(n, ctx) {
   const rows = rowsOf(n);
   const align = (n.attrs.columnalign || '').split(/\s+/);
   // aligned/align: right left right left… → Word's equation array with & points
+  // a third column (handcalcs: a &= b &= c): right-aligned, a gap before it. In
+  // Word every other & only spaces, so each row gets an even number of columns
+  if (align.length === 3 && align.join() === 'right,left,right') {
+    return `<m:eqArr>${rows.map((r) => e(`${conv(r[0], ctx)}${run('&')}${r[1] ? conv(r[1], ctx) : ''}${r[2] ? `${run('&')}${run('\u2003', { sty: 'p' })}${conv(r[2], ctx)}${run('&')}` : ''}`)).join('')}</m:eqArr>`;
+  }
   const rl = align.length >= 2 && align.every((a, i) => a === (i % 2 ? 'left' : 'right'));
   if (rl || (rows.every((r) => r.length === 1) && rows.length > 1)) {
     return `<m:eqArr>${rows.map((r) => e(r.map((c) => conv(c, ctx)).join(run('&')))).join('')}</m:eqArr>`;

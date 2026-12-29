@@ -1,7 +1,6 @@
 /* Document structure: headings, title block, abstract, contents lists. */
 import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
-import { blocksText } from './h-tables.js';
 
 export const COVER = /overlay|remember picture|AddToShipout|eso-pic|pagecolor|textblock|current page|\\put\s*\(|wallpaper|background/;
 const LEVEL = { part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
@@ -56,7 +55,7 @@ env({
       this.pending.pageBreak = true;
       return;
     }
-    this.section({ cols: null }, () => { const n = this.container.blocks.length; this.run(body); this.endPar(); for (const b of this.container.blocks.slice(n)) b.placed = true; });
+    this.section({ cols: null }, () => { this.run(body); this.endPar(); });
     this.pending.pageBreak = true;
   },
 });
@@ -102,9 +101,15 @@ Object.assign(Converter.prototype, {
       const p = pre.replace(/[.:)]$/, ''), n = squash(num).replace(/[.:]$/, '');
       // («II.» for II, «A.» for II-A; any plain number where the .toc says none)
       if (pre && !(n ? n.endsWith(p) || p.endsWith(n) : !star && /^(?:[a-z]?\d+(?:[.-]\d+)*|[ivxlc]+|[a-z])$/.test(p))) return false;
+      if (pdf.isHeader(h.line)) return false; // (the running header says it too)
       return h.key.length >= 30 || h.line.key.length - h.at - h.key.length <= 1;
     };
-    const hit = pdf ? pdf.find(plainTitle, { accept: headingLike }) : null;
+    // (what the line says beside the title is little: more, and it is a sentence)
+    const own = (h, t) => (h && h.line.key.length - squash(t).length < 14 ? h : null);
+    const look = (t) => (pdf && squash(t).length > 1 ? own(pdf.find(t, { move: false, accept: headingLike }), t) : null);
+    // (a logo's letters stand on several heights: the words before it)
+    const hit = look(plainTitle) || look(plainTitle.split(/\S*TeX/)[0]);
+    if (hit) pdf.cursor = hit.line.i + 1;
     let prefix = hit ? pdf.prefixOf(hit) : '';
     let prefixLine = '', label = null;
     const labelStyle = kind === 'part' ? 'partLabel' : 'chapterLabel';
@@ -112,7 +117,7 @@ Object.assign(Converter.prototype, {
       const prev = pdf.lines[hit.line.i - 1];
       if (prev && prev.page === hit.line.page && hit.line.y - prev.y < hit.line.size * 4 && prev.text.length < 40 && (!num || squash(prev.text).includes(squash(num)))) {
         prefixLine = prev.text;
-        label = { ...pdf.styleAt({ line: prev, at: 0 }), after: null };
+        label = { ...pdf.styleAt({ line: prev, at: 0 }), after: null, line: prev };
         (this.measured[labelStyle] ||= []).push(label);
       }
     }
@@ -123,20 +128,24 @@ Object.assign(Converter.prototype, {
 
     // the anchor a \label right after the heading names: the number
     const anchor = this.anchorStart('heading');
+    const mark = { level: lvl, page: hit?.line.page, prefix: prefixLine || prefix, title: plainTitle, numRuns: [] };
     if (prefixLine) {
       const p = this.openPar(kind === 'part' ? 'PartLabel' : 'ChapterLabel');
       p.pPr.keepNext = true;
+      if (label) p.at = label.line;
       if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
       // a number on a painted box: room on both sides, as the box has
       // (a joiner first, so the space is not dropped at the start of the line)
       const boxed = label?.bg;
       if (boxed) p.runs.push({ t: 'text', text: '\u200d\u2007', f: {} });
       this.numberRuns(prefixLine, num, anchor, p.runs);
+      mark.numRuns = p.runs.filter((r) => r.t === 'text' && /\S/.test(r.text) && r.text !== '\u200d\u2007');
       if (boxed) p.runs.push({ t: 'text', text: '\u2007', f: {} });
       this.endPar();
     }
     const p = this.openPar(style);
     p.pPr.keepNext = true;
+    if (hit) p.at = hit.line;
     // an unnumbered chapter (no «Chapter n» line) starts its page itself
     if ((kind === 'chapter' || kind === 'part') && !prefixLine && (!hit || this.measured[`h:${kind}`]?.at(-1)?.atTop)) p.pPr.pageBreakBefore = true;
     if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
@@ -147,9 +156,17 @@ Object.assign(Converter.prototype, {
     }
     if (prefix) {
       this.numberRuns(prefix, num, anchor, p.runs);
+      mark.numRuns = p.runs.filter((r) => r.t === 'text');
+      const face = hit && this.prefixFace(hit);
+      if (face) for (const r of mark.numRuns) r.f = { ...r.f, ...face };
       const { titleX: x, size: sz, align } = this.measured[`h:${kind}`]?.at(-1) || {};
-      // (a tab only where the number leaves room for it, whatever font Word uses)
-      if (x > prefix.length * sz * 0.56 + sz * 0.3 && align !== 'center') { p.pPr.tabs = [{ val: 'left', pos: x }]; p.runs.push({ t: 'tab' }); } else p.runs.push({ t: 'text', text: ' ', f: {} });
+      // one space as wide as the PDF's (no tab: a title is one text, for the
+      // contents, the headers and whoever looks for it in Word)
+      const gap = hit ? pdf.gapBefore(hit) : null;
+      p.runs.push({ t: 'text', text: gap ? ' ' : '\u2002', f: gap > sz * 0.36 ? { spacing: Math.round((gap - sz * 0.33) * 20) / 20 } : {} });
+      // the lines after the first under the title, as LaTeX hangs them
+      const under = hit && pdf.lines[hit.line.i + 1];
+      if (under && align !== 'center' && x > 0 && under.page === hit.line.page && Math.abs(under.size - sz) < 0.3 && Math.abs(under.x0 - pdf.edges(under).left - x) < 2) p.pPr.ind = { left: x, hanging: x - (hit.line.x0 - pdf.edges(hit.line).left) };
     } else if (!prefixLine) {
       // no number shown: the label names the title itself
       p.runs.push(anchor.start);
@@ -160,14 +177,20 @@ Object.assign(Converter.prototype, {
     const before = p.runs.length;
     try { this.exec(new (this.Src)(title, this.file)); } finally { this.fmt.length = n; }
     if (this.par !== p) this.par = p;
+    // (a number on the title's own line goes with it)
+    mark.runs = p.runs.slice(mark.numRuns.length && !prefixLine ? 0 : before);
+    mark.whole = !prefixLine;
+    mark.titleRuns = p.runs.slice(before);
+    mark.p = p;
+    this.marks.push(mark);
     if (anchor.wrapTitle) p.runs.push(anchor.end);
     if (p.tocEnd) p.runs.push(p.tocEnd);
-    anchor.runs = p.runs;
-    void before;
+    if (!prefixLine) anchor.runs = p.runs;
     this.endPar();
     // (a \part of a book has its page to itself)
     if (kind === 'part' && this.hasChapters) this.pending.pageBreak = true;
     this.headings.push({ kind, num, title: plainTitle, star });
+    if (!star) this.resetCounters(kind);
     // is the text under a heading indented here? (seen on the first pass)
     const under = hit && pdf.lines[hit.line.i + 1];
     if (under && under.page === hit.line.page && pdf.isBody(under) && under.x1 > pdf.edges(under).right - 3 && pdf.para.indent) (this.indentVotes ||= []).push(Math.abs(under.x0 - pdf.edges(under).left - pdf.para.indent) < 1.5);
@@ -192,7 +215,6 @@ Object.assign(Converter.prototype, {
     this.endPar();
     const m = this.docMeta;
     const pdf = this.pdf;
-    const n0 = this.container.blocks.length;
     let last = null;
     const measure = (role, tex) => {
       if (!pdf || !tex) return;
@@ -242,36 +264,7 @@ Object.assign(Converter.prototype, {
     }
     this.pending.noIndent = true;
     // a title page of its own (report, book, KOMA, the titlepage option)
-    if (this.titlePageAlone()) { this.pending.pageBreak = true; for (const b of this.container.blocks.slice(n0)) b.placed = true; }
-  },
-
-  /** The paragraphs of a title page (and those after a \\vfill) at the height
-   *  the PDF has them: the space over each, from its baseline and the one before. */
-  place(blocks) {
-    const pdf = this.pdf;
-    if (!pdf) return;
-    if (!blocks.some((b) => b.placed)) return;
-    let from = 0, last = null; // the paragraph before: { page, below }
-    for (const [k, b] of blocks.entries()) {
-      if (b.t !== 'p') { if (b.t !== 'sect') last = null; continue; }
-      const text = blocksText([b]).trim();
-      const hit = text.length > 1 ? pdf.find(text, { move: false, from }) : null;
-      if (!hit || hit.at > 2) { last = null; continue; }
-      const l = hit.line, up = pdf.lines[l.i - 1];
-      const size = Math.max(...b.runs.map((r) => r.f?.size || 0), 0) || l.size;
-      const line = b.pPr.spacing?.line || Math.max(this.para.pitch, size * 1.2);
-      if (b.placed) {
-        let before = null;
-        if (last && up && up.page === l.page && last.page === l.page) before = l.y - up.y - line * 0.8 - last.line * 0.2;
-        else if (up && up.page === l.page && !pdf.isHeader(up)) before = l.y - up.y - line * 0.8 - this.para.pitch * 0.35;
-        else before = l.y - pdf.geometry.top - line * 0.8;
-        // (Word keeps the whole line inside the page's text, TeX only its baseline)
-        if (before != null) before -= Math.max(0, l.y + line * 0.2 + 6 - (pdf.geometry.h - pdf.geometry.bottom));
-        if (before != null) b.pPr.spacing = { ...(b.pPr.spacing || {}), before: Math.max(0, before), after: blocks[k + 1]?.t === 'table' ? b.pPr.spacing?.after || 0 : 0, line, rule: 'exact' };
-      }
-      from = l.i + 1;
-      last = { page: l.page, line };
-    }
+    if (this.titlePageAlone()) this.pending.pageBreak = true;
   },
 
   titlePageAlone() {
@@ -404,6 +397,7 @@ Object.assign(Converter.prototype, {
     const tp = this.openPar('TOCHeading');
     if (this.pending.pageBreak) { tp.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
     this.text(title);
+    if (titleLine) this.marks.push({ level: 1, page: titleLine.page, prefix: '', title, numRuns: [], runs: [...tp.runs], titleRuns: [...tp.runs], whole: true, p: tp });
     this.endPar();
     const levels = [...new Set(entries.map((e) => e.level))].sort((a, b) => (LEVEL[a] ?? 9) - (LEVEL[b] ?? 9));
     const paras = [];
@@ -431,7 +425,7 @@ Object.assign(Converter.prototype, {
       // Word moves text that overruns a tab stop to the next one: leave room for the number
       const sz = hit ? hit.line.size : this.bodySize;
       if (prefix) titleX = Math.max(titleX, numX + prefix.length * sz * 0.56 + sz * 0.25);
-      if (hit) (this.measured[`toc${kind}${lvl}`] ||= []).push(pdf.styleAt(hit));
+      if (hit) (this.measured[`toc${kind}${lvl}`] ||= []).push({ ...pdf.styleAt(hit), ...(paras.length ? {} : { before: null }) });
       const dots = hit ? /(\. ?){3,}/.test(hit.line.text + (pdf.lines[hit.line.i + 1]?.text || '')) : true;
       // the layout lives in the level's Word style (TOC 1, TOC 2…), so the list
       // looks the same after Word updates it (F9): the widest entry decides

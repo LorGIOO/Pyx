@@ -64,7 +64,9 @@ js/solid/components/WordExportDialog.jsx  ventana de exportación: opciones, pro
 js/export/docx/             el conversor LaTeX → .docx, sin plantillas: reader/macros (expande macros
                             y .sty/.cls locales), measure/pdf-probe/styles (estilos medidos del PDF),
                             h-*.js (estructura, texto, listas, tablas, tblr, mates→OMML, refs,
-                            flotantes, beamer),
+                            flotantes, beamer, h-logic: condicionales, contadores y bucles),
+                            settle.js (cada bloque a la altura que tiene en el PDF), bands.js
+                            (encabezados, pies y secciones),
                             synctex.js (recortes del PDF), figurePages en index.js (TikZ compilado
                             aparte con preview; sameText comprueba que es la misma figura del PDF),
                             ooxml.js/zip.js (el .docx, con la fuente matemática incrustada)

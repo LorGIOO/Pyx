@@ -24,11 +24,14 @@ import './h-tblr.js';
 import { plainSlides, slidesOn } from './h-beamer.js';
 import './h-refs.js';
 import './h-verbatim.js';
+import './h-logic.js';
 import { CROP_ENVS } from './h-floats.js';
 import { parseBiblatexBbl } from './h-refs.js';
 import { COVER } from './h-structure.js';
 import { parseAux, parseContents } from './aux-file.js';
 import { PdfIndex } from './measure.js';
+import { settle } from './settle.js';
+import { readBands, bandParts } from './bands.js';
 import { probePdf } from './pdf-probe.js';
 import { Macros } from './macros.js';
 import { Colors } from './colors.js';
@@ -108,109 +111,6 @@ function languageOf(doc, t, auxLang) {
 const LANGS = Object.fromEntries('spanish mexican english american USenglish british UKenglish french german ngerman italian portuguese brazilian catalan galician basque dutch polish russian swedish'.split(' ').map((k) => [k, 1]));
 
 /* ---------- reading the tree ---------- */
-/** The running header as Word's: its lines as text (with the look they had),
- *  aligned as on the page, and the pictures beside them (a logo, a rule) cut
- *  from the PDF and placed where they stood. */
-async function runningHeader(pdf, conv, io) {
-  // lines the document's text already accounts for (a «Chapter 1» label high on its page) are not a header
-  const known = new Set(Object.values(conv.measured).flat().map((m) => m && m.line).filter(Boolean));
-  const h = pdf.runningHeader(known);
-  if (!h) return null;
-  const g = pdf.geometry;
-  const mid = (g.left + g.right) / 2;
-  const body = { family: conv.bodyFamily, size: conv.bodySize };
-  const paras = h.lines.map((l) => {
-    const st = pdf.styleAt({ line: l, at: 0 });
-    const f = {};
-    if (st.family && st.family !== body.family) f.font = st.family;
-    if (st.size) f.size = st.size;
-    if (st.bold) f.b = true;
-    if (st.italic) f.i = true;
-    if (st.color && !/^#?0{6}$/i.test(st.color)) f.color = st.color;
-    const c = (l.x0 + l.x1) / 2;
-    const jc = Math.abs(c - mid) < 10 ? 'center' : Math.abs(l.x1 - g.right) < 6 && l.x0 > mid - 20 ? 'right' : 'left';
-    const p = { jc, runs: [{ t: 'text', text: l.text, f }] };
-    if (jc === 'left' && l.x0 - g.left > 3) p.tabs = [{ val: 'left', pos: l.x0 - g.left }], p.runs.unshift({ t: 'tab' });
-    return p;
-  });
-  // what is drawn beside the text: cut from the page (empty pieces come back null)
-  const images = [];
-  if (io.renderRegion) {
-    const xs0 = Math.min(...h.lines.map((l) => l.x0)), xs1 = Math.max(...h.lines.map((l) => l.x1));
-    const top = 0, bottom = Math.max(h.y1 + 4, g.top - 4);
-    const parts = [{ x0: 0, y0: top, x1: xs0 - 3, y1: bottom }, { x0: xs1 + 3, y0: top, x1: g.w, y1: bottom }].filter((r) => r.x1 - r.x0 > 12);
-    for (const r of parts) {
-      const c = await io.renderRegion(h.page, r).catch(() => null);
-      if (!c || !c.bytes) continue;
-      const m = conv.addMedia(c.bytes, 'png');
-      images.push({ t: 'img', rid: m.rid, cx: c.w, cy: c.h, x: c.x ?? r.x0, y: c.y ?? r.y0, page: true, id: conv.imgId++, name: 'cabecera' });
-    }
-  }
-  const first = h.lines[0];
-  return { paras, images, dist: Math.max(6, first.y - first.size), firstEmpty: !h.firstPage };
-}
-
-/** pdfpages' pages= option ("-", "1,3-5", "{}" blank) → page numbers. */
-const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
-function fromRoman(r) {
-  let n = 0;
-  const s = String(r).toLowerCase();
-  for (let k = 0; k < s.length; k++) { const a = ROMAN[s[k]], b = ROMAN[s[k + 1]] || 0; n += a < b ? -a : a; }
-  return n;
-}
-
-/** Where the PDF's page numbering changes, as Word sections: the pages before
- *  the first number (cover, contents) without one, and each run of numbers
- *  (i, ii… then 1, 2…, or a restart at 1) from its own first page.
- *  → [{ at: block index, numbered, roman, start }] (the first at 0) or null */
-export function pageSections(pdf, pn, body, geom) {
-  if (!pdf || !pn || !pn.pages) return null;
-  const nums = Object.entries(pn.pages).map(([p, t]) => ({ page: +p, roman: /^[ivxlcdm]+$/i.test(t), val: /^\d+$/.test(t) ? +t : fromRoman(t) })).sort((a, b) => a.page - b.page);
-  if (!nums.length) return null;
-  // runs of numbers that follow on from each other (unnumbered pages in between allowed)
-  const runs = [];
-  for (const n of nums) {
-    const r = runs[runs.length - 1];
-    if (r && r.roman === n.roman && n.val - r.lastVal === n.page - r.lastPage) { r.lastVal = n.val; r.lastPage = n.page; continue; }
-    runs.push({ page: n.page, roman: n.roman, start: n.val - 0, lastVal: n.val, lastPage: n.page });
-  }
-  const secs = [];
-  const firstRun = runs[0];
-  // the run's numbers count from its first page: a run whose first number is
-  // seen later (a chapter opening without one) starts that many pages before
-  for (const r of runs) r.start = r.lastVal - (r.lastPage - r.page);
-  if (firstRun.page > 1) secs.push({ page: 1, numbered: false });
-  else if (runs.length === 1 && firstRun.start === 1 && !firstRun.roman) return null;
-  for (const r of runs) secs.push({ page: r.page, numbered: true, roman: r.roman, start: r.start });
-  // a run that starts where the previous one's pages would have reached is the same section
-  if (secs.length < 2) return null;
-  // each section's first page → the first block of the Word document showing its text
-  const sq = (t) => String(t).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-  const plain = body.map((b) => sq(b.t === 'p' ? (b.runs || []).map((r) => (r.t === 'text' ? r.text : r.t === 'math' ? String(r.xml).replace(/<[^>]+>/g, '') : r.t === 'link' && r.runs ? r.runs.map((x) => x.text || '').join('') : '')).join('') : b.t === 'table' ? JSON.stringify(b).replace(/"(?:[^"\\]|\\.)*":/g, '').replace(/[^\p{L}\p{N}.,]/gu, '') : ''));
-  const isToc = (b) => b.t === 'p' && /^TOC\d/.test(b.style || '');
-  let from = 0;
-  const out = [];
-  for (const sec of secs) {
-    if (sec.page === 1) { out.push({ ...sec, at: 0 }); continue; }
-    let at = -1;
-    for (let pg = sec.page; pg <= Math.min(sec.page + 2, pdf.pages.length) && at < 0; pg++) {
-      const page = pdf.pages[pg - 1];
-      const lines = (page ? page.lines : []).filter((l) => l.y > geom.top - 4 && l.y < geom.h - geom.bottom + 2 && !/^\s*([0-9]+|[ivxlcdm]+)\s*$/i.test(l.text) && sq(l.text).length >= 4);
-      for (const l of lines.slice(0, 4)) {
-        const key = sq(l.text).slice(0, 16);
-        for (let k = from; k < body.length; k++) if (!isToc(body[k]) && plain[k].includes(key)) { at = k; break; }
-        if (at >= 0) break;
-      }
-    }
-    if (at <= from && out.length) continue;
-    if (at < 0) continue;
-    // start at the page break that opens it, when there is one just before
-    out.push({ ...sec, at });
-    from = at + 1;
-  }
-  return out.length > 1 ? out : null;
-}
-
 export function pageList(spec, n) {
   const out = [];
   for (const part of String(spec || '1').split(',')) {
@@ -797,7 +697,6 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     conv.inBody = true;
     conv.exec(new conv.Src('\n'.repeat(preLines) + body, rootPath));
     conv.endPar();
-    if (finalPass) conv.place(conv.body);
     return conv;
   };
   /** The conversion itself, with everything read: it can be done again with
@@ -824,16 +723,11 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
 
     // the style sheet from what was measured, and the package
     await step('Generando el .docx…', 0.92);
-    const pn = pdf && pdf.pageNumber;
-    if (pn) conv.pageNumberFont = { font: pn.family !== bodyFamily ? pn.family : undefined, size: Math.abs(pn.size - bodySize) > 0.2 ? pn.size : undefined };
     const styles = buildStyles(conv, pdf);
-    const footer = pn && pn.bottom ? {
-      align: pn.align, roman: pn.roman, dist: Math.max(12, geom.h - pn.y - pn.size * 0.3), firstEmpty: !pn.firstPage,
-    } : null;
-    const header = pdf && doc.cls !== 'beamer' ? await runningHeader(pdf, conv, io).catch(() => null) : null;
-    // the page numbering in parts, as the PDF prints it (no number on the cover
-    // and contents, 1 where the text starts, i, ii… before it)
-    const sections = footer ? pageSections(pdf, pn, conv.body, geom) : null;
+    if (pdf) settle(conv, pdf, styles);
+    // what the pages have over and under the text, and their numbering
+    const bands = pdf ? readBands(pdf, conv, styles) : null;
+    if (bands) await bandParts(bands, conv, pdf, io, styles);
     const fonts = unique([bodyFamily, faces.mono, faces.sans, ...styles.list.map((s) => s.f?.font).filter(Boolean)]);
     // the maths: Cambria Math, Word's own math font, which every Word has and
     // draws everywhere (an embedded math font is left blank by Word inside
@@ -846,9 +740,9 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       const b = await io.fontBytes('pyx-latin-modern-math.ttf').catch(() => null);
       if (b && b.length) { mathFont = 'Pyx Latin Modern Math'; embedFonts.push({ name: mathFont, bytes: b }); }
     }
-    const pack = (body) => buildDocx({
-      body, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
-      numbering: conv.numbering, geometry: geom, footer, header, columns: pdf && pdf.twoColumn, sections,
+    const pack = (body, whole = true) => buildDocx({
+      body, whole, footnotes: conv.notes, media: conv.media, links: conv.links, styles,
+      numbering: conv.numbering, geometry: geom, bands, columns: pdf && pdf.twoColumn,
       settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, mirror: geom.mirror, autoHyphenation: true },
       meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts, embedFonts,
     });
@@ -869,10 +763,10 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
         // the part starts its own document: no page break before its first block
         const first = bs[0];
         const head = first && first.t === 'p' && first.pPr && first.pPr.pageBreakBefore ? [{ ...first, pPr: { ...first.pPr, pageBreakBefore: false } }, ...bs.slice(1)] : bs;
-        files.push({ name: norm(p.name).split('/').pop().replace(/(\.build)?\.(tex|pltx)$/i, ''), bytes: pack(head) });
+        files.push({ name: norm(p.name).split('/').pop().replace(/(\.build)?\.(tex|pltx)$/i, ''), bytes: pack(head, false) });
       }
       rest.push(...conv.body.slice(at));
-      if (shows(rest)) files.unshift({ name: stem, bytes: pack(rest), main: true });
+      if (shows(rest)) files.unshift({ name: stem, bytes: pack(rest, false), main: true });
       if (files.length < 2) files = null;
     }
     return { bytes, files, review: conv.review, warnings: [...warnings, ...conv.warnings], unknown: conv.unknownReport([...texts, ...localDefs]) };

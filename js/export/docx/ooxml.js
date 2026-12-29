@@ -24,16 +24,18 @@ const MATH_TEXT_FONT = 'Cambria Math';
  *  the maths' look (letters in italics, digits and \mathrm upright, real sub-
  *  and superscripts). Anything richer (fractions, roots, matrices) → null, and
  *  it stays a Word equation. */
-export function ommlAsRuns(xml, f = {}) {
+export function ommlAsRuns(xml, f = {}, upright = false) {
   let s = String(xml || '').replace(/^\s*<m:oMath>|<\/m:oMath>\s*$/g, '');
   const out = [];
   const unesc = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-  const run = (text, upright, va) => {
+  let other = false; // (more than numbers and upright letters)
+  const run = (text, roman, va) => {
     // Word's maths: Latin and Greek letters in italics unless upright (\mathrm, \text, operators)
     for (const part of String(text).split(/([A-Za-z\u0370-\u03FF]+)/)) {
       if (!part) continue;
-      const it = !upright && /^[A-Za-z\u0370-\u03FF]/.test(part);
-      out.push(textRun(part, { ...(f || {}), font: MATH_TEXT_FONT, i: it, ...(va ? { va } : {}) }));
+      const it = !roman && /^[A-Za-z\u0370-\u03FF]/.test(part);
+      if (it || !/^[\p{L}\d\s.,%°·/()+−–\u00d7-]*$/u.test(part)) other = true;
+      out.push(textRun(part, { ...(f || {}), ...(upright ? {} : { font: MATH_TEXT_FONT, i: it }), ...(va ? { va } : {}) }));
     }
   };
   // one level: m:r … m:r, or a script whose parts are only runs
@@ -70,7 +72,7 @@ export function ommlAsRuns(xml, f = {}) {
     } else return null;
     s = s.slice(m[0].length);
   }
-  return out.length ? out.join('') : null;
+  return out.length && !(upright && other) ? out.join('') : null;
 }
 
 /* ---------- run properties ---------- */
@@ -87,6 +89,7 @@ export function rPr(f = {}) {
   if (f.vanish) p.push('<w:vanish/>');
   if (f.color) p.push(`<w:color w:val="${hex(f.color)}"/>`);
   if (f.spacing) p.push(`<w:spacing w:val="${tw(f.spacing)}"/>`);
+  if (f.w) p.push(`<w:w w:val="${f.w}"/>`);
   if (f.size) p.push(`<w:sz w:val="${hp(f.size)}"/><w:szCs w:val="${hp(f.size)}"/>`);
   if (f.highlight) p.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex(f.highlight)}"/>`);
   if (f.u) p.push(`<w:u w:val="${f.u === true ? 'single' : f.u}"/>`);
@@ -131,7 +134,7 @@ export function pPr(style, p = {}, runsXml = '') {
     if (i.left != null) a.push(`w:left="${tw(i.left)}"`);
     if (i.right != null) a.push(`w:right="${tw(i.right)}"`);
     if (i.firstLine != null) a.push(`w:firstLine="${tw(i.firstLine)}"`);
-    if (i.hanging != null) a.push(`w:hanging="${tw(i.hanging)}"`);
+    if (i.hanging != null) a.push(`${i.hanging < 0 ? `w:firstLine="${tw(-i.hanging)}` : `w:hanging="${tw(i.hanging)}`}"`);
     if (a.length) x.push(`<w:ind ${a.join(' ')}/>`);
   }
   if (p.jc) x.push(`<w:jc w:val="${p.jc}"/>`);
@@ -143,6 +146,9 @@ export function pPr(style, p = {}, runsXml = '') {
 
 /* ---------- runs ---------- */
 const textRun = (text, f) => {
+  // a thin space (\\, or the one before a unit): half a fixed space, since
+  // many fonts lack the character and Word would borrow one from another font
+  if (/[\u2009\u202f]/.test(text)) return String(text).split(/([\u2009\u202f]+)/).filter(Boolean).map((s) => (/^[\u2009\u202f]/.test(s) ? textRun('\u00a0'.repeat(s.length), { ...f, w: 50 }) : textRun(s, f))).join('');
   // tabs and line breaks inside text become their own elements
   const parts = String(text).split(/(\t|\n)/);
   return `<w:r>${rPr(f)}${parts.map((s) => (s === '\t' ? '<w:tab/>' : s === '\n' ? '<w:br/>' : s ? `<w:t xml:space="preserve">${esc(s)}</w:t>` : '')).join('')}</w:r>`;
@@ -157,7 +163,8 @@ export function runsXml(runs, ctx) {
         // in a table cell, simple maths (numbers, letters, scripts, units) is
         // written as text in the maths' typeface: Word shows it everywhere,
         // where an equation in a cell can come out blank
-        const t = ctx && ctx.inCell ? ommlAsRuns(r.xml, r.f) : null;
+        // (a number with its unit is text anywhere, in the text's own letters)
+        const t = ommlAsRuns(r.xml, r.f, true) ?? (ctx && ctx.inCell ? ommlAsRuns(r.xml, r.f) : null);
         out += t ?? r.xml;
         break;
       }
@@ -201,8 +208,9 @@ function tallLine(b, runs, ctx) {
   const own = p.spacing && p.spacing.line != null;
   const line = own ? p.spacing.rule === 'exact' && p.spacing.line > 4 && p.spacing.line : ctx && ctx.exact && ctx.exact[b.style || 'Normal'];
   if (!line) return p;
-  const big = own ? line * 0.95 : (ctx.bodySize || 10) * 1.15;
-  const tall = /<m:oMath|<w:drawing|<w:object|<w:pict/.test(runs) || [...runs.matchAll(/<w:sz w:val="(\d+)"/g)].some((m) => m[1] / 2 > big);
+  const big = line * 0.95;
+  // (plain letters with an index fit in the line, as they do in LaTeX's)
+  const tall = /<m:(oMathPara|f|nary|rad|m|eqArr|limLow|limUpp|groupChr|borderBox)>|<w:drawing|<w:object|<w:pict/.test(runs) || [...runs.matchAll(/<w:sz w:val="(\d+)"/g)].some((m) => m[1] / 2 > big);
   return tall ? { ...p, spacing: { ...(p.spacing || {}), line, rule: 'atLeast' } } : p;
 }
 
@@ -356,7 +364,7 @@ export function numberingXml(abstracts, nums) {
   for (const a of abstracts) {
     out += `<w:abstractNum w:abstractNumId="${a.id}"><w:multiLevelType w:val="multilevel"/>`;
     a.levels.forEach((l, i) => {
-      out += `<w:lvl w:ilvl="${i}"><w:start w:val="${l.start || 1}"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="${esc(l.text)}"/><w:lvlJc w:val="${l.jc || 'right'}"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="${tw(l.left)}"/></w:tabs><w:ind w:left="${tw(l.left)}" w:hanging="${tw(l.hanging)}"/></w:pPr>${l.font || l.f ? rPr({ font: l.font, ...(l.f || {}) }) : ''}</w:lvl>`;
+      out += `<w:lvl w:ilvl="${i}"><w:start w:val="${l.start || 1}"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="${esc(l.text)}"/><w:lvlJc w:val="${l.jc || 'right'}"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="${tw(l.left)}"/></w:tabs><w:ind w:left="${tw(l.left)}" ${l.hanging < 0 ? `w:firstLine="${tw(-l.hanging)}` : `w:hanging="${tw(l.hanging)}`}"/></w:pPr>${l.font || l.f ? rPr({ font: l.font, ...(l.f || {}) }) : ''}</w:lvl>`;
     });
     out += '</w:abstractNum>';
   }
@@ -380,33 +388,20 @@ function footnotesXml(notes, ctx) {
   return out + '</w:footnotes>';
 }
 
-function footerXml(pn) {
-  const jc = pn.align === 'outside' ? 'right' : pn.align;
-  // the number's form (1, i) is the section's own (w:pgNumType)
-  const fmt = '';
-  return `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/><w:jc w:val="${jc}"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE${fmt} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`;
+/** A running header or footer (bands.js): its lines, its rules, its pictures. */
+function bandXml(v, ctx) {
+  const tag = v && v.band === 'footer' ? 'ftr' : 'hdr', style = tag === 'ftr' ? 'Footer' : 'Header';
+  const paras = v && v.paras.length ? v.paras : [{ runs: [] }];
+  return paras.map((p, k) => { const runs = k ? p.runs : [...(v?.images || []), ...p.runs]; return `<w:p>${pPr(style, { jc: p.jc || 'left', tabs: p.tabs, ind: p.ind, spacing: p.spacing, border: p.border && (p.border.top || p.border.bottom) ? p.border : null, shd: p.shd })}${runsXml(runs, ctx)}</w:p>`; }).join('');
 }
-const emptyFooter = () => `${HEAD}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr></w:p></w:ftr>`;
-
-/** The running header measured on the PDF: its lines as text, its pictures
- *  (a logo) where they stood on the page. */
-function headerXml(h, ctx) {
-  const paras = h.paras.map((p, k) => {
-    const runs = k === 0 ? [...(h.images || []), ...p.runs] : p.runs;
-    const tabs = p.tabs ? `<w:tabs>${p.tabs.map((t) => `<w:tab w:val="${t.val}" w:pos="${tw(t.pos)}"/>`).join('')}</w:tabs>` : '';
-    return `<w:p><w:pPr><w:pStyle w:val="Header"/>${tabs}<w:spacing w:before="0" w:after="0"/><w:jc w:val="${p.jc || 'left'}"/></w:pPr>${runsXml(runs, ctx)}</w:p>`;
-  });
-  if (!paras.length) paras.push(`<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr>${runsXml(h.images || [], ctx)}</w:p>`);
-  return `${HEAD}<w:hdr ${NS}>${paras.join('')}</w:hdr>`;
-}
-const emptyHeader = () => `${HEAD}<w:hdr ${NS}><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>`;
 
 /** The document in sections: a new one where the PDF's page numbering changes
  *  (doc.sections) and at every { t:'sect' } block the converter left: a
  *  landscape page, text in one column or two. */
 function sectionsOf(doc) {
   const turned = (g) => ({ ...g, w: g.h, h: g.w, left: g.top, right: g.h - g.bottom, top: g.w - g.right, bottom: g.left });
-  const numbered = new Map((doc.sections || []).map((s) => [s.at, s]));
+  const again = (b) => ({ ...b, first: b.all });
+  const numbered = new Map((doc.whole === false ? doc.bands?.sections.slice(0, 1) : doc.bands?.sections || [])?.map((s) => [s.at, s]) || []);
   const out = [];
   let state = { num: numbered.get(0) || null, landscape: false, cols: doc.columns || null };
   let cur = null;
@@ -425,7 +420,7 @@ function sectionsOf(doc) {
       const page = next.landscape !== state.landscape;
       if (!page && (next.cols?.count || 1) === (state.cols?.count || 1)) return;
       // the numbers go on from the section before
-      state = { ...next, num: next.num && { ...next.num, start: null } };
+      state = { ...next, num: next.num && { ...next.num, start: undefined, header: again(next.num.header), footer: again(next.num.footer) } };
       open(!page);
       return;
     }
@@ -435,21 +430,23 @@ function sectionsOf(doc) {
   return out;
 }
 
-/** A section's page setup; `sec` (when the PDF numbers its pages in parts:
- *  none on the cover and contents, 1, 2… from the text, i, ii… before it):
- *  { numbered, roman, start }. */
-function sectPr({ geom: g, cols: twoCols, sec, first, continuous }, ctx) {
-  const titlePg = first && !!((ctx.footer && ctx.footer.firstEmpty && !sec) || (ctx.header && ctx.header.firstEmpty));
-  const ftr = sec && !sec.numbered ? 'rIdFtr2' : 'rIdFtr1';
-  let ref = '';
-  if (ctx.header) ref += `<w:headerReference w:type="default" r:id="rIdHdr1"/>${titlePg ? `<w:headerReference w:type="first" r:id="${ctx.header.firstEmpty ? 'rIdHdr2' : 'rIdHdr1'}"/>` : ''}`;
-  if (ctx.footer) ref += `<w:footerReference w:type="default" r:id="${ftr}"/>${titlePg ? `<w:footerReference w:type="first" r:id="${(ctx.footer.firstEmpty && !sec) ? 'rIdFtr2' : ftr}"/>` : ''}`;
-  const roman = sec ? sec.roman : ctx.footer && ctx.footer.roman;
-  const pg = roman || (sec && sec.numbered && sec.start != null) ? `<w:pgNumType${roman ? ' w:fmt="lowerRoman"' : ''}${sec && sec.numbered && sec.start != null ? ` w:start="${sec.start}"` : ''}/>` : '';
-  const headerDist = ctx.header ? Math.max(6, ctx.header.dist) : Math.min(g.top * 0.5, 36);
-  const footerDist = ctx.footer ? Math.max(0, ctx.footer.dist) : 36;
+/** A section's page setup; `sec`: its headers and footers, and how its pages
+ *  are numbered ({ header, footer: { all, even, first }, roman, start }). */
+function sectPr({ geom: g, cols: twoCols, sec, continuous }, ctx) {
+  let ref = '', titlePg = false;
+  const dist = { header: Math.min(g.top * 0.5, 36), footer: Math.min(g.bottom * 0.5, 36) };
+  if (sec) {
+    titlePg = sec.header.first !== sec.header.all || sec.footer.first !== sec.footer.all;
+    for (const band of ['header', 'footer']) {
+      const b = sec[band], id = (i) => ctx.partId(band, i);
+      ref += `<w:${band}Reference w:type="default" r:id="${id(b.all)}"/>${ctx.evenOdd ? `<w:${band}Reference w:type="even" r:id="${id(b.even)}"/>` : ''}${titlePg ? `<w:${band}Reference w:type="first" r:id="${id(b.first)}"/>` : ''}`;
+      const v = ctx.variants[b.all] || ctx.variants[b.first];
+      if (v) dist[band] = v.dist;
+    }
+  }
+  const pg = sec && (sec.roman || sec.start !== undefined) ? `<w:pgNumType${sec.roman ? ` w:fmt="${sec.roman}"` : ''}${sec.start !== undefined ? ` w:start="${sec.start}"` : ''}/>` : '';
   const cols = twoCols ? `<w:cols w:num="${twoCols.count}" w:space="${tw(twoCols.gap)}"/>` : '<w:cols w:space="720"/>';
-  return `<w:sectPr>${ref}${continuous ? '<w:type w:val="continuous"/>' : ''}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(headerDist)}" w:footer="${tw(footerDist)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  return `<w:sectPr>${ref}${continuous ? '<w:type w:val="continuous"/>' : ''}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(dist.header)}" w:footer="${tw(dist.footer)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
 }
 
 const CT = {
@@ -463,7 +460,7 @@ const CT = {
  */
 export function buildDocx(doc) {
   (doc.embedFonts || []).forEach((f, i) => { if (!f.key) f.key = `{${['8A3C1F20', '5B7D', '4E21', '9C6A', `0F1E2D3C4B${String(10 + i).padStart(2, '0')}`].join('-')}}`; });
-  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, footer: doc.footer, header: doc.header, bodySize: doc.styles?.body?.size, exact: doc.styles?.exact };
+  const ctx = { textWidth: doc.geometry.right - doc.geometry.left, variants: doc.bands?.variants || [], evenOdd: !!doc.bands?.sections.some((x) => x.header.all !== x.header.even || x.footer.all !== x.footer.even), partId: (band, i) => (i < 0 ? `rIdNo${band}` : `rIdBand${i}`), bodySize: doc.styles?.body?.size, exact: doc.styles?.exact };
   let body = '';
   const chunks = sectionsOf(doc);
   chunks.forEach((c, k) => {
@@ -484,41 +481,38 @@ export function buildDocx(doc) {
     body = body.replace(/<m:r>(<m:rPr>(?:(?!<\/m:rPr>).)*<\/m:rPr>)?(?=<m:t)/g, (m, pr) => (pr && pr.includes('<m:nor/>') ? m : `<m:r>${pr || ''}${wr}`));
   }
   const document = `${HEAD}<w:document ${NS}><w:body>${body}${sectPr(chunks.at(-1), ctx)}</w:body></w:document>`;
+  // headers and footers: one part for each different one, and an empty one of each
+  const parts = !doc.bands ? [] : [...ctx.variants.map((v, i) => ({ id: `rIdBand${i}`, name: `${v.band}${i + 1}.xml`, band: v.band, v })), ...['header', 'footer'].map((band) => ({ id: `rIdNo${band}`, name: `${band}0.xml`, band, v: { band, paras: [] } }))];
   const rels = [
     '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
     '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>',
     '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>',
     '<Relationship Id="rIdFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
     '<Relationship Id="rIdFonts" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>',
-    ...(doc.footer ? ['<Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>', '<Relationship Id="rIdFtr2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>'] : []),
-    ...(doc.header ? ['<Relationship Id="rIdHdr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>', '<Relationship Id="rIdHdr2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>'] : []),
+    ...parts.map((x) => `<Relationship Id="${x.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${x.band}" Target="${x.name}"/>`),
     ...doc.media.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`),
     ...doc.links.map((l) => `<Relationship Id="${l.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`),
   ];
   const exts = [...new Set(doc.media.map((m) => m.ext))];
   const files = [
-    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}${(doc.embedFonts || []).length ? '<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>' : ''}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${doc.footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}${doc.header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
+    { name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map((e) => `<Default Extension="${e}" ContentType="${CT[e] || 'application/octet-stream'}"/>`).join('')}${(doc.embedFonts || []).length ? '<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>' : ''}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>${parts.map((x) => `<Override PartName="/word/${x.name}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${x.band}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(doc.meta.title || '')}</dc:title><dc:creator>${esc(doc.meta.author || '')}</dc:creator></cp:coreProperties>` },
     { name: 'docProps/app.xml', data: `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Pyx</Application></Properties>` },
     { name: 'word/document.xml', data: document },
     { name: 'word/_rels/document.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>` },
     { name: 'word/styles.xml', data: stylesXml(doc.styles) },
-    { name: 'word/settings.xml', data: settingsXml({ ...doc.settings, embed: !!(doc.embedFonts || []).length }) },
+    { name: 'word/settings.xml', data: settingsXml({ ...doc.settings, evenOdd: ctx.evenOdd, embed: !!(doc.embedFonts || []).length }) },
     { name: 'word/numbering.xml', data: numberingXml(doc.numbering.abstracts, doc.numbering.nums) },
     { name: 'word/footnotes.xml', data: footnotesXml(doc.footnotes, ctx) },
     { name: 'word/fontTable.xml', data: fontTableXml(doc.fonts || [], doc.embedFonts || []) },
   ];
-  if (doc.footer) {
-    files.push({ name: 'word/footer1.xml', data: footerXml(doc.footer) });
-    files.push({ name: 'word/footer2.xml', data: emptyFooter() });
-  }
-  if (doc.header) {
-    files.push({ name: 'word/header1.xml', data: headerXml(doc.header, ctx) });
-    files.push({ name: 'word/header2.xml', data: emptyHeader() });
-    // the header's pictures are its own relationships
-    const hm = (doc.header.images || []).map((r) => doc.media.find((m) => m.rid === r.rid)).filter(Boolean);
-    files.push({ name: 'word/_rels/header1.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hm.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`).join('')}</Relationships>` });
+  for (const x of parts) {
+    const tag = x.band === 'footer' ? 'ftr' : 'hdr';
+    files.push({ name: `word/${x.name}`, data: `${HEAD}<w:${tag} ${NS}>${bandXml(x.v, ctx)}</w:${tag}>` });
+    // its pictures are its own relationships
+    const pics = (x.v.images || []).map((r) => doc.media.find((m) => m.rid === r.rid)).filter(Boolean);
+    if (pics.length) files.push({ name: `word/_rels/${x.name}.rels`, data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${pics.map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${esc(m.name)}"/>`).join('')}</Relationships>` });
   }
   for (const m of doc.media) files.push({ name: `word/media/${m.name}`, data: m.bytes });
   const emb = doc.embedFonts || [];
@@ -530,7 +524,7 @@ export function buildDocx(doc) {
 }
 
 function settingsXml(s = {}) {
-  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.embed ? '<w:embedTrueTypeFonts/>' : ''}${s.mirror ? '<w:mirrorMargins/>' : ''}${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:doNotExpandShiftReturn/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
+  return `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${s.embed ? '<w:embedTrueTypeFonts/>' : ''}${s.mirror ? '<w:mirrorMargins/>' : ''}<w:defaultTabStop w:val="720"/>${s.autoHyphenation ? '<w:autoHyphenation/>' : ''}${s.evenOdd ? '<w:evenAndOddHeaders/>' : ''}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:doNotExpandShiftReturn/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="${esc(s.mathFont || 'Cambria Math')}"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="${s.lang || 'es-ES'}"/><w:decimalSymbol w:val="${s.decimal || ','}"/><w:listSeparator w:val=";"/></w:settings>`;
 }
 
 const GENERIC = (f) => (/mono|courier|typewriter|consol/i.test(f) ? ['modern', 'fixed'] : /sans|arial|helvet|heros|biolinum|adventor/i.test(f) ? ['swiss', 'variable'] : ['roman', 'variable']);

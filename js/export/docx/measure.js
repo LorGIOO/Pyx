@@ -138,72 +138,7 @@ export class PdfIndex {
     // (no paragraph to see it in: LaTeX's own indent, unless the source says other)
     const known = extra.length > 0 || inset.length > 1;
     this.para = { pitch, indent: known ? indent : size * 1.5, parskip, known };
-    this.pageNumber = this.findPageNumbers();
     this.twoColumn = this.detectColumns(long);
-  }
-
-  /** Page numbers: a line near the bottom (or top) that is just the page's number. */
-  findPageNumbers() {
-    const hits = [];
-    this.pages.forEach((p, idx) => {
-      for (const l of p.lines) {
-        if (!/^([0-9]+|[ivxlcdm]+)$/i.test(l.text)) continue;
-        // not a footnote mark (small, raised)
-        if (l.size < this.body.size * 0.7) continue;
-        const atBottom = l.y > p.h * 0.85, atTop = l.y < p.h * 0.12;
-        if (!atBottom && !atTop) continue;
-        hits.push({ l, atBottom, page: idx + 1, num: l.text });
-      }
-    });
-    if (hits.length < Math.max(1, this.pages.length * 0.3)) return null;
-    const bottom = hits.filter((h) => h.atBottom).length >= hits.length / 2;
-    // the number sits at the same height on every page
-    const ys = hits.filter((h) => h.atBottom === bottom).map((h) => h.l.y);
-    const yMode = mode(ys, 2);
-    const use = hits.filter((h) => h.atBottom === bottom && Math.abs(h.l.y - yMode) < 3);
-    if (!use.length) return null;
-    const { left, right } = this.geometry;
-    const mid = (left + right) / 2;
-    const aligns = use.map((h) => {
-      const c = (h.l.x0 + h.l.x1) / 2;
-      if (Math.abs(c - mid) < 8) return 'center';
-      return c > mid ? 'right' : 'left';
-    });
-    const align = mode(aligns.map((a) => ({ center: 0, left: 1, right: 2 }[a])), 1);
-    const it = use[0].l.items[0];
-    const roman = /^[ivxlcdm]+$/i.test(use[0].num);
-    // outer alignment (book style): odd pages right, even left
-    const outer = new Set(use.map((h) => `${h.page % 2}:${aligns[use.indexOf(h)]}`)).size === 2 && aligns.includes('left') && aligns.includes('right');
-    return {
-      bottom, align: outer ? 'outside' : ['center', 'left', 'right'][align],
-      y: median(use.map((h) => h.l.y)), size: it.size, family: it.font.family, roman,
-      firstPage: use.some((h) => h.page === 1),
-      // what each page prints: page → "3" / "iv"
-      pages: Object.fromEntries(use.map((h) => [h.page, h.num])),
-    };
-  }
-
-  /** The running header: text above the text block that comes back, the same
-   *  (numbers aside), on many pages. → { page, lines, y0, y1, firstPage } | null */
-  runningHeader(exclude = new Set()) {
-    const g = this.geometry;
-    const by = new Map();
-    for (const l of this.lines) {
-      if (!(l.y < g.top - 2) || exclude.has(l) || /^\s*([0-9]+|[ivxlcdm]+)\s*$/i.test(l.text)) continue;
-      const k = `${Math.round(l.y)}|${l.key.replace(/\d+/g, '#')}`;
-      if (!by.has(k)) by.set(k, []);
-      by.get(k).push(l);
-    }
-    const ranked = [...by.values()].map((ls) => ({ ls, pages: new Set(ls.map((l) => l.page)) })).sort((a, b) => b.pages.size - a.pages.size);
-    const best = ranked[0];
-    if (!best || best.pages.size < Math.max(2, this.pages.length * 0.3)) return null;
-    // the header on a page that has it: all its lines up there, in order
-    const page = mode([...best.pages], 0.5);
-    const lines = this.pages[page - 1].lines.filter((l) => l.y < g.top - 2 && !/^\s*([0-9]+|[ivxlcdm]+)\s*$/i.test(l.text) && ranked.some((r) => r.pages.size >= best.pages.size * 0.6 && r.ls.includes(l)));
-    if (!lines.length) return null;
-    const y0 = Math.min(...lines.map((l) => l.y - l.size));
-    const y1 = Math.max(...lines.map((l) => l.y + l.size * 0.3));
-    return { page, lines, y0, y1, firstPage: best.pages.has(1) };
   }
 
   detectColumns(long) {
@@ -374,4 +309,15 @@ PdfIndex.prototype.xAt = function xAt(hit) {
     n += k;
   }
   return hit.line.x0 - left;
+};
+
+/** The space between the text found by `hit` and what is before it on its line. */
+PdfIndex.prototype.gapBefore = function gapBefore(hit) {
+  let n = 0, prev = null;
+  for (const it of hit.line.items) {
+    if (n === hit.at) return prev ? it.x - prev.x - prev.w : null;
+    n += squash(it.str).length;
+    prev = it;
+  }
+  return null;
 };

@@ -29,6 +29,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   (`000-000`), `General" m"`, décimas de segundo y horas negativas. Un formato
   que oculta los ceros (`0;-0;`) ya los oculta, y un número pequeño sin formato
   (0,0000123456) ya no pierde cifras.
+- **Exportar a Word: el documento sale colocado como en el PDF**.
+  - *Páginas*: cada párrafo, tabla, figura y título queda a la altura que tiene
+    en el PDF. Las figuras flotantes van donde las puso LaTeX, y se respetan los
+    huecos y los saltos de página.
+  - *Encabezados y pies*: antes se perdían o se repetían iguales en todo el
+    documento. Ahora llevan el capítulo o la sección de cada página, su número
+    y el total como campos de Word, los filetes, los logos y las páginas
+    distintas (portada, primera de capítulo, pares e impares).
+  - *Condiciones y contadores*: con `\ifdraft … \else … \fi`, `\ifthenelse`,
+    `\foreach` o contadores propios salían las dos ramas, o ninguna. Sale la que
+    imprime LaTeX.
+  - *Cajas*: `tcolorbox`, `\fbox`, `\colorbox` y `\fcolorbox` conservan ancho,
+    color, marco y márgenes, y el texto de dentro no toma el color del título.
+  - *Títulos*: los números en otro color, los filetes debajo y los títulos con
+    `\LaTeX` se reconocen. Un título podía salir con una frase del texto dentro.
+  - *Listas*: los números quedan alineados y con su color.
+  - *Referencias*: con dos `\label` en un mismo capítulo, una quedaba vacía.
+  - *Unidades*: «25 kPa» es texto normal, con su espacio fino.
 
 ## [2.9.0] — 2026-12-23
 

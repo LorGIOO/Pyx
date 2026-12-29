@@ -65,7 +65,10 @@ export class Converter {
     this.sizes = SIZES[[10, 11, 12].reduce((a, b) => (Math.abs(b - this.bodySize) < Math.abs(a - this.bodySize) ? b : a))];
     this.docMeta = { title: '', author: '', date: null, thanks: [] };
     this.imgId = 1;
+    this.marks = []; // every heading, for the running headers (bands.js)
     this.depth = 0;
+    this.counters = new Map(); // the document's own: name → { n, within }
+    this.lengths = {};
   }
 
   /* ---------- groups and fonts ---------- */
@@ -103,7 +106,7 @@ export class Converter {
     if (t.s) f.s = true;
     if (t.va) f.va = t.va;
     if (t.hl) f.highlight = t.hl;
-    if (t.border) f.border = true;
+    if (t.border) f.border = t.border;
     if (t.charStyle) f.style = t.charStyle;
     return f;
   }
@@ -146,7 +149,6 @@ export class Converter {
     this.pending.around = 0;
     if (this.pending.before != null) { p.pPr.spacing = { ...(p.pPr.spacing || {}), before: this.pending.before }; this.pending.before = null; }
     if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
-    if (this.pending.placed) { p.placed = true; this.pending.placed = false; }
     this.pending.noIndent = false;
     c.blocks.push(p);
     this.par = p;
@@ -269,6 +271,8 @@ export class Converter {
         src.i = j;
         if (this.top.verbatim) { this.text(chunk); continue; }
         chunk = ligatures(chunk, { spanishQuotes: this.spanishQuotes });
+        const own = this.macros.chars;
+        if (own.size && [...chunk].some((x) => own.has(x))) { for (const x of chunk) { if (own.has(x)) this.run(own.get(x)); else this.text(x); } continue; }
         this.text(chunk);
       }
     } finally {
@@ -280,6 +284,7 @@ export class Converter {
     const at = src.i;
     const name = src.readCs();
     if (!name) return;
+    if (name.startsWith('if') && this.isIf(name)) { this.conditional(src, name); return; }
     // the document's own definitions win, except over the commands that carry
     // the document's structure (headings, contents, references, citations,
     // captions, notes, sizes…): a class or package that re-implements those in
@@ -301,7 +306,8 @@ export class Converter {
       let body = Macros.subst(def.body, args);
       if (self) body = Macros.dropSelf(name, body);
       if (!src.grow(body)) { this.warn(`La macro \\${name} se expande sin fin: se corta.`); src.i = src.s.length; return; }
-      src.splice(src.i, body);
+      // (what the body ends with does not join the text that follows)
+      src.splice(src.i, /\\[A-Za-z@]+$/.test(body) && /^[A-Za-z@]/.test(src.s[src.i] || '') ? `${body} ` : body);
       return;
     }
     if (def && def.math) { src.i = at; this.inlineMathCommand(src); return; }
@@ -329,6 +335,9 @@ export class Converter {
       if (/^[A-Za-z]/.test(name) && src.s[src.i] === '{' && src.s[src.i + 1] === '}') src.i += 2; // \LaTeX{}
       return;
     }
+    if (name.startsWith('the') && this.theCounter(name.slice(3))) return;
+    const flag = /^(.+?)(true|false)$/.exec(name);
+    if (flag && this.macros.flags.has(flag[1])) { this.macros.flags.set(flag[1], flag[2] === 'true'); return; }
     this.unknown(src, name);
   }
 
@@ -375,7 +384,16 @@ export class Converter {
 
   /** The plain text of a piece of TeX (for bookmarks, search, metadata). */
   plain(tex) {
-    return String(tex || '')
+    let t = String(tex || '');
+    if (t.includes('\\')) {
+      t = this.macros.expandAll(t, 200)
+        .replace(/\\texorpdfstring\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '$1')
+        .replace(/\\(?:textcolor|color|colorbox|fontsize)\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g, ' ')
+        .replace(/\\([`'^"~=.]|[uvHcdbkr](?![A-Za-z]))\s*(?:\{(\\[ij]|\p{L})\}|(\\[ij](?![A-Za-z])|\p{L}))/gu, (all, n, a, b) => (isAccent(n) ? accent(n, a || b) : all))
+        .replace(/\\([A-Za-z]+)(?![A-Za-z@])\s*(?:\{\})?/g, (all, n) => (Object.prototype.hasOwnProperty.call(SYMBOLS, n) && n !== 'today' ? SYMBOLS[n] : all))
+        .replace(/\\\\(\[[^\]]*\])?/g, ' ').replace(/\\([&%$#_{}])/g, '$1');
+    }
+    return t
       .replace(/\\(?:label|index|footnote|thanks)\s*\{[^{}]*\}/g, '')
       .replace(/\\[A-Za-z@]+\*?(\[[^\]]*\])?/g, ' ')
       .replace(/[{}$]/g, '')
@@ -402,6 +420,7 @@ export class Converter {
       hsize: c.width || this.geom.textWidth, textheight: this.geom.textHeight, paperwidth: this.geom.w, paperheight: this.geom.h,
       baselineskip: this.para.pitch, parindent: this.para.indent, em: this.top.size || this.bodySize, fill: 0, stretch: 0,
       parskip: this.para.parskip, normalbaselineskip: this.para.pitch, unitlength: 1, columnsep: 20,
+      fboxsep: 3, fboxrule: 0.4, tabcolsep: this.top.colSep ?? 6, smallskipamount: 3, medskipamount: 6, bigskipamount: 12, ...this.lengths,
     });
   }
 
@@ -455,7 +474,7 @@ Converter.prototype.handlers = {};
 // TeX's own programming: not something to ask about
 const TEX_PRIMITIVE = /^(if[a-z]*|fi|else|or|global|long|outer|expandafter|noexpand|csname|endcsname|relax|begingroup|endgroup|bgroup|egroup|edef|xdef|let|futurelet|afterassignment|aftergroup|advance|multiply|divide|count|dimen|skip|toks|the|number|romannumeral|string|meaning|uppercase|lowercase|loop|repeat|unless|detokenize|unexpanded|protected|usepackage|RequirePackage|documentclass|PassOptionsToPackage|ProvidesPackage|NeedsTeXFormat|DeclareOption|ProcessOptions|ExecuteOptions|IfFileExists|InputIfFileExists|AtEndOfPackage|newunicodechar|setmainfont|setsansfont|setmonofont|newfontfamily|setmathfont)$/;
 
-const STRUCTURAL = new Set(`part chapter section subsection subsubsection paragraph subparagraph addchap addsec addpart minisec
+export const STRUCTURAL = new Set(`part chapter section subsection subsubsection paragraph subparagraph addchap addsec addpart minisec
   appendix frontmatter mainmatter backmatter title subtitle author date maketitle tableofcontents listoffigures listoftables
   item includegraphics includesvg caption captionof subcaption subcaptionbox subfloat subref label ref pageref eqref autoref
   cref Cref vref nameref cpageref labelcref cite citep citet citealp citealt citeauthor citeyear citeyearpar Citep Citet

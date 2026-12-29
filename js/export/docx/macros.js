@@ -8,11 +8,18 @@ export class Macros {
     this.cmds = new Map(); // name → { n, def (default of #1 or null), body }
     this.envs = new Map(); // name → { n, def, begin, end }
     this.lets = new Map(); // \let\a\b → a → b
-    this.ops = new Map(); // \DeclareMathOperator
+    this.chars = new Map(); // \newunicodechar{⚠}{\textbf{!}}, when what it prints is text
+    this.flags = new Map(); // \newif\ifdraft, \newtoggle{draft} → true or false
   }
 
   /** Read one definition at src (src.i just after the command name). */
   define(kind, src, star = false) {
+    if (kind === 'newunicodechar' || kind === 'DeclareUnicodeCharacter') {
+      const a = src.readArg().trim(), body = src.readArg();
+      const c = kind === 'newunicodechar' ? a : String.fromCodePoint(parseInt(a, 16) || 0);
+      if (!/ensuremath|\$|\\char|symbol/.test(body) && [...c].length === 1 && !/[\p{L}\p{N}\s]/u.test(c)) this.chars.set(c, body);
+      return;
+    }
     if (kind === 'newcommand' || kind === 'renewcommand' || kind === 'providecommand' || kind === 'DeclareRobustCommand') {
       src.readStar();
       const nameRaw = src.readArg().trim();

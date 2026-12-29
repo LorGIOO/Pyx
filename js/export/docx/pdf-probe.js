@@ -39,6 +39,40 @@ function colourStream(ops, OPS) {
   return chars;
 }
 
+/** What the page draws besides text, in points from its top left corner:
+ *  rules (thin lines) and `art` (pictures and shapes; `fill` for a plain box). */
+function shapesOf(ops, OPS, [vx, , , vy1]) {
+  const rules = [], art = [];
+  let m = [1, 0, 0, 1, 0, 0], fill = '#000000', stroke = '#000000', lw = 1;
+  const stack = [];
+  const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const box = (x0, y0, x1, y1) => {
+    const xs = [], ys = [];
+    for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) { xs.push(m[0] * x + m[2] * y + m[4]); ys.push(m[1] * x + m[3] * y + m[5]); }
+    return { x0: Math.min(...xs) - vx, x1: Math.max(...xs) - vx, y0: vy1 - Math.max(...ys), y1: vy1 - Math.min(...ys) };
+  };
+  const STROKES = new Set([OPS.stroke, OPS.closeStroke]), FILLS = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke]);
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i], a = ops.argsArray[i];
+    if (fn === OPS.save || fn === OPS.paintFormXObjectBegin) { stack.push([m, fill, stroke, lw]); if (fn !== OPS.save && a[0]) m = mul(m, a[0]); }
+    else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) { if (stack.length) [m, fill, stroke, lw] = stack.pop(); }
+    else if (fn === OPS.transform) m = mul(m, a);
+    else if (fn === OPS.setLineWidth) lw = a[0];
+    else if (fn === OPS.setFillRGBColor) fill = typeof a[0] === 'string' ? a[0] : rgbHex(a);
+    else if (fn === OPS.setStrokeRGBColor) stroke = typeof a[0] === 'string' ? a[0] : rgbHex(a);
+    else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject) art.push(box(0, 0, 1, 1));
+    else if (fn === OPS.constructPath && a[2] && (STROKES.has(a[0]) || FILLS.has(a[0]))) {
+      const line = STROKES.has(a[0]), r = box(a[2][0], a[2][1], a[2][2], a[2][3]);
+      const w = line ? lw * Math.hypot(m[0], m[1]) : 0;
+      if (r.y1 - r.y0 < 2.5 && r.x1 - r.x0 > 8) {
+        const y = (r.y0 + r.y1) / 2, h = Math.max(line ? w : 0, r.y1 - r.y0);
+        rules.push({ ...r, y0: y - h / 2, y1: y + h / 2, color: line ? stroke : fill });
+      } else if (Number.isFinite(r.x0 + r.y0)) art.push(line ? r : { ...r, fill });
+    }
+  }
+  return { rules, art };
+}
+
 const isLight = (hex) => {
   const v = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || '');
   return !!v && (0.299 * parseInt(v[1], 16) + 0.587 * parseInt(v[2], 16) + 0.114 * parseInt(v[3], 16)) / 255 > 0.85;
@@ -176,7 +210,7 @@ export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {})
     const side = items.filter((i) => i.rot);
     const turned = side.length > items.length * 0.6 && side.length > 1;
     if (turned) for (const i of side) [i.x, i.y] = i.up ? [h - i.y, i.x] : [i.y, w - i.x];
-    pages.push({ w: turned ? h : w, h: turned ? w : h, turned, lines: toLines(turned ? side : items.filter((i) => !i.rot), p) });
+    pages.push({ ...(turned ? {} : shapesOf(ops, OPS, page.view)), w: turned ? h : w, h: turned ? w : h, turned, lines: toLines(turned ? side : items.filter((i) => !i.rot), p) });
     if (page.cleanup) page.cleanup();
   }
   return { pages };

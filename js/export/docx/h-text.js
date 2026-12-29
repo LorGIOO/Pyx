@@ -12,7 +12,7 @@ export const env = (map) => Object.assign(Converter.prototype.envs, map);
 
 const DEFINERS = ['newcommand', 'renewcommand', 'providecommand', 'DeclareRobustCommand', 'newenvironment', 'renewenvironment',
   'def', 'gdef', 'edef', 'xdef', 'let', 'DeclareMathOperator', 'NewDocumentCommand', 'RenewDocumentCommand', 'ProvideDocumentCommand',
-  'DeclareDocumentCommand', 'NewDocumentEnvironment', 'RenewDocumentEnvironment'];
+  'DeclareDocumentCommand', 'newunicodechar', 'DeclareUnicodeCharacter', 'NewDocumentEnvironment', 'RenewDocumentEnvironment'];
 
 const vskip = { bigskip: 12, medskip: 6, smallskip: 3 };
 
@@ -75,7 +75,7 @@ handle({
   addtolength(src) {
     const name = src.readArg().trim().replace(/^\\/, '');
     const v = this.len(this.macros.expandAll(src.readArg()));
-    const now = { tabcolsep: this.top.colSep ?? 6, extrarowheight: this.top.extraRowHeight || 0, parskip: this.top.parSkip ?? this.para.parskip, parindent: this.top.parIndent ?? this.para.indent }[name];
+    const now = { ...this.lengths, tabcolsep: this.top.colSep ?? 6, extrarowheight: this.top.extraRowHeight || 0, parskip: this.top.parSkip ?? this.para.parskip, parindent: this.top.parIndent ?? this.para.indent }[name];
     if (now != null && v != null) this.setLen(name, now + v);
   },
   // line spacing, scoped like any other declaration
@@ -102,10 +102,10 @@ handle({
       const text = sub.readArg();
       const opt = m[1] || '';
       const fill = /(?:^|[,\[])\s*fill\s*=\s*([^,\]]+)/.exec(opt);
-      const draw = /(?:^|[,\[])\s*draw\b/.test(opt);
+      const draw = /(?:^|[,\[])\s*draw\b(?:\s*=\s*([^,\]]+))?/.exec(opt);
       const change = {};
       if (fill) change.hl = this.colorOf(fill[1].trim());
-      if (draw) change.border = true;
+      if (draw) change.border = { color: (draw[1] && this.colorOf(draw[1].trim())) || '000000' };
       if (/sffamily/.test(opt)) change.sf = true;
       if (/ttfamily/.test(opt)) change.tt = true;
       if (/bfseries/.test(opt)) change.b = true;
@@ -196,7 +196,7 @@ handle({
   },
   end(src) { src.readArg(); },
 
-  par() { this.endPar(); },
+  par() { this.endPar(); if (this.pending.afterDisplay) { this.pending.noIndent = false; this.pending.afterDisplay = false; } },
   endgraf() { this.endPar(); },
   '\\'(src) {
     src.readStar();
@@ -244,8 +244,8 @@ handle({
   },
   vskip(src) { const m = /^\s*(-?[\d.]+\s*[a-z]{2}|\\[A-Za-z]+)/.exec(src.s.slice(src.i)); if (m) { src.i += m[0].length; this.pending.before = (this.pending.before || 0) + Math.max(0, this.len(m[1].replace(/\s/g, '')) || 0); } },
   ...Object.fromEntries(Object.entries(vskip).map(([k, v]) => [k, function () { this.endPar(); this.pending.before = (this.pending.before || 0) + v; }])),
-  vfill() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; this.pending.placed = true; },
-  vfil() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; this.pending.placed = true; },
+  vfill() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; },
+  vfil() { this.endPar(); this.pending.before = (this.pending.before || 0) + 24; },
   addvspace(src) { const v = this.len(src.readArg()); this.endPar(); if (v) this.pending.before = Math.max(this.pending.before || 0, v); },
   hspace(src) {
     src.readStar();
@@ -286,7 +286,7 @@ handle({
       this.endPar();
       const p = this.openPar();
       p.keep = true;
-      p.pPr.border = { bottom: { width: h, space: 1 } };
+      p.pPr.border = { bottom: { width: h, space: 1, color: this.top.color } };
       p.pPr.spacing = { ...(p.pPr.spacing || {}), line: 1, rule: 'exact' };
       this.endPar();
     }
@@ -297,8 +297,10 @@ handle({
   em() { this.top.i = !this.effItalic(); },
   textcolor(src) { const model = src.readOpt(); const c = src.readArg(); const a = src.readArg(); this.run(a, { color: this.colorOf(c, model) }); },
   color(src) { const model = src.readOpt(); const c = src.readArg(); this.top.color = this.colorOf(c, model); },
-  colorbox(src) { const model = src.readOpt(); const c = src.readArg(); const a = src.readArg(); this.run(a, { hl: this.colorOf(c, model) }); },
-  fcolorbox(src) { const model = src.readOpt(); src.readArg(); const c = src.readArg(); const a = src.readArg(); this.run(a, { hl: this.colorOf(c, model), border: true }); },
+  colorbox(src) { const model = src.readOpt(), c = this.colorOf(src.readArg(), model); this.boxed(src.readArg(), { fill: c }); },
+  fcolorbox(src) { const model = src.readOpt(), stroke = this.colorOf(src.readArg(), model), c = this.colorOf(src.readArg(), src.readOpt() ?? model); this.boxed(src.readArg(), { fill: c, stroke }); },
+  fbox(src) { this.boxed(src.readArg(), { stroke: '000000' }); },
+  framebox(src) { src.readOpt(); src.readOpt(); this.boxed(src.readArg(), { stroke: '000000' }); },
   foreignlanguage(src) { src.readOpt(); src.readArg(); this.run(src.readArg()); },
   textls(src) { src.readOpt(); this.run(src.readArg()); },
   makebox(src) { src.readOpt(); src.readOpt(); this.run(src.readArg()); },
@@ -313,6 +315,10 @@ handle({
   symbol(src) { const a = src.readArg(); const m = /^\s*(?:"([0-9A-Fa-f]+)|(\d+))/.exec(a); if (m) this.text(String.fromCodePoint(m[1] ? parseInt(m[1], 16) : +m[2])); },
   textquotedbl() { this.text('"'); },
   enquote(src) { src.readStar(); const a = src.readArg(); const es = /^(spanish|es)/.test(this.lang); this.text(es ? '«' : '“'); this.run(a); this.text(es ? '»' : '”'); },
+  // a space, unless punctuation follows (or the text ends)
+  xspace(src) { if (src.s[src.i] && !/[\s.,;:!?/'’)\]}{~\\-]/.test(src.s[src.i])) this.text(' '); },
+  // maths' own letters written outside a formula
+  ...Object.fromEntries(['mathrm', 'mathbf', 'mathit', 'mathsf', 'mathtt', 'mathcal', 'mathbb', 'mathfrak', 'boldsymbol', 'bm'].map((n) => [n, function (src) { this.inlineMath(`\\${n}{${src.readArg()}}`); }])),
   ensuremath(src) { const a = src.readArg(); this.inlineMath(a); },
   textrm(src) { this.run(src.readArg(), { sf: false, tt: false }); },
 
@@ -445,6 +451,7 @@ env({
 Object.assign(Converter.prototype, {
   /** \setlength of a length that shows. */
   setLen(name, v) {
+    if (v != null && name in this.lengths) { this.lengths[name] = v; return; }
     if (v == null || !(v > -200 && v < 400)) return;
     const key = { tabcolsep: 'colSep', extrarowheight: 'extraRowHeight', parskip: 'parSkip', parindent: 'parIndent' }[name];
     if (key) this.top[key] = v;
@@ -460,6 +467,19 @@ Object.assign(Converter.prototype, {
     const def = src.readOpt();
     const opts = src.readArg();
     this.macros.envs.set(name, { n, def, begin: `\\begin{tcolorbox}[${opts}]`, end: '\\end{tcolorbox}' });
+  },
+  /** \fbox, \colorbox, \fcolorbox: a frame and a background, around a word or
+   *  around a paragraph (\parbox, minipage, a table). */
+  boxed(body, { fill = null, stroke = null }) {
+    const m = /^\s*(?:\\parbox\s*(?:\[[^\]]*\]\s*){0,3}|\\begin\s*\{(?:minipage|varwidth)\}\s*(?:\[[^\]]*\]\s*){0,3})(?=\{)/.exec(body);
+    if (!m && !/\\begin\s*\{(?!math|tikzpicture)|\\includegraphics/.test(body)) { this.run(body, { ...(fill ? { hl: fill } : {}), ...(stroke ? { border: { color: stroke } } : {}) }); return; }
+    let width = null;
+    if (m) {
+      const s = new this.Src(body.slice(m[0].length));
+      width = this.len(this.macros.expandAll(s.readArg()));
+      body = /parbox/.test(m[0]) ? s.readArg() : s.s.slice(s.i).replace(/\\end\s*\{(?:minipage|varwidth)\}\s*$/, '');
+    }
+    this.framed(body, '', 'fbox', { fill, stroke, width });
   },
   effItalic() {
     for (let k = this.fmt.length - 1; k >= 0; k--) if (this.fmt[k].i !== undefined) return this.fmt[k].i;

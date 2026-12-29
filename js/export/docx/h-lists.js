@@ -51,9 +51,11 @@ handle({
       if (L.kind === 'description') {
         p.pPr.ind = { left: L.textLeft, hanging: L.textLeft - L.parentLeft };
         if (L.descGuess) (L.descPars ||= []).push(p);
-        if (opt) { this.run(opt, { b: true }); this.text(' '); }
+        if (hit) { const it = hit.line.items[0]; L.face = { b: it.font.bold, ...(it.fill && it.fill !== '000000' ? { color: it.fill } : {}) }; }
+        if (opt) { this.run(opt, L.face || { b: true }); this.text(' '); }
       } else {
-        p.pPr.ind = { left: L.textLeft, hanging: L.textLeft - L.labelLeft };
+        const x = hit && this.pdf.prefixOf(hit) ? hit.line.x0 - this.pdf.edges(hit.line).left : Math.max(0, L.labelLeft - (this.plain(opt || '').length || 1) * this.bodySize * 0.5);
+        p.pPr.ind = { left: L.textLeft, hanging: Math.max(0, L.textLeft - x) };
         p.pPr.tabs = [{ val: 'left', pos: L.textLeft }];
         if (opt) this.run(opt);
         p.runs.push({ t: 'tab' });
@@ -90,7 +92,7 @@ Object.assign(Converter.prototype, {
     const leftmargin = [2.5, 2.2, 1.87, 1.7][Math.min(depth, 3)] * em;
     const L = {
       kind, depth, count: 0, parentLeft,
-      textLeft: parentLeft + leftmargin, labelLeft: parentLeft + leftmargin - 0.5 * em - 0.8 * em,
+      textLeft: parentLeft + leftmargin, labelLeft: parentLeft + leftmargin - 0.5 * em, // (labelLeft: where the label ends, all are set flush right)
       numId: null, fmt: null, measured: false,
     };
     // the format: the first item's label in the PDF decides (measureItem);
@@ -128,7 +130,7 @@ Object.assign(Converter.prototype, {
     return {
       start: L.fmt.start || 1, fmt: L.fmt.fmt, text: L.fmt.text, jc: L.kind === 'enumerate' ? 'right' : 'right',
       left: L.textLeft, hanging: L.textLeft - L.labelLeft,
-      font: L.fmt.fmt === 'bullet' ? this.bodyFamily : undefined,
+      font: L.fmt.fmt === 'bullet' ? this.bodyFamily : undefined, f: L.kind === 'description' ? undefined : L.face,
     };
   },
 
@@ -160,8 +162,16 @@ Object.assign(Converter.prototype, {
         else { L.textLeft = L.parentLeft + em * 1.5; L.descGuess = true; }
       } else if (textX != null && textX > 1) {
         L.textLeft = Math.round(textX * 2) / 2;
-        const first = line.items[0];
-        if (label && first) L.labelLeft = Math.max(0, first.x - g.left);
+        let n = 0, last = null, text = null;
+        for (const it of line.items) { const k = it.str.replace(/\s/g, '').length; if (n + k > hit.at) { text = it; break; } n += k; if (k) last = it; }
+        if (label && last && n === hit.at) {
+          L.labelLeft = Math.max(0, last.x + last.w - g.left);
+          // its own letters: a coloured number, one in a painted circle
+          const first = line.items[0], f = {};
+          if (first.bg) f.color = first.bg; else if (first.fill !== text.fill && first.fill) f.color = first.fill;
+          if (first.font.bold && L.kind === 'enumerate') f.b = true;
+          L.face = f;
+        }
       }
       if (label && L.kind !== 'description') {
         const f = L.kind === 'enumerate' ? parseLabel(label) : null;

@@ -34,14 +34,14 @@ function tocLayout(st, lay) {
 }
 
 /** Space before/after from baseline distances (pt). */
-function spacingOf(m, pitch, size) {
+function spacingOf(m, pitch, size, parskip = 0) {
   const s = {};
   if (!m) return s;
   const h = Math.max(pitch, (size || pitch / 1.2) * 1.2);
   // a gap far larger than a heading's is a float or a page top above it, not spacing
-  if (m.before != null && m.before < h * 5) s.before = Math.max(0, Math.round((m.before - h) * 2) / 2);
+  if (m.before != null && m.before < h * 5) s.before = Math.max(0, Math.round((m.before - pitch * 0.2 - h * 0.8 - parskip) * 2) / 2);
   else if (m.atTop && m.topGap > 3 && m.topGap < 300) s.before = Math.round(m.topGap * 2) / 2;
-  if (m.after != null && m.after < pitch * 5) s.after = Math.max(0, Math.round((m.after - pitch) * 2) / 2);
+  if (m.after != null && m.after < pitch * 5) s.after = Math.max(0, Math.round((m.after - h * 0.2 - pitch * 0.8) * 2) / 2);
   return s;
 }
 
@@ -62,7 +62,7 @@ function explicitFonts(list, body) {
  *  switched back to «at least» where it is written (ooxml.js), so nothing
  *  is ever clipped. Returns {styleId: line} for every style that ends up
  *  exact, its own or inherited. */
-const EXACT = /^(Normal|FootnoteText|Bibliography|Abstract|Caption|TableCaption|SubCaption|TOC\d|TableofFigures|TableText)$/;
+const EXACT = /^(Normal|Heading\d|ChapterLabel|PartLabel|Title|Subtitle|Author|Date|AbstractTitle|TOCHeading|FootnoteText|Bibliography|Abstract|Caption|TableCaption|SubCaption|TOC\d|TableofFigures|TableText)$/;
 function exactLines(list) {
   for (const s of list) {
     const sp = s.p && s.p.spacing;
@@ -84,7 +84,7 @@ export function buildStyles(conv, pdf) {
   const look = (m, extra = {}) => {
     const f = fontOf(m, body);
     const size = m?.size || body.size;
-    const sp = spacingOf(m, pitch, size);
+    const sp = spacingOf(m, pitch, size, conv.para.parskip || 0);
     const p = { spacing: { ...sp, line: Math.max(pitch, size * 1.2), rule: 'atLeast' }, ind: { left: 0, firstLine: 0 } };
     if (m?.align && m.align !== 'both') p.jc = m.align === 'right' ? 'right' : m.align === 'center' ? 'center' : 'left';
     else p.jc = 'left';
@@ -177,7 +177,7 @@ export function buildStyles(conv, pdf) {
   for (let lvl = 1; lvl <= 6; lvl++) {
     const m = M(`toctoc${lvl}`);
     const st = look(m || { family: body.family, size: body.size, bold: lvl === 1 && conv.hasChapters });
-    st.p.spacing = { before: m?.before != null ? st.p.spacing.before : lvl === 1 ? pitch / 2 : 0, after: 0, line: pitch, rule: 'atLeast' };
+    st.p.spacing = { before: m?.before != null ? Math.max(0, st.p.spacing.before + (conv.para.parskip || 0)) : lvl === 1 ? pitch / 2 : 0, after: 0, line: pitch, rule: 'atLeast' };
     if (!m || !(m.x0 > 3)) st.p.ind = { left: (lvl - 1) * (conv.para.indent || 15) };
     tocLayout(st, (conv.tocLayout || {})[`TOC${lvl}`]);
     add(`TOC${lvl}`, `toc ${lvl}`, { ...st, next: 'Normal', ui: 39 });
@@ -197,8 +197,10 @@ export function buildStyles(conv, pdf) {
   add('TableText', 'Table Text', { p: { jc: 'left', spacing: { before: 0, after: 0, line: conv.linePitch(body.size, 1), rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Equation', 'Equation', { p: { jc: 'center', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { firstLine: 0 } }, custom: true });
   add('ListParagraph', 'List Paragraph', { p: { jc: 'both', spacing: { after: 0 }, ind: { firstLine: 0 } }, ui: 34 });
-  add('Footer', 'footer', { f: conv.pageNumberFont || {}, p: { jc: 'center', ind: { firstLine: 0 } }, ui: 99 });
+  add('Footer', 'footer', { p: { jc: 'center', ind: { firstLine: 0 } }, ui: 99 });
   add('Header', 'header', { p: { jc: 'left', ind: { firstLine: 0 }, spacing: { before: 0, after: 0 } }, ui: 99 });
+  // what a header's STYLEREF fields read (bands.js)
+  for (const level of new Set((conv.marks || []).map((m) => m.level))) for (const [id, name] of [['MarkTitle', 'Section Title'], ['MarkNumber', 'Section Number']]) list.push({ id: `${id}${level}`, name: `${name} ${level}`, type: 'character', f: {}, ui: 99, custom: true });
   list.push({ id: 'Hyperlink', name: 'Hyperlink', type: 'character', f: {}, ui: 99 });
   list.push({ id: 'Strong', name: 'Strong', type: 'character', f: { b: true }, ui: 22 });
   list.push({ id: 'Emphasis', name: 'Emphasis', type: 'character', f: { i: true }, ui: 20 });

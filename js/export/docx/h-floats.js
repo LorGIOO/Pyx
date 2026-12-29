@@ -137,6 +137,7 @@ Object.assign(Converter.prototype, {
         });
       }
     }
+    if (this.cont.length === 1) { this.floatId = (this.floatId || 0) + 1; for (const b of blocks.slice(this.floatFirst)) b.float = this.floatId; }
     this.pending.noIndent = false;
     this.pending.around = 12;
   },
@@ -255,7 +256,9 @@ Object.assign(Converter.prototype, {
     if (first.font.bold !== body.font.bold) f.b = first.font.bold;
     if (first.font.italic !== body.font.italic) f.i = first.font.italic;
     if (first.font.smallCaps !== body.font.smallCaps) f.sc = first.font.smallCaps;
-    if (first.fill !== body.fill) f.color = first.fill;
+    if (first.fill !== body.fill) f.color = first.fill || '000000';
+    if (first.font.family !== body.font.family) f.font = first.font.family;
+    if (Math.abs(first.size - body.size) > 0.4) f.size = first.size;
     return Object.keys(f).length ? f : null;
   },
 
@@ -278,24 +281,26 @@ Object.assign(Converter.prototype, {
   },
 
   /** A framed box: a one-cell table with the box's border and background. */
-  framed(body, opt, name) {
+  framed(body, opt, name, box = null) {
     this.endPar();
     const o = (k) => { const m = new RegExp(`(?:^|,)\\s*${k}\\s*=\\s*(\\{(?:[^{}]|\\{[^{}]*\\})*\\}|[^,\\]]+)`).exec(opt); return m ? m[1].trim().replace(/^\\{([\\s\\S]*)\\}$/, '$1') : null; };
     const col = o('colback') || o('backgroundcolor');
     const frame = o('colframe') || o('linecolor');
     const title = o('title') || o('frametitle');
-    const shd = col ? this.colorOf(col) : name === 'shaded' || name === 'snugshade' ? 'E6E6E6' : (name === 'tcolorbox' ? 'F2F2F2' : null);
-    const bc = frame ? this.colorOf(frame) : name === 'tcolorbox' ? '404040' : '000000';
-    const W = this.container.width || this.geom.textWidth;
+    const shd = box ? box.fill : col ? this.colorOf(col) : name === 'shaded' || name === 'snugshade' ? 'E6E6E6' : (name === 'tcolorbox' ? 'F2F2F2' : null);
+    const bc = box ? box.stroke || '000000' : frame ? this.colorOf(frame) : name === 'tcolorbox' ? '404040' : '000000';
+    const full = this.container.width || this.geom.textWidth;
+    const sep = box ? this.len('\\fboxsep') : 0;
+    const W = box?.width ? Math.min(full, box.width + 2 * sep + 0.8) : full;
     // rule widths: boxrule for all sides, leftrule… for one (tcolorbox); linewidth (mdframed)
-    const base = this.len(o('boxrule') || o('linewidth') || (name === 'tcolorbox' ? '0.5mm' : '0.4pt'));
+    const base = box ? (box.stroke ? this.len('\\fboxrule') : 0) : this.len(o('boxrule') || o('linewidth') || (name === 'tcolorbox' ? '0.5mm' : '0.4pt'));
     const side = (k) => { const v = o(`${k}rule`); const w = v != null ? this.len(v) : base; return w > 0.05 ? { color: bc, width: w } : null; };
     const b = name === 'leftbar' ? { left: { width: 2, color: bc } } : name === 'shaded' || name === 'snugshade' ? {} : { top: side('top'), bottom: side('bottom'), left: side('left'), right: side('right') };
     // the room inside: each package's own
     const tcb = name === 'tcolorbox';
     const L = (keys, dflt) => { for (const k of keys) { const v = o(k) != null ? this.len(o(k)) : null; if (v != null) return v + (tcb ? 2.85 : 0); } return dflt; };
-    const pad = L(['left', 'innerleftmargin'], tcb ? 14.2 : 9), padR = L(['right', 'innerrightmargin'], tcb ? 14.2 : 9);
-    const over = L(['top', 'innertopmargin'], tcb ? 8.5 : 6), under = L(['bottom', 'innerbottommargin'], tcb ? 8.5 : 6);
+    const pad = L(['left', 'innerleftmargin'], box ? sep : tcb ? 14.2 : 9), padR = L(['right', 'innerrightmargin'], box ? sep : tcb ? 14.2 : 9);
+    const over = L(['top', 'innertopmargin'], box ? sep : tcb ? 8.5 : 6), under = L(['bottom', 'innerbottommargin'], box ? sep : tcb ? 8.5 : 6);
     const width = W - pad - padR;
     const cell = (blocks, shade, borders, t, u) => {
       const ps = blocks.filter((x) => x.t === 'p');
@@ -313,9 +318,7 @@ Object.assign(Converter.prototype, {
     let inner;
     if (title && /attach title to upper/.test(opt)) {
       // the title runs in, at the start of the first paragraph
-      inner = this.blocksOf(`{\\textbf{${title}}}\\quad ${body}`, 'Normal', { width });
-      const first = inner.find((x) => x.t === 'p');
-      if (first && tc) for (const r of first.runs.slice(0, 2)) if (r.t === 'text') r.f = { ...r.f, color: tfmt.color };
+      inner = this.blocksOf(`{${tc ? `\\color{${tc}}` : ''}${o('fonttitle') || '\\bfseries'} ${title}}\\quad ${body}`, 'Normal', { width });
     } else {
       inner = this.blocksOf(body, 'Normal', { width });
       const head = title ? this.blocksOf(title, 'Normal', { width, fmt: tfmt }) : [];
@@ -325,8 +328,9 @@ Object.assign(Converter.prototype, {
     rows.push(cell(inner, shd, strip ? { ...b, top: undefined } : b, over, under));
     const skip = (k) => { const v = o(k) != null ? this.len(o(k)) : null; return v ?? this.para.pitch / 2; };
     this.gap(skip('before skip'));
-    this.addBlock({ t: 'table', rows, cols: [W], padding: pad, keep: inner.length < 30 });
+    this.addBlock({ t: 'table', rows, cols: [W], jc: W < full - 2 && this.top.align === 'center' ? 'center' : undefined, padding: pad, keep: inner.length < 30 });
     this.pending.noIndent = true;
+    this.pending.afterDisplay = true; // (a blank line starts a new, indented one)
     this.pending.before = skip('after skip');
   },
 
@@ -368,6 +372,12 @@ Object.assign(Converter.prototype, {
       prev.cols.push(w);
       // \hfill between the boxes: they share the whole line, as on paper
       if (prev.spread) { const sum = prev.cols.reduce((a, b) => a + b, 0); if (sum < W) prev.cols = prev.cols.map((c) => (c * W) / sum); }
+    } else if (w >= W - 1) {
+      // as wide as the text: nothing goes beside it, its lines just stay together
+      this.endPar();
+      blocks.slice(0, -1).forEach((b) => { if (b.t === 'p') b.pPr.keepNext = true; });
+      this.container.blocks.push(...blocks);
+      return;
     } else {
       this.endPar();
       const t = { t: 'table', mini: true, rows: [{ cells: [cell] }], cols: [w], jc: align === 'center' ? 'center' : undefined, padding: 2 };

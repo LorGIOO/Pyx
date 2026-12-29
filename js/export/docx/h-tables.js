@@ -438,7 +438,7 @@ Object.assign(Converter.prototype, {
     this.pending.around = 0;
     this.addBlock({
       t: 'table', rows: out, cols, auto, exact: !!grid, flex: spec.map((c) => c.flex), total: width ? width * scale : null, max: Math.max(W, grid ? grid.w * scale : 0),
-      region: grid && grid.rows.length >= rows.length ? { page: grid.page, x0: grid.x, x1: grid.x + grid.w, y0: grid.y0, y1: grid.y1 } : null,
+      region: grid && grid.rows.length >= rows.length ? { page: grid.page, x0: grid.x, x1: grid.x + grid.w, y0: grid.y0, y1: grid.y1, base: grid.rows[0].v } : null,
       jc, ind: jc ? 0 : ind, padding: pad, keep, line, scale: size / this.bodySize,
     });
     this.pending.noIndent = true;

@@ -45,10 +45,12 @@ the axial force and the moment of a column. The data carry their units:
 \texttt{N = 850 * u.kN}, \texttt{B = 2.2 * u.m}\ldots
 
 \subsection{Data}
-The \verb|%%render params| cell writes them in columns, without development.
+The \verb|%%render params| cell writes them in columns, without development. The
+line \verb|# hc: -g -c 3 -u| asks handcalcs~2 for that; version~1 skips it.
 
 %#python
 %%render params
+# hc: -g -c 3 -u
 N = 850 * u.kN
 M = 60 * u.kN * u.m
 B = 2.2 * u.m
@@ -57,34 +59,36 @@ sigma_adm = 0.25 * u.MPa
 
 \subsection{Ground pressure}
 With \verb|%%render| each line is a formula with its values. Units simplify by
-themselves: kN/m$^2$ goes to the requested unit with \texttt{.to()}.
+themselves and, in the text, \texttt{.to()} turns them into the one you ask for:
+the pressure comes out in kN/m$^2$ and is written below in kPa.
 
 %#python
 %%render
 A = B**2
 W = B**3 / 6
-sigma_max = (N / A + M / W).to(u.kPa)
-sigma_min = (N / A - M / W).to(u.kPa)
+sigma_max = N / A + M / W
+sigma_min = N / A - M / W
 %#end
 
-The maximum pressure is \py{round(sigma_max, 1)} and the allowable one \py{sigma_adm.to(u.kPa)}:
+The maximum pressure is \py{round(sigma_max.to(u.kPa), 1)}, and the allowable one, \py{sigma_adm.to(u.kPa)}:
 \pyif{sigma_max <= sigma_adm}{the footing \pass.}{the footing \fail: it must be enlarged.}
 \pyif{sigma_min > 0 * u.kPa}{The whole base is in compression.}{Part of the base lifts: the eccentricity is large.}
 
 When comparing pint quantities in a \texttt{\textbackslash pyif} there is no need to
-worry about units: \texttt{sigma\_max <= sigma\_adm} compares kPa with MPa
+worry about units: \texttt{sigma\_max <= sigma\_adm} compares kN/m$^2$ with MPa
 correctly.
 
 \section{Buckling of a column}
 Integer posuere erat a ante venenatis dapibus posuere velit aliquet. A pinned
-steel column. Names with Greek letters (\texttt{lamb\_r},
+steel column, with the data in kN and cm so that the results come out in kN. Names with Greek letters (\texttt{lamb\_r},
 \texttt{chi}) are written as symbols.
 
 %#python
 %%render params
-L_p = 4.5 * u.m
-E = 210 * u.GPa
-f_y = 275 * u.MPa
+# hc: -g -c 3 -u
+L_p = 450 * u.cm
+E = 21000 * u.kN / u.cm**2
+f_y = 27.5 * u.kN / u.cm**2
 A_p = 53.8 * u.cm**2
 I_z = 1318 * u.cm**4
 alpha = 0.34
@@ -93,11 +97,11 @@ gamma_M1 = 1.05
 
 %#python
 %%render
-N_cr = (pi**2 * E * I_z / L_p**2).to(u.kN)
+N_cr = pi**2 * E * I_z / L_p**2
 lamb_r = sqrt(A_p * f_y / N_cr)
 phi = 0.5 * (1 + alpha * (lamb_r - 0.2) + lamb_r**2)
 chi = 1 / (phi + sqrt(phi**2 - lamb_r**2))
-N_bRd = (chi * A_p * f_y / gamma_M1).to(u.kN)
+N_bRd = chi * A_p * f_y / gamma_M1
 %#end
 
 %#python
@@ -129,7 +133,7 @@ Its position on the buckling curve is in figure~\ref{fig:buckling}.
     \toprule
     Check & Demand & Capacity & Result \\
     \midrule
-    Ground pressure (kPa) & \py{round(sigma_max.magnitude, 1)} & \py{round(sigma_adm.to(u.kPa).magnitude, 1)} & \pyif{sigma_max <= sigma_adm}{\pass}{\fail} \\
+    Ground pressure (kPa) & \py{round(sigma_max.to(u.kPa).magnitude, 1)} & \py{round(sigma_adm.to(u.kPa).magnitude, 1)} & \pyif{sigma_max <= sigma_adm}{\pass}{\fail} \\
     Column buckling (kN) & \py{round(N_Ed.magnitude, 1)} & \py{round(N_bRd.magnitude, 1)} & \pyif{util <= 1}{\pass}{\fail} \\
     \bottomrule
   \end{tabular}

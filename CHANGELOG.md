@@ -2,6 +2,17 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Sin publicar]
+
+### Corregido
+
+- **Espacio perdido detrás de una magnitud con unidades**: `\py{sigma} y la
+  admisible` salía «209.4 kPay la admisible» en el PDF, y lo mismo con un
+  número en potencias de diez (`\py{}` o `\celda`).
+- **Ejemplo «Handcalcs y unidades»**: con handcalcs 2 los datos salían
+  desarrollados en vez de en columnas y las fórmulas mostraban `.to(u.kPa)`.
+  Ahora se ve bien con handcalcs 2 y con la 1.
+
 ## [3.0.0] — 2026-12-29
 
 ### Corregido

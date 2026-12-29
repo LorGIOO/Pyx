@@ -22,7 +22,7 @@ describe('\\celda: numbers like Python format()', () => {
     [-1234567.891, ',.2f', {}, '-1{,}234{,}567.89'],
     [1234567.891, ',.2f', { comma: true }, '1\\,234\\,567{,}89'],
     [0.1234, '.1%', {}, '12.3\\%'],
-    [12345.678, '.3e', {}, '\\ifmmode 1.235\\times10^{4}\\else 1.235\\texttimes10\\textsuperscript{4}\\fi'],
+    [12345.678, '.3e', {}, '{\\ifmmode 1.235\\times10^{4}\\else 1.235\\texttimes10\\textsuperscript{4}\\fi}'],
     [42.5, '+.0f', {}, '+43'],
     [3.14159, '.3', {}, '3.14'],
   ])('%s with %s', (v, spec, o, out) => {

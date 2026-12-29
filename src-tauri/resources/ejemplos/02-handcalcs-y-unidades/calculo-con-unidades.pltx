@@ -45,10 +45,12 @@ recibe el axil y el momento de un pilar. Los datos van con sus unidades:
 \texttt{N = 850 * u.kN}, \texttt{B = 2.2 * u.m}\ldots
 
 \subsection{Datos}
-La celda \verb|%%render params| los escribe en columnas, sin desarrollo.
+La celda \verb|%%render params| los escribe en columnas, sin desarrollo. La
+línea \verb|# hc: -g -c 3 -u| se lo pide a handcalcs~2; la versión~1 la pasa por alto.
 
 %#python
 %%render params
+# hc: -g -c 3 -u
 N = 850 * u.kN
 M = 60 * u.kN * u.m
 B = 2.2 * u.m
@@ -57,34 +59,37 @@ sigma_adm = 0.25 * u.MPa
 
 \subsection{Tensiones en el terreno}
 Con \verb|%%render| cada línea es una fórmula con sus valores. Las unidades
-se simplifican solas: kN/m$^2$ pasa a la unidad pedida con \texttt{.to()}.
+se simplifican solas y, en el texto, \texttt{.to()} las pasa a la que se pida:
+la tensión sale en kN/m$^2$ y debajo se escribe en kPa.
 
 %#python
 %%render
 A = B**2
 W = B**3 / 6
-sigma_max = (N / A + M / W).to(u.kPa)
-sigma_min = (N / A - M / W).to(u.kPa)
+sigma_max = N / A + M / W
+sigma_min = N / A - M / W
 %#end
 
-La tensión máxima es \py{round(sigma_max, 1)} y la admisible \py{sigma_adm.to(u.kPa)}:
+La tensión máxima es \py{round(sigma_max.to(u.kPa), 1)}, y la admisible, \py{sigma_adm.to(u.kPa)}:
 \pyif{sigma_max <= sigma_adm}{la zapata \cumple.}{la zapata \nocumple: hay que agrandarla.}
 \pyif{sigma_min > 0 * u.kPa}{Toda la base está comprimida.}{Parte de la base se levanta: la excentricidad es grande.}
 
 Al comparar magnitudes de pint en un \texttt{\textbackslash pyif} no hay que
-preocuparse por las unidades: \texttt{sigma\_max <= sigma\_adm} compara kPa con MPa
+preocuparse por las unidades: \texttt{sigma\_max <= sigma\_adm} compara kN/m$^2$ con MPa
 correctamente.
 
 \section{Pandeo de un pilar}
 Integer posuere erat a ante venenatis dapibus posuere velit aliquet. Un pilar
-metálico biarticulado. Los nombres con letras griegas (\texttt{lamb\_r},
+metálico biarticulado, con los datos en kN y cm para que los resultados salgan en
+kN. Los nombres con letras griegas (\texttt{lamb\_r},
 \texttt{chi}) se escriben como símbolos.
 
 %#python
 %%render params
-L_p = 4.5 * u.m
-E = 210 * u.GPa
-f_y = 275 * u.MPa
+# hc: -g -c 3 -u
+L_p = 450 * u.cm
+E = 21000 * u.kN / u.cm**2
+f_y = 27.5 * u.kN / u.cm**2
 A_p = 53.8 * u.cm**2
 I_z = 1318 * u.cm**4
 alpha = 0.34
@@ -93,11 +98,11 @@ gamma_M1 = 1.05
 
 %#python
 %%render
-N_cr = (pi**2 * E * I_z / L_p**2).to(u.kN)
+N_cr = pi**2 * E * I_z / L_p**2
 lamb_r = sqrt(A_p * f_y / N_cr)
 phi = 0.5 * (1 + alpha * (lamb_r - 0.2) + lamb_r**2)
 chi = 1 / (phi + sqrt(phi**2 - lamb_r**2))
-N_bRd = (chi * A_p * f_y / gamma_M1).to(u.kN)
+N_bRd = chi * A_p * f_y / gamma_M1
 %#end
 
 %#python
@@ -129,7 +134,7 @@ Su posición en la curva de pandeo está en la figura~\ref{fig:pandeo}.
     \toprule
     Comprobación & Solicitación & Capacidad & Resultado \\
     \midrule
-    Tensión en el terreno (kPa) & \py{round(sigma_max.magnitude, 1)} & \py{round(sigma_adm.to(u.kPa).magnitude, 1)} & \pyif{sigma_max <= sigma_adm}{\cumple}{\nocumple} \\
+    Tensión en el terreno (kPa) & \py{round(sigma_max.to(u.kPa).magnitude, 1)} & \py{round(sigma_adm.to(u.kPa).magnitude, 1)} & \pyif{sigma_max <= sigma_adm}{\cumple}{\nocumple} \\
     Pandeo del pilar (kN) & \py{round(N_Ed.magnitude, 1)} & \py{round(N_bRd.magnitude, 1)} & \pyif{aprov <= 1}{\cumple}{\nocumple} \\
     \bottomrule
   \end{tabular}

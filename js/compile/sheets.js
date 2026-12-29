@@ -242,7 +242,7 @@ export function formatNumber(v, spec = '', { comma = false } = {}) {
   if (group) int = groupDigits(int, comma ? '\\,' : '{,}');
   let out = frac !== undefined ? `${int}${comma ? '{,}' : '.'}${frac}` : int;
   // math typography inside $…$, the text's outside it
-  if (exp !== null) out = `\\ifmmode ${out}\\times10^{${exp}}\\else ${out}\\texttimes10\\textsuperscript{${exp < 0 ? `\\textminus ${-exp}` : exp}}\\fi`;
+  if (exp !== null) out = `{\\ifmmode ${out}\\times10^{${exp}}\\else ${out}\\texttimes10\\textsuperscript{${exp < 0 ? `\\textminus ${-exp}` : exp}}\\fi}`;
   if (pct) out += '\\%';
   const sg = neg && +body !== 0 ? '-' : (sign === '+' ? '+' : sign === ' ' ? '~' : '');
   out = sg + out;

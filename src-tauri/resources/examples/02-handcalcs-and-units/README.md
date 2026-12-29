@@ -14,6 +14,5 @@ Open `calculation-with-units.pltx` and press **Compile & view**. It uses the lib
 `handcalcs`, `pint`, `numpy` and `matplotlib`: if your Python lacks any, click the **⚠ Missing**
 notice in the status bar and Pyx installs them.
 
-It is written for handcalcs 1. With version 2 it compiles too, with the same results, but `params`
-does not set the data in columns and the formulas look a little different. To see it as in the
-example PDF: `pip install "handcalcs<2" ipython` in the Pyx terminal.
+It works with handcalcs 2 and with version 1: the results are the same, and only the look of the
+formulas and the decimals change a little.

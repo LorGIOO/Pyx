@@ -299,21 +299,59 @@ def _df_cell(v):
     _np = sys.modules.get("numpy")
     if v is None:
         return ""
-    if _np is not None and isinstance(v, _np.generic):
+    if _np is not None and isinstance(v, _np.generic) and not isinstance(v, _np.floating):
         v = v.item()
-    if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+    if (isinstance(v, float) or _np is not None and isinstance(v, _np.floating)) and (math.isnan(v) or math.isinf(v)):
         return "" if math.isnan(v) else ("\\ensuremath{\\infty}" if v > 0 else "\\ensuremath{-\\infty}")
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return _fmt(v)
     try:
         if v != v:  # pandas NA / NaT
             return ""
     except Exception:
         pass
-    return _texesc_text(_safe_str(v))
+    try:
+        return _texesc_text(v) if isinstance(v, str) else _fmt(v)
+    except (TypeError, ValueError):  # an array, say
+        return _texesc_text(_safe_str(v))
 
 
-def _df_tabular(obj):
+def _plain_text(s):
+    """Text of a table meant as text (no command, no math) is escaped; what
+    holds LaTeX goes as written, but for a lone `%`, which would comment out
+    the rest of its row."""
+    if not isinstance(s, str):
+        return s
+    if "\\" in s or "$" in s:
+        return s if "\n" in s else re.sub(r"(?<!\\)%", r"\\%", s)
+    return re.sub(r"[&%#_]", r"\\\g<0>", s)
+
+
+def _decimals(v, prec):
+    """`v` with `prec` decimals; never "-0.00"."""
+    s = "%.*f" % (prec, v)
+    return s[1:] if s[0] == "-" and not s.strip("-0.") else s
+
+
+def _tidy_columns(df):
+    """Dates without a time read as dates, as pandas shows them, and float32
+    as its own digits (0.1, not 0.10000000149)."""
+    if not hasattr(df, "isetitem"):  # pandas < 1.5
+        return df
+    df = df.copy(deep=False)
+    for i, c in enumerate(df.dtypes):
+        col, kind = df.iloc[:, i], getattr(c, "kind", "")
+        if kind == "M":
+            days = col.dropna().dt
+            if (days.normalize() == col.dropna()).all():
+                df.isetitem(i, col.dt.strftime("%Y-%m-%d").astype(object))
+        elif kind == "f" and c.itemsize < 8:
+            df.isetitem(i, col.astype(str).astype(float))
+    idx = df.index
+    if getattr(getattr(idx, "dtype", None), "kind", "") == "M" and (idx.dropna().normalize() == idx.dropna()).all():
+        df.index = idx.strftime("%Y-%m-%d").rename(idx.name)
+    return df
+
+
+def _df_tabular(obj, show_index=None, cell=None, text=_texesc_text):
     """A pandas DataFrame (or Series) as a tabular — what \\py{df} gives, like
     the table Jupyter shows under a cell. Numeric columns align right; the
     index is shown when it says something (not 0, 1, 2…)."""
@@ -324,11 +362,15 @@ def _df_tabular(obj):
             "la tabla tiene %d filas; muestra una parte, por ejemplo \\py{df.head(20)}, "
             "o usa \\py{tabletex(df)} si de verdad quieres todas" % len(df))
     idx = df.index
-    show_index = not (isinstance(idx, pd.RangeIndex) and idx.start == 0 and idx.step == 1 and idx.name is None)
+    if show_index is None:
+        show_index = not (isinstance(idx, pd.RangeIndex) and idx.start == 0 and idx.step == 1 and idx.name is None)
 
     def head(c):
-        return " / ".join(_texesc_text(_safe_str(x)) for x in c) if isinstance(c, tuple) else _texesc_text(_safe_str(c))
+        return " / ".join(text(_safe_str(x)) for x in c) if isinstance(c, tuple) else text(_safe_str(c))
 
+    cell = cell or _df_cell
+    df = _tidy_columns(df)
+    idx = df.index
     cols = list(df.columns)
     spec = []
     if show_index:
@@ -342,7 +384,7 @@ def _df_tabular(obj):
     header = ([head(idx.name) if idx.name is not None else ""] if show_index else []) + [head(c) for c in cols]
     lines = ["\\begin{tabular}{%s}" % "".join(spec), "\\hline", " & ".join(header) + " \\\\", "\\hline"]
     for i, row in enumerate(df.itertuples(index=False, name=None)):
-        cells = ([head(idx[i])] if show_index else []) + [_df_cell(v) for v in row]
+        cells = ([head(idx[i])] if show_index else []) + [cell(v) for v in row]
         lines.append(" & ".join(cells) + " \\\\")
     lines += ["\\hline", "\\end{tabular}"]
     return "\n".join(lines)
@@ -492,9 +534,39 @@ def _fmt(value):
                 return s
         except Exception:
             pass
+    if type(value) in (list, tuple, dict, set, frozenset):
+        return _fmt_items(value)
     # Anything else is str() of an arbitrary object: text, not LaTeX
     # ({'a': 1} lost its braces, Path('a_b.csv') broke the compile).
-    return _texesc_text(_safe_str(value))
+    s = _safe_str(value)
+    if re.match(r"<.* at 0x[0-9A-Fa-f]+>$", s, re.S) or (s[:1] == "<" and callable(value)):
+        raise TypeError("no es un valor que se pueda escribir: %s%s" % (
+            s[:80], " (¿faltan los paréntesis?)" if callable(value) else ""))
+    return _texesc_text(s)
+
+
+def _fmt_items(value, depth=0):
+    """A list, tuple, dict or set: its numbers under the same rules
+    (0.30000000000000004 and np.float64(1.5) are Python's, not the reader's)."""
+    def item(v):
+        if type(v) in (list, tuple, dict, set, frozenset) and depth < 20:
+            return _fmt_items(v, depth + 1)
+        if isinstance(v, str) or v is None or isinstance(v, (bytes, type)):
+            return _texesc_text(repr(v))
+        try:
+            return _fmt(v)
+        except TypeError:  # an array, a function: as Python shows it
+            return _texesc_text(_safe_str(v))
+    if not value:
+        return _texesc_text(_safe_str(value))
+    if isinstance(value, dict):
+        return "\\{%s\\}" % ", ".join("%s: %s" % (item(k), item(v)) for k, v in value.items())
+    body = ", ".join(item(v) for v in value)
+    if isinstance(value, list):
+        return "[%s]" % body
+    if isinstance(value, tuple):
+        return "(%s%s)" % (body, "," if len(value) == 1 else "")
+    return "\\{%s\\}" % body
 
 
 # The editor's live preview evaluates \py{} expressions every half second,

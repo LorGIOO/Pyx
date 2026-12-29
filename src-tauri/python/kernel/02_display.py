@@ -476,6 +476,8 @@ def _build_pyx_module():
         sympy = sys.modules.get("sympy")
         if sympy is not None:
             try:
+                if prec is not None and getattr(obj, "is_Float", False):
+                    return _decimals(float(obj), prec)
                 if isinstance(obj, (sympy.Basic, sympy.matrices.MatrixBase)):
                     return sympy.latex(obj)
             except Exception:
@@ -485,8 +487,12 @@ def _build_pyx_module():
             try:
                 if isinstance(obj, pint.Quantity):
                     m = obj.magnitude
-                    if prec is not None and isinstance(m, (int, float)):
-                        obj = round(obj, prec)
+                    if isinstance(m, (int, float)):
+                        num = _fmt(m) if prec is None else _decimals(m, prec)
+                        units = "{:~L}".format(obj.units)
+                        return "%s\\ %s" % (num, units) if units else num
+                    if getattr(m, "ndim", 0):
+                        return "%s\\ %s" % (tex(m, prec, env), "{:~L}".format(obj.units))
                     return "{:~L}".format(obj)
             except Exception:
                 pass
@@ -496,23 +502,35 @@ def _build_pyx_module():
                 if isinstance(obj, pd.Series):
                     obj = obj.to_frame()
                 if isinstance(obj, pd.DataFrame):
-                    ff = ("%%.%df" % prec) if prec is not None else None
-                    return obj.to_latex(
-                        index=index, float_format=(lambda v: ff % v) if ff else None)
-            except Exception:
+                    # pandas writes six decimals, and 0.000000 for what is not
+                    # zero: a small number keeps its digits
+                    ff = ((lambda v: _decimals(v, prec)) if prec is not None
+                          else (lambda v: "%.6f" % v if v == 0 or abs(v) >= 1e-4 else _fmt(v)))
+                    raw, obj = obj, _tidy_columns(obj)
+                    each = getattr(obj, "map", None) or obj.applymap
+                    obj = each(_plain_text).rename(columns=_plain_text, index=_plain_text)
+                    obj = obj.rename_axis(index=_plain_text, columns=_plain_text)
+                    try:
+                        return obj.to_latex(index=index, float_format=ff)
+                    except ImportError:  # a Python without jinja2
+                        return _df_tabular(raw, index, lambda v: (
+                            _plain_text(v) if isinstance(v, str) else ff(v) if isinstance(v, float) and v == v
+                            else _df_cell(v)), _plain_text)
+            except (AttributeError, TypeError, KeyError):
                 pass
         np = sys.modules.get("numpy")
         if np is not None:
             try:
                 if isinstance(obj, np.ndarray):
                     arr = np.atleast_2d(obj)
-                    fmt = (lambda v: "%.*f" % (prec, v)) if prec is not None else str
+                    fmt = ((lambda v: _decimals(v, prec)) if prec is not None
+                           else (lambda v: _fmt(v) if isinstance(v, np.floating) and np.isfinite(v) else str(v)))
                     rows = [" & ".join(fmt(v) for v in row) for row in arr]
                     return "\\begin{%s} %s \\end{%s}" % (env, " \\\\ ".join(rows), env)
             except Exception:
                 pass
-        if prec is not None and isinstance(obj, float):
-            return "%.*f" % (prec, obj)
+        if isinstance(obj, float) or np is not None and isinstance(obj, np.floating):
+            return _decimals(obj, prec) if prec is not None else _fmt(obj)
         return str(obj)
 
     def tabletex(obj, caption=None, label=None, prec=None, index=False,

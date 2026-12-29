@@ -133,6 +133,28 @@ describe.skipIf(!python)('archivos vinculados: dependencias, ámbitos y tablas',
     expect(v['tex(arr, prec=1)'].value).toContain('12.3');
   });
 
+  it('una lista, un diccionario y tex() escriben los números sin ruido, y un objeto sin texto avisa', async () => {
+    await send({ code: 'def area(b): return b\nclass Viga: pass\nviga = Viga()', reset: true });
+    const v = await evals(['[0.1 + 0.2, "a", (1 / 4,)]', '{"L": 0.1 * 3}', 'tex(0.1 + 0.2)', 'tex(-0.001, prec=2)', '[]', 'area', 'viga', '[float("nan")]']);
+    expect(Object.values(v).slice(0, 5).map((x) => x.value)).toEqual(["[0.3, 'a', (0.25,)]", "\\{'L': 0.3\\}", '0.3', '0.00', '[]']);
+    expect(v.area).toMatchObject({ ok: false, value: expect.stringContaining('paréntesis') });
+    expect(v.viga.ok).toBe(false);
+    expect(v['[float("nan")]'].ok).toBe(false);
+  });
+
+  it.skipIf(!hasPandas)('las tablas de pandas: fechas sin hora, float32, textos con % o _ y números pequeños', async () => {
+    await send({ code: 'import pandas as pd\nimport numpy as np\ndf = pd.DataFrame({"q_k": np.array([0.1, 1e-7], dtype="float32"), "t": ["50% a_b", "$x_1$"], "d": pd.to_datetime(["2025-01-02", None])})\nl = [np.float64(1.5), np.float32(0.1)]', reset: true });
+    const v = await evals(['df', 'tex(df)', 'l', 'tex(np.array([[0.1 + 0.2, 2.0]]))']);
+    for (const k of ['df', 'tex(df)']) {
+      expect(v[k].value).toContain('q\\_k & t & d');
+      expect(v[k].value).toMatch(/0\.10* & 50\\% a\\_b & 2025-01-02 \\\\/);
+      expect(v[k].value).toContain('0.0000001');
+    }
+    expect(v['tex(df)'].value).toContain('$x_1$');
+    expect(v.l.value).toBe('[1.5, 0.1]');
+    expect(v['tex(np.array([[0.1 + 0.2, 2.0]]))'].value).toBe('\\begin{bmatrix} 0.3 & 2 \\end{bmatrix}');
+  });
+
   it('tras editar el cuaderno se recupera todo lo de la última ejecución (solo se ejecuta lo cambiado)', async () => {
     const nb = join(base, 'calculo.ipynb');
     const cells = ['import math\nL = 12.0', 'def area(b):\n    return b * L', 'A = area(3)'];

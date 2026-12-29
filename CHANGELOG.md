@@ -57,6 +57,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
     código conservan su color y un bloque largo se parte entre páginas.
   - *Idioma*: con `\setdefaultlanguage` o `main=spanish` el documento salía en
     inglés y Word subrayaba todo el texto.
+- **Números con ruido en `\py{}`**: una lista o un diccionario salía como lo
+  escribe Python (`0.30000000000000004`, `np.float64(1.5)`), y `tex()` hacía lo
+  mismo con números, matrices y magnitudes con unidades. Ahora siguen la misma
+  regla que un número suelto. `tex(…, prec=2)` respeta los decimales también con
+  `numpy.float32`, `sympy` y `pint`, y no escribe `-0.00`.
+- **Tablas de pandas**: las fechas sin hora salen sin `00:00:00`; un `%`, `_` o
+  `&` en un texto o en un título ya no rompe la tabla con `tabletex`; un número
+  muy pequeño ya no sale como `0.000000`; y `tabletex` funciona aunque falte
+  `jinja2` en ese Python.
+- **`\py{funcion}` sin paréntesis** (o un objeto sin texto propio) avisa en
+  *Problemas* en vez de escribir `<function … at 0x7f…>` en el PDF.
 
 ## [2.9.0] — 2026-12-23
 

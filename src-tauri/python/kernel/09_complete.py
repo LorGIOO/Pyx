@@ -273,6 +273,7 @@ def _run_request(req):
         # Watched names the cell left exactly as they were (early cutoff).
         "unchanged": [n for n in watch if n in before and n in NS and _same_value(before[n], NS[n])],
         "immutable": _immutable_names() if req.get("watch") is not None else None,
+        "facts": _object_facts() if req.get("watch") is not None else None,
     }
 
 

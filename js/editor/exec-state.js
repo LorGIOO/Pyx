@@ -13,13 +13,16 @@
 // Anything we cannot describe — a crashed or replaced kernel, a run in an
 // unknown folder — makes the state unknown, and an unknown namespace is never
 // reused: the next run starts from a clean one.
+// And what it knows of the objects themselves (which names share one…), that
+// no reading of the code can tell: a run is checked against it afterwards
+// (`settle`), and one that turns out wrong is done again from scratch.
 //
 // WHAT A CELL READ. Code is not all a cell depends on: `pd.read_excel(...)`
 // returns different numbers the moment the spreadsheet changes. The kernel
 // reports the files each cell opened, with {mtime, size}; the caller checks
 // them before trusting a cell it would otherwise skip.
 
-import { planRun } from './dep-plan.js';
+import { planRun, planHeld } from './dep-plan.js';
 
 export function createExecState() {
   let known = true;
@@ -27,12 +30,16 @@ export function createExecState() {
   let history = [];
   let ran = new Map();
   let immutable = new Set();
+  let facts = {};      // the kernel's _object_facts
+  let order = [];      // the cells' keys, in the order the namespace reflects
+  let doubtful = false; // the next compile must start from scratch
+  let planned = null;  // the last plan, for settle()
 
   // How many times the namespace was emptied or lost: what was put in it
   // before (a notebook's restored values) is only there within one epoch.
   let epoch = 0;
 
-  const clear = () => { history = []; ran = new Map(); immutable = new Set(); epoch++; };
+  const clear = () => { history = []; ran = new Map(); immutable = new Set(); facts = {}; order = []; doubtful = false; epoch++; };
 
   return {
     get epoch() { return epoch; },
@@ -78,8 +85,36 @@ export function createExecState() {
      *  exact rule must still see that they ran. */
     drop(keys) { for (const k of keys) ran.delete(k); },
 
-    /** The kernel's latest list of names bound to immutable values. */
-    setImmutable(names) { if (Array.isArray(names)) immutable = new Set(names); },
+    /** What the kernel says of the values, after a cell ran. */
+    setFacts(res) {
+      if (Array.isArray(res.immutable)) immutable = new Set(res.immutable);
+      if (res.facts) facts = res.facts;
+    },
+    get facts() { return facts; },
+
+    /** The namespace was changed by something that is not a cell. */
+    doubt() { doubtful = true; },
+
+    /**
+     * After running a plan: check it against what the kernel knows now of
+     * the objects, and put the ledger up to date with it.
+     * @returns {boolean} false: the namespace is not what a full run would
+     *   leave, and the next compile starts from scratch
+     */
+    settle(out) {
+      const { program, plan, args } = planned || {};
+      planned = null;
+      if (!program || !known) return true;
+      const late = planRun({ ...args, immutable, facts });
+      // A run from an empty namespace is a full run, whatever was known.
+      if (args.ran.size && !planHeld(plan, late, out)) { doubtful = true; return false; }
+      program.forEach((c, i) => {
+        const r = ran.get(c.key);
+        if (r && (r.hash === c.hash || r.hash === null)) r.D = late.effects[i].D;
+      });
+      if (!args.interactive) order = program.map((c) => c.key);
+      return true;
+    },
 
     /**
      * What to run for `program` ([{key, hash, info}], run order).
@@ -90,7 +125,11 @@ export function createExecState() {
         const effects = planRun({ program, ran: new Map(), history: [], immutable: [] }).effects;
         return { mode: 'full', run: program.map((_, i) => i), forget: [], reason: known ? 'otra carpeta' : 'estado desconocido', effects };
       }
-      return planRun({ program, ran, history, forced, immutable, interactive, owned });
+      const args = { program, ran: new Map([...ran].map(([k, r]) => [k, { ...r }])), history: [...history], order, forced, interactive, owned };
+      let plan = planRun({ ...args, immutable, facts });
+      if (doubtful && !interactive) plan = { mode: 'full', run: program.map((_, i) => i), forget: [], reason: 'valores modificados fuera de su celda', effects: plan.effects };
+      planned = { program, plan, args };
+      return plan;
     },
 
     /** The data files the given cells read, as [{key, path, mtime, size}]. */

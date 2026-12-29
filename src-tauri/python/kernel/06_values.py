@@ -25,6 +25,7 @@ def _reset_session(cwd):
     _UNDERS[:] = ["", "", ""]
     _MAGICS_ACTIVE.clear()
     _LAST_SHOWN[0] = None
+    _forget_facts()
     NS.clear()
     # What linked files and cells gave each name at their place belongs to
     # the session that is ending.
@@ -131,6 +132,7 @@ def _evals(req):
     """\\py{...} values. One bad expression never costs the others — not even
     a SystemExit or an exception whose message cannot be printed."""
     results = {}
+    impure = False
     scopes = req.get("scopes") or {}
     pure = bool(req.get("pure"))
     interrupted = False
@@ -146,6 +148,7 @@ def _evals(req):
                 results[expr] = {"ok": False, "skipped": True,
                                  "value": "se calcula al compilar (la expresión modifica datos)"}
                 continue
+            impure = impure or not _preview_safe(expr, _PREVIEW_HARMLESS)
             try:
                 code, g = _scoped(expr, scopes)
                 try:
@@ -179,7 +182,8 @@ def _evals(req):
     finally:
         _STDOUT.point_to(_BG_OUT)
         _STDERR.point_to(_BG_ERR)
-    return results
+    # impure: evaluating them again would give something else.
+    return {"evals": results, "impure": impure}
 
 
 def _lint(cells):
@@ -211,14 +215,43 @@ def _lint(cells):
 #     modified by it, so that call does not make the cell a writer of the int;
 #   * which names a cell left with the SAME value ("early cutoff"): re-running
 #     `g = 9.81` gives 9.81 again, and nothing that reads g has to run.
+#   * what the objects are: which names share one (`m = lst`: appending to m
+#     changes lst), which change by being read (an iterator, a function that
+#     keeps a list between calls) and which package they come from.
+# All of it since the reset: a name that was once a list may have been
+# modified while it was one.
 _IMMUTABLE_TYPES = (int, float, complex, bool, str, bytes, type(None), range,
-                    frozenset, types.FunctionType, types.BuiltinFunctionType)
+                    type(Ellipsis))
+_WERE_MUTABLE = set()
+_SHARED = set()   # frozensets of names that held the same object
+_LIVE = set()
+_TYPES = {}       # name -> packages of the objects it held
+
+
+def _function_state(f):
+    """The values a function carries with it from call to call."""
+    if isinstance(f, (types.MethodType, types.BuiltinFunctionType)):
+        s = f.__self__
+        return () if s is None or isinstance(s, types.ModuleType) else (s,)
+    cells = []
+    for c in f.__closure__ or ():
+        try:
+            cells.append(c.cell_contents)
+        except ValueError:
+            pass  # not assigned yet
+    return (*cells, *(f.__defaults__ or ()), *(f.__kwdefaults__ or {}).values(),
+            *f.__dict__.values())
+
+
+_FUNCTIONS = (types.FunctionType, types.BuiltinFunctionType, types.MethodType)
 
 
 def _is_immutable(v, depth=0):
     if isinstance(v, _IMMUTABLE_TYPES):
         return True
-    if isinstance(v, tuple):
+    if isinstance(v, _FUNCTIONS):
+        return depth < 3 and all(_is_immutable(x, depth + 1) for x in _function_state(v))
+    if isinstance(v, (tuple, frozenset)):
         return depth < 3 and len(v) <= 64 and all(_is_immutable(x, depth + 1) for x in v)
     t = type(v)
     mod = getattr(t, "__module__", "") or ""
@@ -240,7 +273,9 @@ def _immutable_names():
             if k.startswith("_") or isinstance(v, types.ModuleType):
                 continue
             try:
-                if _is_immutable(v):
+                if not _is_immutable(v):
+                    _WERE_MUTABLE.add(k)
+                elif k not in _WERE_MUTABLE:
                     out.append(k)
             except Exception:
                 pass
@@ -249,6 +284,117 @@ def _immutable_names():
     except Exception:
         pass
     return out
+
+
+_FACT_NODES = 5000  # values looked at per name, at most
+_FACT_ITEMS = 500   # and per container
+
+
+def _parts(root):
+    """The modifiable objects reachable from a value: (ids, ids of those only a
+    library's object points to, their packages).
+    Bounded. A library's object is looked at from outside, plus what its own
+    attributes point to (an Axes and its Figure): two pandas tables or two
+    pint quantities do not change each other."""
+    from itertools import islice
+    np_mod = sys.modules.get("numpy")
+    ndarray = np_mod.ndarray if np_mod is not None else ()
+    ids, inside, tops, seen, looked = set(), set(), set(), set(), 0
+    todo = [(root, False)]
+    while todo and looked < _FACT_NODES:
+        looked += 1
+        v, inner = todo.pop()
+        if id(v) in seen or isinstance(v, types.ModuleType) or _is_immutable(v):
+            continue
+        seen.add(id(v))
+        t = type(v)
+        kids, lib = (), inner
+        if isinstance(v, _FUNCTIONS):
+            kids = _function_state(v)
+        elif isinstance(v, dict):
+            kids = islice(v.values(), _FACT_ITEMS)
+        elif isinstance(v, (list, tuple, set, frozenset)) or t.__name__ == "deque":
+            kids = islice(v, _FACT_ITEMS)
+        elif isinstance(v, ndarray):
+            while isinstance(v.base, ndarray):
+                v = v.base  # a view modifies the array it looks at
+            if v.base is not None:
+                (inside if inner else ids).add(id(v.base))
+            if v.dtype.hasobject:
+                kids = islice(v.flat, _FACT_ITEMS)
+        elif isinstance(v, type):
+            if _library_module(v.__module__):
+                continue
+            kids = [x for x in vars(v).values() if not isinstance(x, _FUNCTIONS)]
+        else:
+            top = (t.__module__ or "").split(".")[0]
+            own = not _library_module(t.__module__)
+            if top != "builtins" and not inner:
+                tops.add(top)
+            if own:
+                kids = [t]  # what the class itself holds is every instance's
+            lib = lib or not own
+            if (own or not inner) and top not in _LEAF_LIBS:
+                kids = [*kids, *getattr(v, "__dict__", {}).values()]
+                if own:
+                    kids += [getattr(v, s, None) for c in t.__mro__
+                             for s in ((c.__dict__.get("__slots__") or ()) if not isinstance(
+                                 c.__dict__.get("__slots__"), str) else (c.__dict__["__slots__"],))]
+            elif top == "pandas" and not _PANDAS_COPIES():
+                kids = getattr(getattr(v, "_mgr", None), "arrays", ())
+        if not isinstance(v, (tuple, frozenset)):
+            (inside if inner else ids).add(id(v))
+        todo.extend((k, lib) for k in kids)
+    return ids, inside, tops
+
+
+# Their objects are looked at from outside only.
+_LEAF_LIBS = frozenset({"pandas", "sympy", "pint", "forallpeople", "polars", "pyarrow",
+                        "_io", "logging", "threading", "_thread", "weakref"})
+
+
+def _PANDAS_COPIES():
+    """pandas 3: a column taken from a table is a copy as soon as it changes."""
+    try:
+        return int(sys.modules["pandas"].__version__.split(".")[0]) >= 3
+    except Exception:
+        return False
+
+
+_SHELL_NAMES = frozenset({"In", "Out", "exit", "quit", "get_ipython", "display", "open"})  # IPython's own
+
+
+def _object_facts():
+    owners, inner_owners = {}, {}
+    for k, v in list(NS.items()):
+        if k.startswith("_") or k in _SHELL_NAMES or isinstance(v, types.ModuleType):
+            continue
+        try:
+            if _is_immutable(v):
+                continue
+            ids, inside, tops = _parts(v)
+            if (isinstance(v, _FUNCTIONS) or hasattr(type(v), "__next__")
+                    or (hasattr(type(v), "__call__") and not isinstance(v, type)
+                        and not _library_module(type(v).__module__))):
+                _LIVE.add(k)
+            if tops:
+                _TYPES[k] = sorted(tops.union(_TYPES.get(k, ())))
+        except Exception:
+            continue
+        for i in ids:
+            owners.setdefault(i, []).append(k)
+        for i in inside:
+            inner_owners.setdefault(i, []).append(k)
+    # What only libraries point to (a default they all share) is theirs.
+    for i, names in owners.items():
+        names += inner_owners.get(i, ())
+    _SHARED.update(frozenset(names) for names in owners.values() if len(set(names)) > 1)
+    return {"aliases": [sorted(g) for g in _SHARED], "live": sorted(_LIVE), "types": _TYPES}
+
+
+def _forget_facts():
+    for s in (_WERE_MUTABLE, _SHARED, _LIVE, _TYPES):
+        s.clear()
 
 
 def _same_value(a, b):

@@ -9,7 +9,7 @@ import { execCellFor } from '../editor/cells.js';
 import { cellKey } from '../editor/cell-parse.js';
 import { docIdOf } from '../editor/doc-id.js';
 import {
-  runCellCode, evalExpressions, withKernelLock, nsReads, nsPlan, nsMarkStale, nsDrop,
+  runCellCode, evalExpressions, withKernelLock, nsReads, nsPlan, nsSettle, nsMarkStale, nsDrop,
   HANDCALCS_MAGIC, cachedRender, renderKnown, takeRestartReason,
   execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry,
   saveNotebookValues, notebookNote, nsHasRun, captureScope, scopeCurrent, takeLinkProblems,
@@ -22,6 +22,14 @@ import { documentReads, documentDefs } from '../editor/notebooks.js';
 import { findPyExprs, collectPyIfConds, pyifKey, baseName } from './latex-bridge.js';
 import { C } from './compile-state.js';
 import { beat } from './compile-control.js';
+
+/** Of these cells, the ones that read a file that has changed since. */
+async function changedReads(keys) {
+  const deps = nsReads(keys);
+  if (!deps.length) return [];
+  const st = await fileStamps(deps.map((d) => d.path));
+  return deps.filter((d, i) => !st[i] || st[i].mtime !== d.mtime || st[i].size !== d.size).map((d) => d.key);
+}
 
 /**
  * @param files     the project's tree (gatherTree); each file gets its `tagged`
@@ -183,16 +191,10 @@ export async function runProjectPython({ files, rootPath, cwd, pythonOnly, fresh
         // A cell is only "already run" if what it READ is still the same: a
         // spreadsheet or CSV edited since gives different numbers with the
         // same code. That cell runs again, with what depends on it.
-        const deps = nsReads(program.filter((_, i) => !mustRun(i)).map((p) => p.key));
-        if (deps.length) {
-          try {
-            const st = await fileStamps(deps.map((d) => d.path));
-            st.forEach((x, i) => {
-              if (!x || x.mtime !== deps[i].mtime || x.size !== deps[i].size) forced.push(deps[i].key);
-            });
-          } catch (_) {
-            plan = null;
-          }
+        try {
+          forced.push(...await changedReads(program.filter((_, i) => !mustRun(i)).map((p) => p.key)));
+        } catch (_) {
+          plan = null;
         }
         // An entry whose copy of what it gave a name is missing (a \py{}
         // between two definers needs it): run it once more to keep it.
@@ -207,7 +209,7 @@ export async function runProjectPython({ files, rootPath, cwd, pythonOnly, fresh
         plan = nsPlan(program, { dir: cwd });
         fromScratch = true;
       }
-      const out = await executePlan(plan, {
+      const execute = () => executePlan(plan, {
         stop: () => C.cancelRequested, // "Detener": not one more cell
         forget: forgetNames,
         dropped: nsDrop,
@@ -260,6 +262,21 @@ export async function runProjectPython({ files, rootPath, cwd, pythonOnly, fresh
           return res;
         },
       });
+      let out = await execute();
+      // A cell that ran may have written a file another one reads: a full run
+      // would have read the new one. (A bound, for cells that write what an
+      // earlier one reads.)
+      for (let pass = 0; out.ran.length && pass < 4 && !C.cancelRequested; pass++) {
+        if (!nsSettle(out) && out.ok) return runTree(true);
+        if (!out.ok) break;
+        const done = new Set(out.ran);
+        const first = Math.min(...done);
+        const forced = await changedReads(program.filter((_, i) => i > first && !done.has(i)).map((p) => p.key));
+        if (!forced.length) break;
+        plan = nsPlan(program, { dir: cwd, forced });
+        if (plan.mode === 'full') return runTree(true);
+        out = await execute();
+      }
       // Everything a failed cell feeds would run against a namespace we can
       // no longer describe: it stops there, and what did not run is marked
       // outdated so the next compile runs it.

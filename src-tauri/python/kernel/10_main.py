@@ -142,7 +142,7 @@ def handle(req):
     if "prewarm" in req:
         return {"id": req.get("id"), "ok": True, "prewarm": _prewarm(req.get("prewarm") or [])}
     if "evals" in req:
-        return {"id": req.get("id"), "ok": True, "evals": _evals(req)}
+        return {"id": req.get("id"), "ok": True, **_evals(req)}
     if "lint" in req:
         return {"id": req.get("id"), "ok": True, "lint": _lint(req.get("lint"))}
     if "forget" in req:

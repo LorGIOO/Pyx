@@ -2,6 +2,21 @@
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Sin publicar]
+
+### Corregido
+
+- **Números viejos en el PDF al cambiar una celda**: Pyx solo vuelve a ejecutar
+  las celdas a las que llega un cambio, y en algunos documentos se saltaba
+  alguna. Pasaba cuando dos variables son la misma lista, tabla u objeto
+  (`m = lista`, `for v in vigas: v.L = 5`), con métodos propios como `solve` o
+  `apply`, con iteradores y funciones que recuerdan, al cambiar una opción de
+  una librería (`handcalcs.set_option`, `plt.rcParams`, `pd.set_option`,
+  `np.set_printoptions`, la precisión de `decimal`), cuando una celda lee un
+  archivo que escribe otra, al cambiar celdas de sitio y con un `\py{}` que
+  modifica datos (`\py{lista.pop()}`). El valor anterior se quedaba hasta
+  *Recompilar desde cero*.
+
 ## [2.9.0] — 2026-12-23
 
 ### Añadido

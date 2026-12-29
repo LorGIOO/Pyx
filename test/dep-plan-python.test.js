@@ -9,8 +9,12 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
+import { statSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { analyzePython } from '../js/editor/py-deps.js';
 import { planRun, executePlan, setStarNames, unknownStarModules } from '../js/editor/dep-plan.js';
+import { createExecState } from '../js/editor/exec-state.js';
 import { KERNEL, python } from './kernel-file.js';
 
 // Small deterministic PRNG so a failure can be reproduced from its seed.
@@ -179,4 +183,95 @@ describe.skipIf(!python)('dependency graph vs. a full run, in the real kernel', 
     // everything above is untouched, otherwise everything).
     expect(executed).toBeLessThan(old * 0.85);
   }, 120000);
+});
+
+/* What only the running objects tell: names that share a list, iterators,
+   functions that remember, options of a library, files one cell writes and
+   another reads. Each document is compiled, one cell is changed, and it is
+   compiled again the way run-python.js does it; the result must be the one a
+   run from scratch gives. All of these once printed the OLD number. */
+const V = 'class V:\n    T = 1\n    def __init__(s):\n        s.L = 1; s.q = []\n    def apply(s, k):\n        s.L += k';
+const OBJECTS = {
+  'two names, one list': [['l = [1]', 'm = l', 'm.append(2)', 'x = sum(l)'], 2, 'm.append(5)', 'x'],
+  'a name that becomes another list': [['l = [1]', 'm = [7]', 'm.append(2)', 'x = sum(l)'], 1, 'm = l', 'x'],
+  'the change is removed': [['l = [1]', 'm = l', 'm.append(2)', 'x = sum(l)'], 2, 'pass', 'x'],
+  'a list inside a dict': [['d = {"a": {"q": 1}}', 'a = d["a"]', 'a["q"] = 2', 'x = d["a"]["q"]'], 2, 'a["q"] = 7', 'x'],
+  'the variable of a loop': [['l = [[1], [2]]', 'for q in l:\n    q.append(3)', 'x = sum(map(sum, l))'], 1, 'for q in l:\n    q.append(8)', 'x'],
+  'a loop inside a function': [[`${V}\nvs = [V(), V()]`, 'def load(k):\n    for v in vs:\n        v.L += k', 'load(3)', 'x = vs[0].L'], 2, 'load(4)', 'x'],
+  'a comprehension': [['l = [[1], [2]]', '_z = [q.append(3) for q in l]', 'x = sum(map(sum, l))'], 1, '_z = [q.append(7) for q in l]', 'x'],
+  'an attribute of an object': [[`${V}\nv = V()`, 'q = v.q', 'q.append(4)', 'x = sum(v.q)'], 2, 'q.append(9)', 'x'],
+  'a method named like a harmless one': [[`${V}\nv = V()`, 'v.apply(10)', 'x = v.L'], 1, 'v.apply(20)', 'x'],
+  'an attribute of the class': [[V, 'V.T = 2', 'v = V()', 'x = v.T'], 1, 'V.T = 3', 'x'],
+  'a method kept in a name': [['l = []', 'add = l.append', 'add(3)', 'x = sum(l)'], 2, 'add(4)', 'x'],
+  'a function with a memory': [['def f(k, seen=[]):\n    seen.append(k)\n    return sum(seen)', 'a = f(1)', 'x = f(2)'], 1, 'a = f(4)', 'x'],
+  'a closure with a memory': [['def mk():\n    st = []\n    def add(k):\n        st.append(k)\n        return sum(st)\n    return add\nadd = mk()', 'a = add(1)', 'x = add(2)'], 1, 'a = add(4)', 'x'],
+  'an iterator read twice': [['g = (i for i in range(10))', 'a = list(g)', 'x = len(list(g))'], 1, 'a = 0', 'x'],
+  'cells that change places': [['a = 1', 'a = 2', 'x = a'], 'swap', '', 'x'],
+  'a file another cell writes': [['open("datos.txt", "w").write("1")', 'x = int(open("datos.txt").read())'], 0, 'open("datos.txt", "w").write("22")', 'x'],
+  'the working precision': [['import decimal\nfrom decimal import Decimal as D', 'decimal.getcontext().prec = 5', 'x = str(D(1) / D(3))'], 1, 'decimal.getcontext().prec = 9', 'x'],
+  'an environment variable': [['import os', 'os.environ["PYX_T"] = "1"', 'from os import getenv\nx = getenv("PYX_T")'], 1, 'os.environ["PYX_T"] = "2"', 'x'],
+};
+
+describe.skipIf(!python)('objects shared between cells, in the real kernel', () => {
+  let k;
+  beforeAll(() => { k = startKernel(); });
+  afterAll(() => k && k.close());
+  const dir = mkdtempSync(join(tmpdir(), 'pyx-objects-'));
+  const send = (req) => k.send({ cwd: dir, ...req });
+
+  /** A compile's Python half (run-python.js), on the ledger `ns`. */
+  async function compile(ns, cells, fresh = false) {
+    const program = cells.map((c) => ({ key: c.key, hash: c.code, info: analyzePython(c.code) }));
+    let plan = fresh ? null : ns.plan(program, { dir });
+    if (!plan || plan.mode === 'full') {
+      await send({ code: '', reset: true });
+      ns.reset(dir);
+      plan = ns.plan(program, { dir });
+    }
+    for (;;) {
+      const out = await executePlan(plan, {
+        forget: (names) => send({ forget: names }),
+        dropped: (keys) => ns.drop(keys),
+        run: async (i, watch) => {
+          const res = await send({ code: cells[i].code, watch });
+          ns.setFacts(res);
+          if (res.ok) ns.record(cells[i].key, cells[i].code, dir, res.reads, plan.effects[i].D);
+          else ns.fail(cells[i].key, plan.effects[i].D);
+          return res;
+        },
+      });
+      if (!ns.settle(out) && out.ok) return compile(ns, cells, true);
+      const forced = ns.reads(program.filter((_, i) => !out.ran.includes(i)).map((p) => p.key))
+        .filter((r) => Math.floor(statSync(r.path).mtimeMs) !== r.mtime || statSync(r.path).size !== r.size).map((r) => r.key);
+      if (!out.ok || !out.ran.length || !forced.length) return out;
+      plan = ns.plan(program, { dir, forced });
+    }
+  }
+  const value = async (x) => (await send({ evals: [x] })).evals[x].value;
+
+  it.each(Object.entries(OBJECTS))('%s', async (_, [codes, at, now, x]) => {
+    const before = codes.map((code, i) => ({ key: `k${i}`, code }));
+    const after = at === 'swap' ? [before[1], before[0], ...before.slice(2)]
+      : before.map((c, i) => (i === at ? { ...c, code: now } : c));
+    await compile(createExecState(), after, true);
+    const want = await value(x);
+    const ns = createExecState();
+    await compile(ns, before, true);
+    expect(await value(x)).not.toBe(want);
+    await compile(ns, after);
+    expect(await value(x)).toBe(want);
+  }, 20000);
+
+  it('a library option runs everything again only when it changes', async () => {
+    const cells = ['import decimal\nn = 1', 'decimal.getcontext().prec = 5', 'a = n + 1', 'b = 7'].map((code, i) => ({ key: `k${i}`, code }));
+    const ns = createExecState();
+    await compile(ns, cells, true);
+    expect((await compile(ns, cells.with(3, { key: 'k3', code: 'b = 8' }))).ran).toEqual([3]);
+  });
+
+  it('a \\py{} that changes a value says so', async () => {
+    await send({ code: 'l = [1, 2]', reset: true });
+    expect((await send({ evals: ['len(l)', 'df[["a"]].rename(columns={"a": "b"})'] })).impure).toBe(false);
+    expect((await send({ evals: ['l.pop()'] })).impure).toBe(true);
+  });
 });

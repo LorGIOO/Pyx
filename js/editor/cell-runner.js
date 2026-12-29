@@ -79,6 +79,9 @@ export const nsDrop = (keys) => ns.drop(keys);
 export const nsReads = (keys) => ns.reads(keys);
 /** Names bound to immutable values, as the kernel last reported them. */
 export const nsImmutable = () => ns.state().immutable;
+export const nsFacts = () => ns.facts;
+/** After executePlan: false when the run must be done again from scratch. */
+export const nsSettle = (out) => ns.settle(out);
 /** What to run for a program ([{key, hash, info}]). */
 export const nsPlan = (program, opts) => ns.plan(program, opts);
 
@@ -308,7 +311,7 @@ export async function runCellCode(code, { cwd, reset, watch } = {}) {
       else res = { ...res, restarted: true };
     }
     if (reset) nsReset(cwd);
-    if (res && Array.isArray(res.immutable)) ns.setImmutable(res.immutable);
+    if (res) ns.setFacts(res);
     state.kernelStatus = res.ok ? 'ready' : 'error';
     return res;
   } catch (e) {
@@ -349,6 +352,7 @@ export async function evalExpressions(exprs, { cwd, silent, scopes } = {}) {
     if (!silent) state.kernelStatus = 'busy';
     const res = await kernelExec({ id: K.reqId++, evals: exprs, cwd, pure: !!silent, scopes: scopes || {} });
     if (!silent) state.kernelStatus = 'ready';
+    if (res.impure) ns.doubt(); // \py{lst.pop()}: the next compile would pop another
     return res.evals || {};
   } catch (e) {
     if (!silent) state.kernelStatus = 'error';

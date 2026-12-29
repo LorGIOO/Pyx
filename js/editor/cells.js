@@ -32,7 +32,7 @@ import { dirOf } from '../core/paths.js';
 import { randomId } from '../core/hash.js';
 import { docIdOf } from './doc-id.js';
 import { CELL_OPEN, cellKey, parseCells, cellAtLine } from './cell-parse.js';
-import { nsIsStale, nsImmutable, execKey } from './cell-runner.js';
+import { nsIsStale, nsImmutable, nsFacts, execKey } from './cell-runner.js';
 import { analyzePython } from './py-deps.js';
 import { downstreamOf } from './dep-plan.js';
 import { getOutput, gcDoc } from './cell-outputs.js';
@@ -264,7 +264,7 @@ function upstreamStale(cells, docId) {
     else if (o && !o.running && o.ok !== false && nsIsStale(execKey(path, docId, c))) out.add(i);
   });
   if (changed.size) {
-    for (const i of downstreamOf(cells.map((c) => analyzePython(c.code)), changed, nsImmutable())) out.add(i);
+    for (const i of downstreamOf(cells.map((c) => analyzePython(c.code)), changed, nsImmutable(), nsFacts())) out.add(i);
   }
   return out;
 }

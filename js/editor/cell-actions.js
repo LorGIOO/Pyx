@@ -6,7 +6,7 @@ import { findPyExprs, collectPyIfConds } from '../compile/latex-bridge.js';
 import { randomId } from '../core/hash.js';
 import { docIdOf } from './doc-id.js';
 import { CELL_OPEN, CELL_CLOSE, cellKey, parseCells, cellAtLine } from './cell-parse.js';
-import { runCellCode, withKernelLock, recordRender, takeRestartReason, nsRecord, nsFail, nsMarkStale, nsDrop, nsPlan, execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry, saveNotebookValues, nsHasRun } from './cell-runner.js';
+import { runCellCode, withKernelLock, recordRender, takeRestartReason, nsRecord, nsFail, nsMarkStale, nsDrop, nsPlan, nsSettle, execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry, saveNotebookValues, nsHasRun } from './cell-runner.js';
 import { executePlan } from './dep-plan.js';
 import { general } from '../solid/stores/settingsStore.js';
 import { broadcastCellRefresh } from './setup.js';
@@ -225,6 +225,7 @@ async function runOne(view, cell) {
         // It needed a fresher input than the namespace had: its own result
         // is not reproducible until the cells above run again.
         if (plan.run.some((i) => i < me)) nsMarkStale([entries[me].key]);
+        nsSettle({ ran: [me], skipped: [], notRun: plan.run.filter((i) => i !== me) });
         broadcastCellRefresh();
       }
       reportNotebookProblem(docId, target, null, nbErrors);
@@ -242,6 +243,7 @@ async function runOne(view, cell) {
       },
     });
     if (!out.ok) { nsMarkStale(out.notRun.map((i) => entries[i].key)); broadcastCellRefresh(); }
+    nsSettle(out);
     await saveRanNotebooks(prog, cwd);
     reportNotebookProblem(docId, target, nbFail, nbErrors);
   });
@@ -299,6 +301,7 @@ async function runRange(view, from, to) {
     await ensureStarNames(program, cwd);
     const plan = nsPlan(program, { dir: cwd, forced: keys, interactive: true, owned });
     let last = null;
+    const ran = [];
     for (let i = start; i < end; i++) {
       const res = await runEntry(docId, entries[i], cwd, { key: entries[i].key, D: plan.effects[i].D }, prog);
       if (!entries[i].notebook) last = entries[i].cell;
@@ -311,9 +314,16 @@ async function runRange(view, from, to) {
         }
         break;
       }
+      ran.push(i);
       if (res && res.render && !entries[i].notebook) render = true;
     }
-    if (plan.mode === 'graph') nsMarkStale(plan.run.filter((i) => i >= end).map((i) => entries[i].key));
+    if (plan.mode === 'graph') {
+      const notRun = plan.run.filter((i) => i >= end);
+      nsMarkStale(notRun.map((i) => entries[i].key));
+      // A list one of these cells appends to, and the cell that creates it
+      // above the range: the next compile starts from scratch.
+      nsSettle({ ran, skipped: [], notRun: [...notRun, ...plan.run.filter((i) => i > (ran.at(-1) ?? -1) && i < end)] });
+    }
     await saveRanNotebooks(prog, cwd);
   });
   broadcastCellRefresh();
@@ -510,6 +520,7 @@ async function runAllCellsHeld(view, { force = false, cwd } = {}) {
     },
   });
   if (!out.ok) nsMarkStale(out.notRun.map((i) => entries[i].key));
+  if (!nsSettle(out) && out.ok) return runAllCellsHeld(view, { force: true, cwd: dir });
   await saveRanNotebooks(prog, dir);
   if (nbFail || nbErrors.length) {
     // On the first cell of the document the problem kept from running.

@@ -57,7 +57,16 @@ random secrets hashlib base64 struct enum dataclasses typing warnings pprint tab
 openpyxl xlrd sklearn statsmodels networkx shapely mpmath control sectionproperties pyx
 latexify efficalc`.split(/\s+/));
 const LIB_MUTATORS = new Set(['shuffle', 'copyto', 'put', 'place', 'putmask', 'fill_diagonal',
-  'heapify', 'heappush', 'heappop', 'heapreplace', 'heappushpop', 'insort', 'insort_left', 'insort_right']);
+  'at', 'heapify', 'heappush', 'heappop', 'heapreplace', 'heappushpop', 'insort', 'insort_left', 'insort_right']);
+
+// Calls that set an option of a library: what they change is in no variable.
+const CONFIG_CALL = /^(set$|set_|seterr|setlocale$|setcontext$|setrecursionlimit$|reset_|rc$|rcdefaults$|use$|simplefilter$|filterwarnings$|init_|enable|disable|register|switch_backend$|environment$|chdir$|putenv$|basicConfig$)/;
+const CONFIG_OBJECTS = new Set(['rcParams', 'environ', 'options', 'templates']);
+// Calls that draw from numpy's (or random's) global generator without saying so.
+const RNG_CALLS = new Set(['rvs', 'sample', 'train_test_split', 'differential_evolution', 'dual_annealing', 'basinhopping', 'fit_predict']);
+// Methods that change what they are called on, also at the end of a chain
+// with calls in it (`d.get('k').append(1)`).
+const MUTATORS = new Set(['append', 'extend', 'insert', 'remove', 'pop', 'popitem', 'clear', 'update', 'add', 'discard', 'sort', 'reverse', 'fill', 'setdefault']);
 
 // Methods that never modify the object they are called on. Anything else on
 // a mutable value counts as a modification.
@@ -119,43 +128,85 @@ const topPackage = (mod) => String(mod || '').replace(/^\.+/, '').split('.')[0];
 /**
  * The program-wide facts that decide what a call does.
  * @param {import('./py-deps.js').CellInfo[]} infos
- * @param {Iterable<string>} immutable names whose current value is immutable (from the kernel)
+ * @param {Iterable<string>} immutable names whose value has always been immutable (from the kernel)
+ * @param {{aliases?:string[][], live?:string[], types?:Record<string,string[]>}} facts
+ *   what only the running objects tell: names that share one, names that
+ *   change by being read (an iterator, a function that remembers) and the
+ *   packages the objects come from
  */
-function buildContext(infos, immutable = []) {
+function buildContext(infos, immutable = [], facts = {}) {
   const imports = new Map();
   const assigned = new Set();
   const fns = new Map();
+  const methods = new Set(); // of the document's own classes: `solve` may well modify
   for (const info of infos) {
+    for (const m of info.stars || []) for (const n of starNames.get(m) || []) if (!imports.has(n)) imports.set(n, m);
     for (const [name, mod] of info.imports) imports.set(name, mod);
+    for (const m of info.methods || []) methods.add(m);
     for (const d of info.defs) if (!info.imports.has(d)) assigned.add(d);
     for (const [name, rec] of info.fns) {
       const prev = fns.get(name);
-      fns.set(name, prev ? { muts: prev.muts.concat(rec.muts), refs: new Set([...prev.refs, ...rec.refs]) } : rec);
+      fns.set(name, prev ? { muts: prev.muts.concat(rec.muts), calls: prev.calls.concat(rec.calls), refs: new Set([...prev.refs, ...rec.refs]) } : rec);
     }
   }
   // A name both imported and assigned somewhere is not reliably a module.
   for (const n of assigned) imports.delete(n);
-  return { imports, assigned, fns, immutable: new Set(immutable), effects: new Map() };
+  const partners = new Map(); // name -> names that share an object with it
+  for (const group of facts.aliases || []) {
+    for (const a of group) {
+      let p = partners.get(a); if (!p) partners.set(a, p = new Set());
+      for (const b of group) if (b !== a) p.add(b);
+    }
+  }
+  const foreign = new Set(Object.entries(facts.types || {}).filter(([, tops]) => tops.some((p) => !PURE_LIBS.has(p))).map(([n]) => n));
+  return { imports, assigned, fns, methods, partners, foreign, live: new Set(facts.live), immutable: new Set(immutable), effects: new Map() };
+}
+
+/** The library options a list of calls sets, as pseudo-names (see CFG). */
+function configOf(calls, ctx) {
+  const out = [];
+  for (const c of calls || []) {
+    if (ctx.fns.has(c.root)) {
+      const sub = c.assign || c.path.length ? [] : fnEffects(c.root, ctx).config;
+      if (sub.length) out.push(cfgName(`${c.root}()`, c.text + sub.join('\n'), c.varying));
+      continue;
+    }
+    const mod = ctx.imports.get(c.root);
+    if (!mod || !PURE_LIBS.has(topPackage(mod)) || randomish(mod, c.path)) continue;
+    const yes = c.assign ? !(c.temp && topPackage(mod) === 'matplotlib')
+      : !c.temp && ((CONFIG_CALL.test(c.name) && !c.name.endsWith('_context'))
+        || ([c.root, ...c.path].some((p) => CONFIG_OBJECTS.has(p)) || (mod === 'sys' && c.path.length)) && !PURE_METHODS.has(c.name));
+    if (yes) out.push(cfgName(c.key, c.text, c.varying));
+  }
+  return out;
 }
 
 /** Names a list of mutation records modifies, and whether the RNG is touched. */
 function resolveMuts(muts, ctx, mutated, rng) {
   const isLib = (n) => ctx.imports.has(n);
   const knownLib = (n) => PURE_LIBS.has(topPackage(ctx.imports.get(n)));
+  // PURE_METHODS speaks of the libraries' own objects: a `solve` or an
+  // `apply` of the document's classes, or of another package's, says nothing.
+  const mayModify = (m) => ctx.foreign.has(m.root) || (ctx.methods.has(m.method) && !ctx.imports.has(m.root));
   for (const m of muts) {
     switch (m.kind) {
       case 'strong': case 'out':
+        if (isLib(m.root) && knownLib(m.root)) break; // an option of the library: configOf
         mutated(m.root, true);
         break;
       case 'method':
+        if (RNG_CALLS.has(m.method)) rng();
         if (isLib(m.root)) {
           if (randomish(ctx.imports.get(m.root), m.path)) rng();
           if (!knownLib(m.root)) mutated(m.root, false); // the project's own module keeps state
         } else if (m.temp) {
-          if (m.inplace) mutated(m.root, false);
-        } else if (m.inplace || !PURE_METHODS.has(m.method)) {
+          if (m.inplace || MUTATORS.has(m.method) || /^set_/.test(m.method) || mayModify(m)) mutated(m.root, false);
+        } else if (m.inplace || !PURE_METHODS.has(m.method) || mayModify(m)) {
           mutated(m.root, false);
         }
+        break;
+      case 'augment':
+        mutated(m.root, false);
         break;
       case 'arg': {
         if (isLib(m.root)) break; // a module handed to a function
@@ -186,7 +237,7 @@ function resolveMuts(muts, ctx, mutated, rng) {
 /** What calling the document's function `name` may modify (transitively). */
 function fnEffects(name, ctx, seen = new Set()) {
   if (ctx.effects.has(name)) return ctx.effects.get(name);
-  const out = { names: new Set(), rng: false };
+  const out = { names: new Set(), rng: false, config: [] };
   if (seen.has(name)) return out;
   seen.add(name);
   const rec = ctx.fns.get(name);
@@ -194,7 +245,10 @@ function fnEffects(name, ctx, seen = new Set()) {
     resolveMuts(rec.muts, ctx, (n, strong) => {
       if (strong || !ctx.immutable.has(n)) out.names.add(n);
     }, () => { out.rng = true; });
+    out.config = configOf(rec.calls, ctx);
+    if (callsRng(rec.calls)) out.rng = true;
     for (const ref of rec.refs) {
+      if (ctx.live.has(ref)) out.names.add(ref);
       if (ref === name || !ctx.fns.has(ref)) continue;
       const sub = fnEffects(ref, ctx, seen);
       for (const n of sub.names) out.names.add(n);
@@ -206,6 +260,39 @@ function fnEffects(name, ctx, seen = new Set()) {
 }
 
 const RNG = '@rng';
+const callsRng = (calls) => (calls || []).some((c) => RNG_CALLS.has(c.name));
+
+/* An option a cell sets in a library (`handcalcs.set_option(…)`,
+   `plt.rcParams[…] = …`) changes what OTHER cells give without any name in
+   common. It travels in D as a pseudo-name — what is set, the statement, and
+   whether the statement reads variables — so the ledger remembers it; the
+   planner compares them (configChanged) instead of following them. */
+const CFG = '@cfg:';
+const cfgName = (key, text, varying) => `${CFG}${varying ? '~' : '='}${key}\0${text}`;
+const isCfg = (n) => n.startsWith(CFG);
+const cfgKey = (n) => n.slice(CFG.length + 1, n.indexOf('\0'));
+
+/** Would running only `S` leave some cell with other library options than a
+ *  full run gives it? Options cannot be un-set one by one: only a reset can. */
+function configChanged(program, effects, ran, S) {
+  const now = effects.map((e) => [...e.D].filter(isCfg));
+  const before = new Set();
+  for (const r of ran.values()) for (const d of r.D || []) if (isCfg(d)) before.add(d);
+  const all = new Set(now.flat());
+  if (!all.size && !before.size) return false;
+  if (ran.size && (all.size !== before.size || [...all].some((d) => !before.has(d)))) return true;
+  // Each cell that runs must find the options it would find in its place.
+  const final = new Map();
+  for (const list of now) for (const d of list) final.set(cfgKey(d), d);
+  const here = new Map();
+  for (let i = 0; i < program.length; i++) {
+    for (const d of now[i]) here.set(cfgKey(d), d);
+    if (!ran.size || !S.has(i)) continue;
+    if (now[i].some((d) => d[CFG.length] === '~')) return true;
+    for (const [k, d] of final) if (here.get(k) !== d) return true;
+  }
+  return false;
+}
 
 /** A cell's effective definitions and reads, mutations and calls included. */
 function effective(info, ctx) {
@@ -217,13 +304,20 @@ function effective(info, ctx) {
     if (!strong && ctx.immutable.has(n)) return; // an int or a str cannot change in place
     D.add(n);
     U.add(n);
+    shared(n);
   };
+  // `m = lst` … `m.append(1)`: lst changed too.
+  const shared = (n) => { for (const p of ctx.partners.get(n) || []) { D.add(p); if (!info.defs.has(p)) U.add(p); } };
   const rng = () => { D.add(RNG); U.add(RNG); };
   resolveMuts(info.muts, ctx, mutated, rng);
+  resolveMuts(info.ownMuts || [], ctx, shared, rng);
+  if (callsRng(info.calls)) rng();
+  for (const c of configOf(info.calls, ctx)) D.add(c);
   for (const n of info.reads) {
+    if (ctx.live.has(n)) mutated(n, true);
     if (!ctx.fns.has(n)) continue;
     const eff = fnEffects(n, ctx);
-    for (const m of eff.names) { D.add(m); U.add(m); }
+    for (const m of eff.names) mutated(m, true);
     if (eff.rng) rng();
   }
   return { D, U };
@@ -265,16 +359,18 @@ function stableNames(infos, effects) {
  * @param {{key:string, hash:string|null}[]} p.history  cells executed since the reset, in order
  * @param {Iterable<string>} [p.forced]  keys that must run even if unchanged
  * @param {Iterable<string>} [p.immutable]
+ * @param {object} [p.facts]  what the kernel says of its objects (buildContext)
+ * @param {string[]} [p.order]  the cells' keys in the order the namespace reflects
  * @param {boolean} [p.interactive]  a manual run: seeds are only the forced cells
  * @param {(key:string)=>boolean} [p.owned]  which absent keys count as removed
  *   cells (a single file's run must not delete the other files' names)
  * @returns {{mode:'graph'|'prefix'|'full', run:number[], forget:string[], reason?:string,
  *            effects:{D:Set<string>,U:Set<string>}[]}}
  */
-export function planRun({ program, ran, history, forced = [], immutable = [], interactive = false, owned = null }) {
+export function planRun({ program, ran, history, forced = [], immutable = [], facts = {}, order = [], interactive = false, owned = null }) {
   const n = program.length;
   const opaque = program.find((c) => opaqueReason(c.info));
-  const ctx = buildContext(program.map((c) => c.info), immutable);
+  const ctx = buildContext(program.map((c) => c.info), immutable, facts);
   const effects = program.map((c) => effective(c.info, ctx));
   const all = () => Array.from({ length: n }, (_, i) => i);
   const forcedSet = new Set(forced);
@@ -291,12 +387,20 @@ export function planRun({ program, ran, history, forced = [], immutable = [], in
     return { mode: 'prefix', run: all().slice(m), forget: [], effects };
   }
 
+  // Cells that changed places: every pair of them may now read or replace the
+  // other's values. Rare, and only a full run is sure.
+  const place = new Map(program.map((c, i) => [c.key, i]));
+  const kept = order.filter((k) => place.has(k)).map((k) => place.get(k));
+  if (!interactive && kept.some((p, i) => i && p < kept[i - 1])) {
+    return { mode: 'full', run: all(), forget: [], reason: 'celdas cambiadas de sitio', effects };
+  }
+
   const stable = stableNames(program.map((c) => c.info), effects);
   const definers = new Map();
   const readers = new Map();
   const push = (map, k, i) => { let a = map.get(k); if (!a) map.set(k, a = []); a.push(i); };
   effects.forEach((e, i) => {
-    for (const d of e.D) push(definers, d, i);
+    for (const d of e.D) if (!isCfg(d)) push(definers, d, i);
     for (const u of e.U) push(readers, u, i);
   });
 
@@ -312,7 +416,7 @@ export function planRun({ program, ran, history, forced = [], immutable = [], in
   };
   const forget = new Set();
   const dropName = (name) => {
-    if (forget.has(name)) return;
+    if (forget.has(name) || isCfg(name)) return;
     const defs = stable.has(name) ? definers.get(name) || [] : [];
     const rdrs = readers.get(name) || [];
     if (defs.length && rdrs.every((j) => defs.some((k) => k < j))) {
@@ -381,6 +485,9 @@ export function planRun({ program, ran, history, forced = [], immutable = [], in
       }
     }
   }
+  if (!interactive && configChanged(program, effects, ran, S)) {
+    return { mode: 'full', run: all(), forget: [], reason: 'opciones de una librería', effects };
+  }
   forget.delete(RNG);
   return { mode: 'graph', run: [...S].sort((a, b) => a - b), seeds, forget: [...forget], effects, stable, gone };
 }
@@ -433,11 +540,28 @@ export async function executePlan(plan, io) {
 }
 
 /**
+ * A run is planned with what was known of the objects BEFORE it. `late` is
+ * the same plan made with what is known after: did the run leave the
+ * namespace a full run would? If not, only a full run will.
+ */
+export function planHeld(plan, late, out) {
+  if (late.mode !== plan.mode) return false;
+  if (plan.mode !== 'graph') return true;
+  // What a failure left undone is marked, and runs next time.
+  const ran = new Set([...out.ran, ...out.notRun, out.failedAt]);
+  const grown = new Set();
+  for (const i of out.ran) for (const d of late.effects[i].D) if (!plan.effects[i].D.has(d)) grown.add(d);
+  return late.run.every((i) => ran.has(i)
+    || (out.skipped.includes(i) && !anyIn(late.effects[i].U, grown) && !anyIn(late.effects[i].D, grown)))
+    && late.forget.every((n) => plan.forget.includes(n));
+}
+
+/**
  * The cells a change would re-run, for the editor's "outdated" marks — the
  * R1/R2 closure of planRun, without the kernel's state: `changed` are the
  * cells whose code differs from what produced their output.
  */
-export function downstreamOf(infos, changed, immutable = []) {
+export function downstreamOf(infos, changed, immutable = [], facts = {}) {
   const out = new Set();
   if (!changed.size) return out;
   if (infos.some((i) => opaqueReason(i))) {
@@ -445,7 +569,7 @@ export function downstreamOf(infos, changed, immutable = []) {
     infos.forEach((_, i) => { if (i > first && !changed.has(i)) out.add(i); });
     return out;
   }
-  const ctx = buildContext(infos, immutable);
+  const ctx = buildContext(infos, immutable, facts);
   const eff = infos.map((i) => effective(i, ctx));
   const stable = stableNames(infos, eff); // re-importing np outdates nothing
   const users = new Map(); // name -> cells that read or define it

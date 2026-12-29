@@ -516,7 +516,13 @@ _PREVIEW_UNSAFE = frozenset({
 })
 
 
-def _preview_safe(expr):
+# Of those, what leaves the document's values as they were.
+_PREVIEW_HARMLESS = frozenset({"open", "print", "input", "compile", "to_csv", "to_excel",
+                               "to_pickle", "savefig", "sleep", "mkdir", "makedirs", "rename",
+                               "unlink", "rmdir", "system", "run", "call", "Popen", "eval", "close"})
+
+
+def _preview_safe(expr, allowed=frozenset()):
     try:
         tree = ast.parse(expr.strip(), mode="eval")
     except SyntaxError:
@@ -534,7 +540,7 @@ def _preview_safe(expr):
                 chain.append(f.id)
             elif not chain:
                 return False  # (lambda: ...)(), f()() — cannot tell
-            if chain[0] in _PREVIEW_UNSAFE or any(
+            if chain[0] in _PREVIEW_UNSAFE - allowed or any(
                     p in ("random", "rng") for p in chain):
                 return False
     return True

@@ -26,12 +26,18 @@
 //   strong  `x.a = …`, `x[i] = …`, `x.a += …`, `del x[i]`
 //   method  `x.m(…)`  — resolved later (pure method? module? immutable value?)
 //   arg     `f(x)`    — resolved later (builtin? library? user function?)
+// A local that stands for a piece of a global (`for v in vigas: v.L = 5` in a
+// function or a comprehension) counts as that global. Whether two GLOBAL
+// names share an object is not guessed here: the kernel sees it and says so.
 
 import { parser } from '@lezer/python';
 
 const HANDCALCS_HEADER = /^\s*%%(render|tex)\b/;
 // Builtins that reach into the namespace in ways no static reading can follow.
 const OPAQUE_CALLS = new Set(['exec', 'eval', 'globals', 'locals', 'vars', '__import__', 'get_ipython']);
+// What gives back pieces of the very objects it is given.
+const PASS_THROUGH = new Set(['enumerate', 'zip', 'reversed', 'sorted', 'list', 'tuple', 'set', 'iter', 'filter', 'next', 'max', 'min']);
+const PASS_METHODS = new Set(['values', 'items', 'get', 'setdefault']);
 
 /**
  * @typedef {{kind:'strong', root:string}
@@ -39,8 +45,12 @@ const OPAQUE_CALLS = new Set(['exec', 'eval', 'globals', 'locals', 'vars', '__im
  *   | {kind:'arg', root:string, callee:{kind:'name'|'member'|'complex', root:string|null, name:string|null, path:string[]}}
  *   | {kind:'out', root:string}} Mutation
  * @typedef {{defs:Set<string>, reads:Set<string>, imports:Map<string,string>,
- *   muts:Mutation[], fns:Map<string,{muts:Mutation[], refs:Set<string>}>,
+ *   muts:Mutation[], ownMuts:Mutation[], calls:Call[], methods:Set<string>,
+ *   fns:Map<string,{muts:Mutation[], calls:Call[], refs:Set<string>}>,
  *   opaque:string|false}} CellInfo
+ * @typedef {{root:string, path:string[], name:string|null, temp:boolean, assign:boolean,
+ *   key:string, text:string, varying:boolean}} Call  a call (or an assignment into
+ *   an attribute): the planner picks the ones that configure a library
  */
 
 const cache = new Map();
@@ -72,6 +82,11 @@ function emptyInfo() {
     binds: new Map(), plain: new Set(),
     // Modules star-imported at module level (`from math import *`).
     stars: [],
+    // Changes to objects this same cell bound: nobody else's business unless
+    // the kernel says another name holds the same object.
+    ownMuts: [],
+    calls: [],
+    methods: new Set(), // methods the cell's classes define
   };
 }
 
@@ -275,15 +290,73 @@ function analyze(raw) {
   /** Record a mutation of the object `root` names, if that object can belong
    *  to ANOTHER cell: a free name at module level, or any module-level name
    *  from inside a function (calling it later mutates the shared object). */
-  function mutate(m, scope, phase) {
-    if (phase !== 'resolve' || !m.root) return;
+  function mutate(m, scope, phase, seen = new Set()) {
+    if (phase !== 'resolve' || !m.root || seen.has(m.root)) return;
+    seen.add(m.root);
     const r = resolve(m.root, scope);
-    if (r === 'local') return;
+    if (r === 'local') {
+      for (const root of originsOf(m.root, scope)) mutate({ ...m, root }, scope, phase, seen);
+      return;
+    }
     const fn = fnOf(scope);
     if (fn) { fn.muts.push(m); return; }
     // A module imported by this very cell still has state of its own (the
     // random number generator): calls on it matter to other cells.
     if (r === 'free' || info.imports.has(m.root)) info.muts.push(m);
+    else info.ownMuts.push(m);
+  }
+  /** The names whose contents a local was taken from (see bindOrigin). */
+  function originsOf(name, scope) {
+    for (let s = scope; s && s.kind !== 'module'; s = s.parent) {
+      if (s.locals.has(name)) return (s.origins && s.origins.get(name)) || [];
+    }
+    return [];
+  }
+  /** `target = value` or `for target in value`: when value is (a piece of)
+   *  a name, changing the local changes what that name holds. */
+  function bindOrigin(target, value, scope, phase) {
+    if (phase !== 'collect' || scope.kind === 'module') return;
+    const roots = rootsOf(value);
+    if (!roots.length) return;
+    if (!scope.origins) scope.origins = new Map();
+    const visit = (n) => {
+      if (n.name === 'VariableName') {
+        const name = text(n);
+        scope.origins.set(name, [...(scope.origins.get(name) || []), ...roots]);
+      } else if (n.name !== 'MemberExpression') for (const c of kids(n)) visit(c);
+    };
+    visit(target);
+  }
+  function rootsOf(n) {
+    if (n.name === 'TupleExpression' || n.name === 'ArrayExpression') return kids(n).flatMap(rootsOf);
+    if (n.name === 'CallExpression') {
+      const callee = n.firstChild;
+      const args = kids(n).find((c) => c.name === 'ArgList');
+      if (callee.name === 'VariableName') return PASS_THROUGH.has(text(callee)) && args ? kids(args).flatMap(rootsOf) : [];
+      const last = callee.lastChild;
+      if (callee.name !== 'MemberExpression' || !last || !PASS_METHODS.has(text(last))) return [];
+      return rootsOf(callee.firstChild);
+    }
+    const ch = ['VariableName', 'MemberExpression', 'ParenthesizedExpression'].includes(n.name) ? chainOf(n) : null;
+    return ch && !ch.temp ? [ch.root] : [];
+  }
+
+  /** Note a call, or an assignment into an attribute or item (`node`: the
+   *  whole statement, `target`: what is assigned). */
+  function noteCall(c, node, scope, phase, target = null) {
+    if (phase !== 'resolve' || !c.root || resolve(c.root, scope) === 'local') return;
+    const first = kids(target ? node : kids(node).find((k) => k.name === 'ArgList') || node)
+      .find((k) => k.name === 'String');
+    let varying = false;
+    node.cursor().iterate((n) => {
+      if (n.name !== 'VariableName' || varying) return;
+      const name = text(n);
+      const next = n.node.nextSibling;
+      if (name === c.root || info.imports.has(name) || (next && next.name === 'AssignOp' && n.node.parent.name === 'ArgList')) return;
+      varying = true;
+    });
+    const key = target ? text(target) : `${[c.root, ...c.path, c.name].join('.')}(${first ? text(first) : ''}`;
+    (fnOf(scope) || info).calls.push({ ...c, assign: !!target, key, text: text(node), varying });
   }
 
   // ---- expressions ----
@@ -347,6 +420,8 @@ function analyze(raw) {
       } else shape = { kind: 'complex', root: ch ? ch.root : null, name: null, path: [] };
     } else shape = { kind: 'complex', root: null, name: null, path: [] };
 
+    if (shape.kind !== 'complex') noteCall({ root: shape.root, path: shape.path, name: shape.name, temp: !!shape.temp }, n, scope, phase);
+
     let inplace = false;
     const outs = [];
     const argRoots = [];
@@ -382,7 +457,11 @@ function analyze(raw) {
         i = j;
       }
     }
-    for (const i of targetIdx) walkTarget(k[i], comp, 'collect');
+    let last = [];
+    for (let i = 0; i < k.length; i++) {
+      if (targetIdx.has(i)) { walkTarget(k[i], comp, 'collect'); last.push(k[i]); }
+      else if (isTok(k[i], 'in')) { for (const tg of last) if (k[i + 1]) bindOrigin(tg, k[i + 1], comp, 'collect'); last = []; }
+    }
     for (let i = 0; i < k.length; i++) {
       const c = k[i];
       if (targetIdx.has(i) || ['[', ']', '{', '}', '(', ')', ',', ':'].includes(c.name) || isTok(c, 'for') || isTok(c, 'in') || isTok(c, 'if') || isTok(c, 'async')) continue;
@@ -485,9 +564,10 @@ function analyze(raw) {
     for (const c of k) if (c.name === 'TypeDef') walkExpr(c, scope, phase);
     if (nameNode) store(text(nameNode), scope, phase);
     if (phase !== 'resolve') return; // its body is not part of the enclosing collect
+    if (nameNode && scope.kind === 'class') info.methods.add(text(nameNode));
     let rec = fnOf(scope);
     if (!rec && scope.kind === 'module' && nameNode) {
-      rec = { muts: [], refs: new Set() };
+      rec = { muts: [], calls: [], refs: new Set() };
       info.fns.set(text(nameNode), rec);
     }
     const fnScope = { kind: 'function', locals: new Set(), parent: scope.kind === 'class' ? scope.parent : scope, fn: rec };
@@ -514,7 +594,7 @@ function analyze(raw) {
     if (phase !== 'resolve') return;
     let rec = fnOf(scope);
     if (!rec && scope.kind === 'module' && nameNode) {
-      rec = { muts: [], refs: new Set() };
+      rec = { muts: [], calls: [], refs: new Set() };
       info.fns.set(text(nameNode), rec);
     }
     const cls = { kind: 'class', locals: new Set(), parent: scope, fn: rec };
@@ -572,6 +652,11 @@ function analyze(raw) {
     }
   }
 
+  function noteAssign(target, node, scope, phase) {
+    const ch = target.name === 'MemberExpression' ? chainOf(target) : null;
+    if (ch) noteCall({ root: ch.root, path: ch.path, name: null, temp: ch.temp }, node, scope, phase, target);
+  }
+
   function walkStmt(n, scope, phase) {
     switch (n.name) {
       case 'Comment': case ':': case ';': case 'PassStatement': case 'BreakStatement': case 'ContinueStatement': return;
@@ -594,6 +679,8 @@ function analyze(raw) {
             if (c.name === ',' ) continue;
             if (c.name === 'TypeDef') { walkExpr(c, scope, phase); continue; }
             walkTarget(c, scope, phase);
+            noteAssign(c, n, scope, phase);
+            for (const v of segs[segs.length - 1]) bindOrigin(c, v, scope, phase);
           }
         }
         return;
@@ -604,8 +691,9 @@ function analyze(raw) {
         for (const c of k.slice(2)) walkExpr(c, scope, phase);
         if (target.name === 'VariableName') {
           load(text(target), scope, phase);
+          mutate({ kind: 'augment', root: text(target) }, scope, phase); // `A += 1` changes the array itself
           store(text(target), scope, phase);
-        } else walkTarget(target, scope, phase);
+        } else { walkTarget(target, scope, phase); noteAssign(target, n, scope, phase); }
         return;
       }
       case 'ImportStatement': walkImport(n, scope, phase); return;
@@ -628,6 +716,7 @@ function analyze(raw) {
           for (let i = 0; i < inAt; i++) {
             if (isTok(k[i], 'for') || isTok(k[i], 'async') || k[i].name === ',') continue;
             walkTarget(k[i], scope, phase);
+            for (let j = inAt + 1; j < k.length; j++) if (k[j].name !== 'Body') bindOrigin(k[i], k[j], scope, phase);
           }
           for (const b of bodies) walkBody(b, scope, phase);
         });

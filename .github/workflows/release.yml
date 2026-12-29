@@ -47,7 +47,7 @@ jobs:
 
             Novedades de esta versión en el [CHANGELOG](https://github.com/LorGIOO/Pyx/blob/main/CHANGELOG.md).
 
-            No hace falta instalar nada más: si el equipo no tiene Python o LaTeX, Pyx ofrece prepararlos al arrancar (Python con uv, LaTeX con Tectonic), dentro de su propia carpeta. Si ya tienes Python, MiKTeX o TeX Live, Pyx los usa.
+            No hace falta instalar nada más: si el equipo no tiene Python o LaTeX, Pyx ofrece prepararlos al arrancar (Python con uv, LaTeX con Tectonic), dentro de su propia carpeta. Si ya tienes Python, MiKTeX o TeX Live, Pyx los usa. Las bibliotecas de Python que use cada documento (NumPy, pandas, handcalcs…) no vienen con Pyx: las instala con un clic cuando falta alguna.
         run: |
           api="repos/$GITHUB_REPOSITORY/releases"
           ids=$(gh api --paginate "$api?per_page=100" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")

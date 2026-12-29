@@ -65,24 +65,6 @@ async function install(notice) {
 const open = async (file) => { spawn(EXE, [file], { stdio: 'ignore', detached: true }); await sleep(3000); };
 
 await launch([], SYSTEM);
-// SHOTS (manual)
-for (const l of ['en', 'es']) {
-  await page.evaluate((x) => localStorage.setItem('pyx-lang', x), l);
-  await page.keyboard.press('Escape');
-  await quit(`idioma ${l}`);
-  await launch([], SYSTEM);
-  for (const box of await page.locator('.setup-modal input[type=checkbox]').all()) if (!(await box.isChecked())) await box.click();
-  const cdp = await browser.contexts()[0].newCDPSession(page);
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
-  await sleep(1000);
-  const b = await page.locator('.setup-modal').boundingBox();
-  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x - 1, y: b.y - 1, width: b.width + 2, height: b.height + 2, scale: 2 } });
-  console.log(`@@IMG ${l}-preparar-pyx.png`);
-  for (let i = 0; i < data.length; i += 30000) console.log('@@' + data.slice(i, i + 30000));
-  console.log('@@END');
-  await cdp.send('Emulation.clearDeviceMetricsOverride');
-}
-// END SHOTS
 for (const box of await page.locator('.setup-modal input[type=checkbox]').all()) if (!(await box.isChecked())) await box.click();
 await page.locator('.setup-modal .setup-primary').click();
 await page.waitForSelector('.setup-ok, .setup-error', { timeout: 900000 });

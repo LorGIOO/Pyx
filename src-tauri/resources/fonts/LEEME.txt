@@ -6,4 +6,13 @@ convertida de contornos CFF a TrueType para que Word pueda incrustarla en los
 .docx que exporta Pyx. Al ser una versión modificada lleva otro nombre,
 «Pyx Latin Modern Math», como pide la licencia.
 
-Licencia: GUST Font License (https://www.gust.org.pl/projects/e-foundry/licenses).
+pyx-lm-roman-*.ttf, pyx-lm-sans-*.ttf, pyx-lm-mono-*.ttf
+=========================================================
+
+Latin Modern Roman, Sans y Mono de 10 pt (GUST e-foundry,
+https://www.gust.org.pl/projects/e-foundry/latin-modern), la letra de LaTeX,
+convertidas igual y por lo mismo. El espacio duro mide lo que el normal. Se
+llaman «Pyx Latin Modern Roman», «… Sans» y «… Mono». Solo van dentro del .docx
+las que usa el documento.
+
+Licencia (de todas): GUST Font License (https://www.gust.org.pl/projects/e-foundry/licenses).

@@ -146,6 +146,9 @@ Object.assign(Converter.prototype, {
     const p = this.openPar(style);
     p.pPr.keepNext = true;
     if (hit) p.at = hit.line;
+    // a title LaTeX lets run past the margin stays on its line
+    const past = hit ? hit.line.x1 - pdf.edges(hit.line).right : 0;
+    if (past > 0.5 && past < 60) p.pPr.ind = { right: -past - 3 };
     // an unnumbered chapter (no «Chapter n» line) starts its page itself
     if ((kind === 'chapter' || kind === 'part') && !prefixLine && (!hit || this.measured[`h:${kind}`]?.at(-1)?.atTop)) p.pPr.pageBreakBefore = true;
     if (this.pending.pageBreak) { p.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
@@ -397,23 +400,28 @@ Object.assign(Converter.prototype, {
     const tp = this.openPar('TOCHeading');
     if (this.pending.pageBreak) { tp.pPr.pageBreakBefore = true; this.pending.pageBreak = false; }
     this.text(title);
+    if (titleLine) tp.at = titleLine;
     if (titleLine) this.marks.push({ level: 1, page: titleLine.page, prefix: '', title, numRuns: [], runs: [...tp.runs], titleRuns: [...tp.runs], whole: true, p: tp });
     this.endPar();
     const levels = [...new Set(entries.map((e) => e.level))].sort((a, b) => (LEVEL[a] ?? 9) - (LEVEL[b] ?? 9));
     const paras = [];
     let from = titleLine ? titleLine.i : null;
+    // the levels LaTeX printed (deeper than tocdepth, it leaves them out)
+    const shown = new Set(entries.filter((e) => { const h = titleLine && pdf.find(this.plain(e.title), { move: false, from: titleLine.i, toc: true }); return h && h.line.page <= titleLine.page + 12 && h.line.leader; }).map((e) => e.level));
     entries.forEach((e, k) => {
       const plainT = this.plain(e.title);
       let hit = null;
       if (pdf) {
         hit = pdf.find(plainT, { move: false, from: from ?? 0, toc: true });
+        // (a logo's letters stand on several heights: the words before it)
+        if (!hit && /TeX/.test(plainT)) { const lead = plainT.split(/\S*TeX/)[0]; if (squash(lead).length > 3) hit = pdf.find(lead, { move: false, from: from ?? 0, toc: true }); }
         // a title with maths ($h_{in}$) may print differently: its text up to the formula
         if (!hit && /\$|\\\(/.test(e.title)) {
           const lead = this.plain(e.title.split(/\$|\\\(/)[0]).trim();
           if (lead.replace(/\s/g, '').length >= 6) hit = pdf.find(lead, { move: false, from: from ?? 0, toc: true });
         }
         // an entry LaTeX did not print (deeper than tocdepth) is left out
-        if (!hit || (titleLine && (hit.line.page > titleLine.page + 12 || hit.line.i < titleLine.i))) { if (titleLine) return; hit = null; }
+        if (!hit || (titleLine && (hit.line.page > titleLine.page + 12 || hit.line.i < titleLine.i))) { if (titleLine && !shown.has(e.level)) return; hit = null; }
         if (hit) { from = hit.line.i + 1; hit.line.used = true; }
       }
       const lvl = kind === 'toc' ? levels.indexOf(e.level) + 1 : 1;

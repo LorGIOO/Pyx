@@ -297,8 +297,9 @@ Object.assign(Converter.prototype, {
     const cols = grid
       ? grid.cols.map((w) => w * scale)
       : spec.map((c, i) => (c.width ? c.width + padL(i) + padR(i) : null));
-    const room = Math.max(0, strut * 0.7 - line * 0.75) + ((this.top.extraRowHeight || 0) + (this.top.rowSep || 0)) * scale;
-    const below = Math.max(0, strut * 0.3 - line * 0.25) + (this.top.rowSep || 0) * scale;
+    const over = strut * 0.7 - line * 0.8; // (Word sets a line's baseline at 0.8 of its height, a row's strut at 0.7)
+    const room = Math.max(0, over) + ((this.top.extraRowHeight || 0) + (this.top.rowSep || 0)) * scale;
+    const below = Math.max(0, strut * 0.3 - line * 0.2 + Math.min(0, over)) + (this.top.rowSep || 0) * scale;
     const numbers = this.numberColumns(spec, rows);
 
     // cells
@@ -311,7 +312,11 @@ Object.assign(Converter.prototype, {
       const next = rows[ri + 1];
       // booktabs' own space around its rules
       const air = (list, k) => (list && list.some((p) => p.booktabs) ? size * k : 0);
-      const before = room + r.before + air(r.top, 0.28), after = below + r.after + air(ri + 1 < rows.length ? next.top : r.bottom, 0.17);
+      // (a longtable's head ends in its own rule)
+      const above = r.top.length || !ri || ri !== read.head ? r.top : rows[ri - 1].bottom, under = next && !r.bottom.length ? next.top : r.bottom;
+      // an invisible rule that makes the row higher
+      const tall = Math.max(0, ...[...r.raw.matchAll(/\\rule\s*(?:\[([^\]]*)\])?\s*\{\s*0(?:\.0*)?\s*[a-z]*\s*\}\s*\{([^}]*)\}/g)].map((m) => (this.len(m[2]) || 0) + (m[1] ? this.len(m[1]) || 0 : 0) - strut * 0.7));
+      const before = room + r.before + tall + air(above, 0.28), after = below + r.after + air(under, 0.17);
       let col = 0;
       for (let k = 0; k < r.cells.length && col < ncol; k++) {
         let text = r.cells[k].trim();

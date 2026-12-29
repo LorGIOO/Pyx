@@ -100,11 +100,19 @@ function readPreamble(texts) {
   return doc;
 }
 
+/** Every run of a list of blocks, those of cells and links included. */
+function eachRun(blocks, fn) {
+  const go = (r) => { fn(r); (r.runs || []).forEach(go); };
+  for (const b of blocks) if (b.rows) for (const r of b.rows) for (const c of r.cells) eachRun(c.blocks || [], fn); else (b.runs || []).forEach(go);
+}
+
 function languageOf(doc, t, auxLang) {
   if (auxLang) return auxLang;
-  const poly = /\\setmainlanguage\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(t);
+  const poly = /\\(?:setmainlanguage|setdefaultlanguage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(t);
   if (poly) return poly[1].trim();
-  const opts = [doc.pkgs.get('babel') || '', doc.opts].join(',').split(',').map((s) => s.trim()).filter((s) => /^[a-zA-Z]+$/.test(s));
+  const opts = [doc.pkgs.get('babel') || '', doc.opts].join(',').split(',').map((s) => s.trim());
+  const main = opts.map((s) => /^main\s*=\s*(\w+)/.exec(s)).filter(Boolean).at(-1) || /\\babelprovide\s*\[[^\]]*\bmain\b[^\]]*\]\s*\{(\w+)\}/.exec(t);
+  if (main) return main[1];
   const langs = opts.filter((s) => s in LANGS);
   return langs.length ? langs[langs.length - 1] : 'english';
 }
@@ -739,6 +747,18 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
     if (mathFont === 'Latin Modern Math' && io.fontBytes) {
       const b = await io.fontBytes('pyx-latin-modern-math.ttf').catch(() => null);
       if (b && b.length) { mathFont = 'Pyx Latin Modern Math'; embedFonts.push({ name: mathFont, bytes: b }); }
+    }
+    // Latin Modern (LaTeX's own letters, that no Word has) goes inside the file
+    const usedFonts = new Set([bodyFamily, ...styles.list.map((s) => s.f?.font)]);
+    let boldItalic = false;
+    eachRun([...conv.body, ...conv.notes.flatMap((n) => n.blocks), ...(bands?.variants || []).flatMap((v) => v.paras || [])], (r) => { if (r.f?.font) usedFonts.add(r.f.font); boldItalic ||= !!(r.f?.b && r.f?.i); });
+    if (io.fontBytes) for (const [name, id, faces] of [['Roman', 'roman', ['regular', 'bold', 'italic', 'bold-italic']], ['Sans', 'sans', ['regular', 'bold', 'italic']], ['Mono', 'mono', ['regular', 'bold', 'italic']]]) {
+      if (!usedFonts.has(`Latin Modern ${name}`)) continue;
+      for (const face of faces) {
+        if (face === 'bold-italic' && !boldItalic) continue;
+        const b = await io.fontBytes(`pyx-lm-${id}-${face}.ttf`).catch(() => null);
+        if (b && b.length) embedFonts.push({ name: `Pyx Latin Modern ${name}`, alt: `Latin Modern ${name}`, face, bytes: b });
+      }
     }
     const pack = (body, whole = true) => buildDocx({
       body, whole, footnotes: conv.notes, media: conv.media, links: conv.links, styles,

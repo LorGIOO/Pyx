@@ -100,7 +100,10 @@ export class Converter {
     if (t.tt) f.font = this.faces.mono;
     else if (t.sf) f.font = this.faces.sans;
     else if (t.font) f.font = t.font;
-    if (t.size && Math.abs(t.size - (t.baseSize || this.bodySize)) > 0.2) f.size = t.size;
+    if (t.size && Math.abs(t.size - (t.baseSize || this.bodySize)) > 0.2) {
+      f.size = t.size;
+      if (this.pdf && (f.font || this.bodyFamily) === 'Latin Modern Roman') f.w = this.pdf.stretchOf(t.size);
+    }
     if (t.color) f.color = t.color;
     if (t.u) f.u = t.u;
     if (t.s) f.s = true;
@@ -220,10 +223,10 @@ export class Converter {
       s = s.replace(/^[ \t\n]+/, '');
     }
     const runs = this.par.runs;
-    const last = runs[runs.length - 1];
-    if (s[0] === ' ' && (!last || (last.t === 'text' && /[ \u00a0\n]$/.test(last.text)) || last.t === 'br')) s = s.replace(/^ +/, '');
+    const last = runs[runs.length - 1], f = this.runFmt();
+    // (the blank a framed word ends with is the frame's own)
+    if (s[0] === ' ' && (!last || (last.t === 'text' && /[ \u00a0\n]$/.test(last.text) && !(last.f?.border && !f.border)) || last.t === 'br')) s = s.replace(/^ +/, '');
     if (!s) return;
-    const f = this.runFmt();
     if (last && last.t === 'text' && sameFmt(last.f, f)) last.text += s;
     else runs.push({ t: 'text', text: s, f });
   }

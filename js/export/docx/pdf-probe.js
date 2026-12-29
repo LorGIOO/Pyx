@@ -9,7 +9,8 @@
 
 const norm = (s) => s.normalize('NFKC').replace(/\s+/g, '');
 
-/** Colour of each character of the page, in content-stream order. */
+/** Colour and own width (in ems, kerning included) of each character of the
+ *  page, in content-stream order. */
 function colourStream(ops, OPS) {
   const chars = [];
   let fill = '#000000';
@@ -31,8 +32,10 @@ function colourStream(ops, OPS) {
       const glyphs = a[a.length - 1];
       if (!Array.isArray(glyphs)) continue;
       for (const g of glyphs) {
+        if (typeof g === 'number' && Math.abs(g) < 120 && chars.length) chars.at(-1).w -= g / 1000;
         if (!g || typeof g !== 'object' || !g.unicode) continue;
-        for (const ch of norm(g.unicode)) chars.push({ ch, fill, bg: isLight(fill) ? lastPaint : null });
+        const u = norm(g.unicode);
+        for (const ch of u) chars.push({ ch, fill, bg: isLight(fill) ? lastPaint : null, w: (g.width || 0) / 1000 / u.length });
       }
     }
   }
@@ -84,7 +87,7 @@ export function fontFace(psName) {
   const raw = String(psName || '').replace(/^[A-Z]{6}\+/, '');
   const n = raw.toLowerCase();
   const bold = /bold|black|heavy|semibold|demi|-medi|\bbd\b|-bd|cmbx|cmb\d|cmssbx|bx\d|^sf(bx|bi|sx|xc|rb|xi)\d|^ec(bx|bi|sx|xc)\d/.test(n);
-  const italic = /italic|medital|regital|oblique|slanted|-it\b|-it$|\bit\d|cmti|cmsl|cmmi|cmbxti|cmssi|ital|^sf(ti|sl|bi|it|si|st|so|xi)\d|^ec(ti|sl|bi|it|si|st)\d/.test(n) || /(?:-|^)(?:bold)?it(?:alic)?$/i.test(raw);
+  const italic = /italic|medital|regital|oblique|slant|-it\b|-it$|\bit\d|cmti|cmsl|cmmi|cmbxti|cmssi|ital|^sf(ti|sl|bi|it|si|st|so|xi)\d|^ec(ti|sl|bi|it|si|st)\d/.test(n) || /(?:-|^)(?:bold)?it(?:alic)?$/i.test(raw);
   const smallCaps = /caps|cmcsc|-sc\b|smallcap|^sf(cc|xc)\d|^ec(cc|xc)\d/.test(n);
   const mono = /mono|cmtt|courier|cursor|typewriter|consol|menlo|inconsolata|dejavusansmono|sourcecodepro|^sf(tt|it|st|tc)\d|^ec(tt|it|st|tc)\d/.test(n);
   return { family: familyOf(raw), bold, italic, smallCaps, mono, raw };
@@ -92,11 +95,11 @@ export function fontFace(psName) {
 
 // Known TeX font families → the family name Word knows them by.
 const FAMILIES = [
-  [/^LMRoman.*Caps|^LMRomanCaps/i, 'Latin Modern Roman Caps'],
-  [/^LMRomanDunh/i, 'Latin Modern Roman Dunhill'],
-  [/^LMRomanSlant/i, 'Latin Modern Roman Slanted'],
+  [/^LMRoman.*Caps|^LMRomanCaps/i, 'Latin Modern Roman'],
+  [/^LMRomanDunh/i, 'Latin Modern Roman'],
+  [/^LMRomanSlant/i, 'Latin Modern Roman'],
   [/^LMRoman|^LMRomanDemi|^lmr/i, 'Latin Modern Roman'],
-  [/^LMSansQuot/i, 'Latin Modern Sans Quotation'],
+  [/^LMSansQuot/i, 'Latin Modern Sans'],
   [/^LMSans|^lmss/i, 'Latin Modern Sans'],
   [/^LMMonoProp|^LMMonoLtCond|^LMMono|^lmtt/i, 'Latin Modern Mono'],
   [/^LMMath|^LatinModernMath/i, 'Latin Modern Math'],
@@ -164,7 +167,7 @@ export function familyOf(raw) {
  * Read every page: lines with their pieces.
  * @returns {{ pages: {w:number,h:number,lines:Line[]}[] }}
  * Line: { page, y (baseline from the top), top, x0, x1, text, size, items }
- * Item: { str, x, w, size, font (face), fill }
+ * Item: { str, x, w, size, font (face), fill, ems (own width of each character) }
  */
 export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {}) {
   const pages = [];
@@ -194,16 +197,16 @@ export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {})
       const size = Math.hypot(t[2], t[3]);
       const key = norm(it.str);
       // align with the colour stream: find this text where it is expected
-      let fill = '#000000', bg = null;
+      let fill = '#000000', bg = null, ems = null;
       if (key) {
         let at = ci;
         const limit = Math.min(colours.length, ci + 400);
         while (at < limit && colours[at].ch !== key[0]) at++;
-        if (at < limit) { fill = colours[at].fill; bg = colours[at].bg; ci = at + key.length; }
+        if (at < limit) { fill = colours[at].fill; bg = colours[at].bg; ci = at + key.length; ems = colours.slice(at, ci).map((c) => c.w); }
       }
       items.push({
         str: it.str, x: t[4] - x0, y: y1 - t[5], w: it.width, size: Math.round(size * 100) / 100,
-        font: faceOf(it.fontName), fill, bg, rot: Math.abs(t[1]) > 0.01, up: t[1] > 0,
+        font: faceOf(it.fontName), fill, bg, ems, rot: Math.abs(t[1]) > 0.01, up: t[1] > 0,
       });
     }
     // a landscape page inside a portrait document: its text runs sideways; read turned
@@ -215,6 +218,9 @@ export async function probePdf(doc, OPS, { maxPages = 400, onPage = null } = {})
   }
   return { pages };
 }
+
+/** Do two pieces stand on the same baseline? (their main letters do) */
+const lined = (a, b, tol) => { const y = (l) => l.items.reduce((m, i) => (i.str.length * i.size > m.str.length * m.size ? i : m)).y; return Math.abs(y(a) - y(b)) <= tol; };
 
 /** Group items into lines: same baseline (± a third of the size), left to right. */
 function toLines(items, page) {
@@ -232,6 +238,17 @@ function toLines(items, page) {
     line.items.push(it);
     line.x0 = Math.min(line.x0, it.x);
     line.x1 = Math.max(line.x1, it.x + it.w);
+  }
+  // a raised letter (LaTeX's logo, a superscript) comes first and leaves its
+  // line in pieces, too far apart until what is between them was read
+  for (let i = 0; i < lines.length; i++) for (let k = i + 1; k < lines.length && k < i + 9; k++) {
+    const a = lines[i], b = lines[k], size = Math.min(...a.items.map((x) => x.size), ...b.items.map((x) => x.size));
+    if (!lined(a, b, Math.max(1.5, size * 0.35)) || b.x0 > a.x1 + 60 || b.x1 < a.x0 - 60) continue;
+    a.items.push(...b.items);
+    a.x0 = Math.min(a.x0, b.x0);
+    a.x1 = Math.max(a.x1, b.x1);
+    lines.splice(k, 1);
+    k = i;
   }
   for (const l of lines) {
     l.items.sort((a, b) => a.x - b.x);

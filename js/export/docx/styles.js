@@ -15,6 +15,7 @@ function fontOf(m, base) {
   if (!m) return f;
   if (m.family && m.family !== base.family) f.font = m.family;
   if (m.size && Math.abs(m.size - base.size) > 0.2) f.size = m.size;
+  if ((m.family || base.family) === 'Latin Modern Roman' && base.stretch) f.w = base.stretch(m.size || base.size);
   f.b = !!m.bold;
   f.i = !!m.italic;
   if (m.smallCaps) f.sc = true;
@@ -62,7 +63,7 @@ function explicitFonts(list, body) {
  *  switched back to «at least» where it is written (ooxml.js), so nothing
  *  is ever clipped. Returns {styleId: line} for every style that ends up
  *  exact, its own or inherited. */
-const EXACT = /^(Normal|Heading\d|ChapterLabel|PartLabel|Title|Subtitle|Author|Date|AbstractTitle|TOCHeading|FootnoteText|Bibliography|Abstract|Caption|TableCaption|SubCaption|TOC\d|TableofFigures|TableText)$/;
+const EXACT = /^(Normal|Heading\d|ChapterLabel|PartLabel|Title|Subtitle|Author|Date|AbstractTitle|TOCHeading|FootnoteText|Bibliography|Abstract|Caption|TableCaption|SubCaption|TOC\d|TableofFigures|TableText|Code)$/;
 function exactLines(list) {
   for (const s of list) {
     const sp = s.p && s.p.spacing;
@@ -76,7 +77,7 @@ function exactLines(list) {
 }
 
 export function buildStyles(conv, pdf) {
-  const body = { family: conv.bodyFamily, size: conv.bodySize };
+  const body = { family: conv.bodyFamily, size: conv.bodySize, stretch: pdf ? (size) => pdf.stretchOf(size) : null };
   const pitch = conv.para.pitch;
   const M = (k) => combineStyles(conv.measured[k] || []);
   const list = [];
@@ -94,7 +95,7 @@ export function buildStyles(conv, pdf) {
 
   // Normal: the body text
   add('Normal', 'Normal', {
-    def: true, ui: 0,
+    def: true, ui: 0, f: conv.bodyFamily === 'Latin Modern Roman' && pdf ? { w: pdf.stretchOf(conv.bodySize) } : {},
     p: { jc: 'both', spacing: { after: conv.para.parskip || 0, line: pitch, rule: 'atLeast' }, ind: { firstLine: conv.para.indent || 0 } },
   });
 
@@ -192,7 +193,8 @@ export function buildStyles(conv, pdf) {
   add('Bibliography', 'Bibliography', { p: { jc: 'both', spacing: { after: conv.para.parskip || pitch / 4, line: pitch, rule: 'atLeast' }, ind: { firstLine: 0 } }, ui: 37 });
   const mc = M('code');
   const codeSize = mc?.size || body.size * 0.9;
-  add('Code', 'Code', { f: { font: mc?.family || conv.faces.mono, size: codeSize }, p: { jc: 'left', spacing: { before: 0, after: 0, line: codeSize * 1.2, rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
+  const codeLine = [...(conv.codePitch || [])].sort((a, b) => a - b)[(conv.codePitch?.length || 0) >> 1];
+  add('Code', 'Code', { f: { font: mc?.family || conv.faces.mono, size: codeSize }, p: { jc: 'left', spacing: { before: 0, after: 0, line: codeLine || codeSize * 1.2, rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Quote', 'Quote', { p: { jc: 'both', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { left: 25, right: 25, firstLine: 0 } }, ui: 29 });
   add('TableText', 'Table Text', { p: { jc: 'left', spacing: { before: 0, after: 0, line: conv.linePitch(body.size, 1), rule: 'atLeast' }, ind: { firstLine: 0 } }, custom: true });
   add('Equation', 'Equation', { p: { jc: 'center', spacing: { before: pitch / 2, after: pitch / 2 }, ind: { firstLine: 0 } }, custom: true });

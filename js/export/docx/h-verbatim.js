@@ -26,7 +26,7 @@ env({
     const caption = opt && /caption\s*=\s*\{?([^,}]*)\}?/.exec(opt);
     const label = opt && /label\s*=\s*\{?([^,}]*)\}?/.exec(opt);
     if (caption) { this.caption(caption[1], 'listing'); if (label) this.label(label[1].trim()); }
-    this.codeBlock(body.replace(/^[ \t]*\n/, '').replace(/\n[ \t]*$/, ''), name === 'lstlisting' ? this.lstOptions(opt) : name === 'minted' ? (opt || '') : (opt || ''));
+    this.codeBlock(body.replace(/^[ \t]*\n/, '').replace(/\n[ \t]*$/, ''), name === 'lstlisting' ? this.lstOptions(opt) : name === 'minted' ? (opt || '') : (opt || ''), name === 'lstlisting');
   }])),
   comment(src) { src.readEnv('comment'); },
   alltt(src) { const body = src.readEnv('alltt'); this.endPar(); this.grouped(() => { this.top.tt = true; this.run(body.replace(/\n/g, '\\newline ')); this.endPar(); }); },
@@ -45,7 +45,7 @@ Object.assign(Converter.prototype, {
     return out;
   },
 
-  codeBlock(text, opt = '') {
+  codeBlock(text, opt = '', outside = false) {
     this.endPar();
     const lines = text.replace(/\t/g, '    ').split('\n');
     const pdf = this.pdf;
@@ -61,12 +61,13 @@ Object.assign(Converter.prototype, {
     const border = sides.length || bg ? Object.fromEntries(['top', 'bottom', 'left', 'right'].map((k) => [k, sides.includes(k) ? { color: ruleC, width: ruleW, space: sep } : bg ? { color: bg, width: 0.25, space: sep } : null]).filter(([, v]) => v)) : null;
     const xl = o('xleftmargin') ? this.len(o('xleftmargin')) : 0, xr = o('xrightmargin') ? this.len(o('xrightmargin')) : 0;
     const above = o('aboveskip') ? this.len(o('aboveskip')) : null;
+    const inside = border && !outside ? sep : 0; // (listings draws its box around the text, the others the text in the box)
     lines.forEach((line, n) => {
       const p = this.openPar('Code');
       p.keep = true;
       if (bg) p.pPr.shd = bg;
       if (border) p.pPr.border = border;
-      if (xl || xr || border) p.pPr.ind = { ...(p.pPr.ind || {}), left: xl + (border ? sep : 0), right: xr + (border ? sep : 0) };
+      if (xl || xr || border) p.pPr.ind = { ...(p.pPr.ind || {}), left: xl + inside, right: xr + inside };
       if (n === 0 && above != null) p.pPr.spacing = { ...(p.pPr.spacing || {}), before: above + (border ? sep : 0) };
       const runs = pdf && line.trim() ? this.colorize(line) : null;
       if (runs) p.runs.push(...runs);
@@ -88,10 +89,18 @@ Object.assign(Converter.prototype, {
     const hit = pdf.find(line, { move: false });
     if (!hit || hit.at !== 0 || squash(hit.line.text).length > key.length + 8) return null;
     pdf.cursor = Math.max(pdf.cursor, hit.line.i + 1);
+    // the distance from one line of code to the next
+    const prev = pdf.lines[hit.line.i - 1];
+    if (prev && prev === this.lastCode && prev.page === hit.line.page) (this.codePitch ||= []).push(hit.line.y - prev.y);
+    this.lastCode = hit.line;
     (this.measured.code ||= []).push({ size: hit.line.size, family: hit.line.items[0]?.font.family, mono: true });
     // character → look, along the line's items
     const looks = [];
     for (const it of hit.line.items) for (const ch of squash(it.str)) looks.push({ ch, fill: it.fill, b: it.font.bold, i: it.font.italic });
+    // (what follows a wide blank was read as a line of its own)
+    for (let n = hit.line.i + 1; looks.length < key.length && pdf.lines[n]?.page === hit.line.page && Math.abs(pdf.lines[n].y - hit.line.y) < 1; n++) {
+      for (const it of pdf.lines[n].items) for (const ch of squash(it.str)) looks.push({ ch, fill: it.fill, b: it.font.bold, i: it.font.italic });
+    }
     const runs = [];
     let k = 0;
     let cur = null;

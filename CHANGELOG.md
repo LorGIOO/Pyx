@@ -47,6 +47,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   - *Listas*: los números quedan alineados y con su color.
   - *Referencias*: con dos `\label` en un mismo capítulo, una quedaba vacía.
   - *Unidades*: «25 kPa» es texto normal, con su espacio fino.
+  - *Letra*: la de LaTeX (Latin Modern) va dentro del .docx. Word no la tiene y
+    ponía otra más ancha, con lo que cambiaban las líneas y las páginas.
+  - *Líneas*: cada párrafo ocupa las mismas líneas que en el PDF. Donde Word
+    cortaba distinto, sobraba o faltaba una y se corría todo lo de detrás.
+  - *Tablas*: las filas miden lo que en LaTeX (salían un 5 % más altas) y la
+    cabecera de una `longtable` conserva el aire de su filete.
+  - *Código*: la caja ocupa el ancho del texto, los comentarios separados del
+    código conservan su color y un bloque largo se parte entre páginas.
+  - *Idioma*: con `\setdefaultlanguage` o `main=spanish` el documento salía en
+    inglés y Word subrayaba todo el texto.
 
 ## [2.9.0] — 2026-12-23
 

@@ -295,6 +295,27 @@ export function combineStyles(list) {
 }
 
 /** x (from the left margin) where the text found by `hit` starts on its line. */
+// Latin Modern's letters at 10 pt, in ems: TeX uses wider ones at small sizes
+// and narrower at large ones; Word has one design, stretched to the same width
+const EMS = { a: 0.5, e: 0.444, n: 0.556, o: 0.5, r: 0.392 };
+/** How wide (in %) the text of a size is beside the 10 pt design. */
+PdfIndex.prototype.stretchOf = function stretchOf(size) {
+  if (!this.stretches) {
+    const by = new Map();
+    for (const l of this.lines) for (const it of l.items) {
+      if (it.font.family !== 'Latin Modern Roman' || it.font.bold || it.font.italic || it.font.smallCaps || !it.ems) continue;
+      const k = Math.round(it.size * 5), chars = [...it.str.normalize('NFKC').replace(/\s+/g, '')];
+      if (chars.length !== it.ems.length) continue;
+      if (!by.has(k)) by.set(k, [0, 0]);
+      const s = by.get(k);
+      chars.forEach((c, i) => { if (EMS[c]) { s[0] += it.ems[i]; s[1] += EMS[c]; } });
+    }
+    this.stretches = [...by].filter(([, s]) => s[1] > 4).map(([k, s]) => [k / 5, Math.round((s[0] / s[1]) * 100)]);
+  }
+  const near = this.stretches.filter(([s]) => Math.abs(s - size) < 0.6).sort((a, b) => Math.abs(a[0] - size) - Math.abs(b[0] - size))[0];
+  return near && near[1] > 80 && near[1] < 125 ? near[1] : 100;
+};
+
 PdfIndex.prototype.xAt = function xAt(hit) {
   if (!hit) return null;
   const { left } = this.edges(hit.line);

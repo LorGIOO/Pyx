@@ -66,6 +66,7 @@ export function settle(conv, pdf, styles) {
   const by = new Map(styles.list.map((s) => [s.id, s]));
   const of = (id, k, n = 0) => { const s = by.get(id || 'Normal'); return s?.p?.spacing?.[k] ?? (s?.basedOn && n < 9 ? of(s.basedOn, k, n + 1) : undefined); };
   const eff = (b, k) => b.pPr?.spacing?.[k] ?? of(b.style, k) ?? 0;
+  const jcOf = (id, n = 0) => { const s = by.get(id || 'Normal'); return s?.p?.jc ?? (s?.basedOn && n < 9 ? jcOf(s.basedOn, n + 1) : undefined); };
   const breaks = (b) => b.pPr?.pageBreakBefore ?? by.get(b.style || 'Normal')?.p?.pageBreakBefore;
   const texts = new Map();
   const textOf = (b) => { if (!texts.has(b)) texts.set(b, blocksText([b]).trim()); return texts.get(b); };
@@ -107,6 +108,7 @@ export function settle(conv, pdf, styles) {
     const box = (pdf.pages[l.page - 1].art || []).filter((a) => a.x0 <= l.x0 && a.x1 >= l.x1 - 1 && a.y0 < l.y - l.size * 0.5 && a.y1 > l.y && a.y1 - a.y0 < g.h * 0.9).sort((a, c) => a.y1 - a.y0 - c.y1 + c.y0)[0];
     if (box && edge(t.rows[0], 'top') + (t.rows[0].cells[0]?.shd ? 1 : 0)) return { page: l.page, top: box.y0, bottom: box.y1, y: box.y1, box, first: l };
     const z = ps.length > 1 ? find(ps.at(-1), l.i) : h;
+    if (z && z.line.page > l.page) t.keep = false; // (LaTeX splits it between two pages)
     if (!z || z.line.page !== l.page) return null;
     return { page: l.page, top: l.y - L * 0.8 - before, bottom: z.line.y + eff(ps.at(-1), 'line') * 0.2 + eff(ps.at(-1), 'after'), y: z.line.y };
   };
@@ -148,6 +150,10 @@ export function settle(conv, pdf, styles) {
     return used.length > 0 && end - Math.max(...used) > conv.para.pitch * 3;
   };
 
+  /** What a paragraph's own border takes over or under its text (the lines of
+   *  one block of code share theirs: Word draws it once, around them all). */
+  const edge = (b, side, other) => { const e = b?.pPr?.border?.[side]; return !e || ORNAMENT(b) || JSON.stringify(b.pPr.border) === JSON.stringify(other?.pPr?.border) ? 0 : (e.space ?? 1) + (e.width || 0.4); };
+
   let from = 0;
   walk(body, null);
 
@@ -170,6 +176,7 @@ export function settle(conv, pdf, styles) {
       const L = eff(b, 'line') || conv.para.pitch;
       from = h.line.i + 1;
       here = { page: h.line.page, top: h.line.y - L * 0.8, L, line: h.line, y: h.line.y };
+      if (!b.at && (b.pPr?.jc || jcOf(b.style)) === 'both') sameLines(b, h.line, textOf(b), pdf, list === body ? pdf.sides(h.line, g.left, g.right).right : 0, h.at ? pdf.xAt(h) + pdf.edges(h.line).left : 0);
     } else if (b.t === 'table') {
       here = tableAt(b);
       if (!here) return;
@@ -196,6 +203,8 @@ export function settle(conv, pdf, styles) {
     last = { ...here, b };
     const set = (x, v) => { x.pPr.spacing = { ...(x.pPr.spacing || {}), ...v }; };
     if (!prev || prev.page !== here.page) {
+      // lines of code LaTeX splits between two pages
+      if (prev?.b?.pPr?.keepNext && b.style === 'Code') for (let k = i - 1; list[k]?.style === 'Code'; k--) delete list[k].pPr.keepNext;
       if (prev && list === body && here.page === prev.page + 1 && !breaks(b) && body[i - 1]?.t !== 'sect' && short(prev.page)) {
         const p = b.t === 'p' ? b : b.rows?.[0].cells[0]?.blocks.find((x) => x.t === 'p');
         if (p) p.pPr.pageBreakBefore = true;
@@ -219,6 +228,7 @@ export function settle(conv, pdf, styles) {
 
     function fit(gap, a) {
       if (gap > g.h * 0.8) return;
+      gap -= edge(b, 'top', a) + (a ? edge(a, 'bottom', b) : 0);
       const after = a && a.t === 'p' ? eff(a, 'after') : 0;
       // (Word keeps the whole line inside the page's text, TeX only its baseline)
       if (here.line) gap -= Math.max(0, here.line.y + here.L * 0.2 + 6 - (g.h - g.bottom));
@@ -235,3 +245,90 @@ export function settle(conv, pdf, styles) {
   return last;
   }
 }
+
+/* Word breaks lines one at a time, TeX the whole paragraph at once: where that
+ * would give a paragraph another number of lines, its letters are set a hair
+ * closer or wider (at most 0.3 pt each) so that it takes the PDF's. */
+
+const key = (s) => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
+/** The PDF's lines of a paragraph that starts at `first`. */
+function linesOf(pdf, text, first) {
+  const all = key(text), out = [];
+  let got = 0;
+  for (let i = first.i; i < first.i + 80 && got < all.length * 0.97; i++) {
+    const l = pdf.lines[i];
+    if (!l) return null;
+    if (l.page !== first.page && (pdf.isHeader(l) || l.y < pdf.geometry.top)) continue;
+    // (a raised mark or a note's number, read as a line of its own)
+    if (l.size < first.size * 0.8) { if (l.key.length > 12) continue; got += l.key.length; continue; }
+    const head = l.key.slice(0, 8).replace(/-$/, '');
+    if (i > first.i && !all.includes(head)) return null;
+    out.push(l);
+    got += l.key.replace(/-$/, '').length;
+  }
+  return got >= all.length * 0.97 && got < all.length * 1.1 + 4 ? out : null;
+}
+
+/** Width of a font's space in Word, in ems (TeX sets none: it leaves room). */
+const spaceOf = (f) => (f.mono ? 0.525 : /^Latin Modern Roman/.test(f.family) ? (f.bold ? 0.383 : f.italic ? 0.358 : 0.333) : /^Latin Modern/.test(f.family) ? 0.333 : /Heros|Adventor|Helvet|Arial/.test(f.family) ? 0.278 : /Bonum|Schola/.test(f.family) ? 0.3 : 0.25);
+
+/** The words of those lines at their natural width: [{ w, n (letters), s (space after) }] */
+function wordsOf(lines, text, skip) {
+  const all = key(text), out = [];
+  let cur = null;
+  const close = (s) => { if (cur) { cur.s = s; out.push(cur); } cur = null; };
+  lines.forEach((l, k) => {
+    let prev = null, tail = '', lastW = 0;
+    for (const it of l.items) {
+      if (!k && it.x + it.w <= skip) continue;
+      if (it.size > l.size * 1.5) return;
+      const space = it.size * spaceOf(it.font);
+      if (prev && it.x - prev.x - prev.w > it.size * 0.13) close(space);
+      const chars = [...it.str.normalize('NFKC')], n = chars.filter((c) => c.trim()).length;
+      let e = 0;
+      for (const c of chars) {
+        if (!c.trim()) { close(space); continue; }
+        lastW = it.ems?.length === n ? it.ems[e] * it.size : it.w / chars.length;
+        e++;
+        cur ||= { w: 0, n: 0 };
+        cur.w += lastW; cur.n++;
+        tail = (tail + c).slice(-6);
+      }
+      prev = it;
+    }
+    const next = lines[k + 1];
+    if (!next) return;
+    // a word TeX divided is one again
+    if (cur && /.-$/.test(tail) && all.includes(key(tail.slice(0, -1) + next.text.slice(0, 3)))) { cur.w -= lastW; cur.n--; } else close(l.size * spaceOf(prev?.font || {}));
+  });
+  close(0);
+  return out;
+}
+
+/** Lines the words take, in a first line and others this wide. */
+function count(words, first, wide, more, squeeze) {
+  let n = 1, x = 0, spaces = 0, room = first;
+  for (const w of words) {
+    const width = w.w + w.n * more;
+    if (x && x + width - spaces * squeeze > room + 0.05) { n++; x = 0; spaces = 0; room = wide; }
+    x += width + w.s + more; spaces += w.s;
+  }
+  return n;
+}
+
+export function sameLines(b, first, text, pdf, wideAs, skip = 0) {
+  const lines = linesOf(pdf, text, first);
+  if (!lines) return;
+  const x1 = lines.length > 1 ? Math.max(...lines.slice(0, -1).map((l) => l.x1)) : wideAs;
+  if (!x1 || lines.some((l) => l.x1 > x1 + 8)) return;
+  const x0 = lines.length > 1 ? Math.min(...lines.slice(1).map((l) => l.x0)) : first.x0;
+  const start = Math.max(first.x0, skip), words = wordsOf(lines, text, skip);
+  const taken = (more, squeeze) => count(words, x1 - start, x1 - x0, more, squeeze);
+  // (Word may close the spaces of a justified line a little to fit one more word)
+  const steps = [0, -0.05, 0.05, -0.1, 0.1, -0.15, 0.15, -0.2, 0.2, -0.25, 0.25, -0.3, 0.3];
+  const more = steps.find((s) => taken(s, 0) === lines.length && taken(s, 0.2) === lines.length)
+    ?? steps.find((s) => taken(s, 0) === lines.length);
+  if (more) for (const r of b.runs) spread(r, more);
+}
+const spread = (r, more) => { if (r.t === 'text' && !r.f?.spacing) r.f = { ...r.f, spacing: more }; (r.runs || []).forEach((x) => spread(x, more)); };

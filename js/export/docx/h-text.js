@@ -113,7 +113,7 @@ handle({
       if (tc) change.color = this.colorOf(tc[1].trim());
       const sz = /\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\b/.exec(opt);
       if (sz && this.sizes[sz[1]]) change.size = this.sizes[sz[1]] * ((this.top.size || this.bodySize) / this.sizes.normalsize);
-      this.run(`\u00a0${text.replace(/\\strut\s*/g, '')}\u00a0`, change);
+      this.run(`\\,${text.replace(/\\strut\s*/g, '')}\\,`, change);
     }
   },
 
@@ -399,7 +399,7 @@ handle({
     const hit = this.resolveInput(f, this.inputBase);
     const cap = /caption\s*=\s*\{?([^,}]*)\}?/.exec(opt);
     if (cap) this.caption(cap[1], 'listing');
-    if (hit) this.codeBlock(codeLines(hit.text, opt), name === 'lstinputlisting' ? this.lstOptions(opt) : opt);
+    if (hit) this.codeBlock(codeLines(hit.text, opt), name === 'lstinputlisting' ? this.lstOptions(opt) : opt, name === 'lstinputlisting');
     else this.warn(`No se pudo leer «${f}».`);
   }])),
 

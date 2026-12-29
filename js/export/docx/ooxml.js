@@ -346,7 +346,7 @@ function styleXml(id, name, { type = 'paragraph', basedOn, next, pPr: pp = '', r
 export function stylesXml(S) {
   const body = S.body;
   const lang = S.lang || 'es-ES';
-  let out = `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${esc(body.family)}" w:hAnsi="${esc(body.family)}" w:cs="${esc(body.family)}" w:eastAsia="${esc(body.family)}"/><w:sz w:val="${hp(body.size)}"/><w:szCs w:val="${hp(body.size)}"/><w:lang w:val="${lang}" w:eastAsia="${lang}" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`;
+  let out = `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${esc(body.family)}" w:hAnsi="${esc(body.family)}" w:cs="${esc(body.family)}" w:eastAsia="${esc(body.family)}"/><w:kern w:val="2"/><w:sz w:val="${hp(body.size)}"/><w:szCs w:val="${hp(body.size)}"/><w:lang w:val="${lang}" w:eastAsia="${lang}" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`;
   for (const st of S.list) {
     const f = st.f || {};
     const pp = pPr(null, st.p || {});
@@ -520,6 +520,9 @@ export function buildDocx(doc) {
     files.push({ name: 'word/_rels/fontTable.xml.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${emb.map((f, i) => `<Relationship Id="rIdFont${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="fonts/font${i + 1}.odttf"/>`).join('')}</Relationships>` });
     emb.forEach((f, i) => files.push({ name: `word/fonts/font${i + 1}.odttf`, data: obfuscateFont(f.bytes, f.key) }));
   }
+  // the fonts inside the file go by their own name
+  const own = Object.fromEntries((doc.embedFonts || []).filter((f) => f.alt).map((f) => [f.alt, f.name]));
+  if (Object.keys(own).length) for (const f of files) if (typeof f.data === 'string' && /^word\/(?!fontTable)/.test(f.name)) f.data = f.data.replace(/(w:(?:ascii|hAnsi|cs|eastAsia)=")([^"]+)(?=")/g, (all, a, n) => (own[n] ? a + own[n] : all));
   return zipStore(files);
 }
 
@@ -528,13 +531,18 @@ function settingsXml(s = {}) {
 }
 
 const GENERIC = (f) => (/mono|courier|typewriter|consol/i.test(f) ? ['modern', 'fixed'] : /sans|arial|helvet|heros|biolinum|adventor/i.test(f) ? ['swiss', 'variable'] : ['roman', 'variable']);
+// TeX's versions of well-known faces, and the one with the same widths Word has
+const SAME_AS = { 'TeX Gyre Termes': 'Times New Roman', 'TeX Gyre Heros': 'Arial', 'TeX Gyre Cursor': 'Courier New', 'TeX Gyre Pagella': 'Palatino Linotype', 'TeX Gyre Bonum': 'Bookman Old Style', 'TeX Gyre Schola': 'Century Schoolbook', 'TeX Gyre Adventor': 'Century Gothic', 'TeX Gyre Chorus': 'Monotype Corsiva' };
 function fontTableXml(fonts, embed = []) {
-  const names = [...new Set([...fonts, ...embed.map((f) => f.name)])];
+  const names = [...new Set([...fonts.filter((f) => !embed.some((e) => e.alt === f)), ...embed.map((f) => f.name)])];
   return `${HEAD}<w:fonts ${NS}>${names.map((f) => {
     const [fam, pitch] = GENERIC(f);
-    const k = embed.findIndex((e) => e.name === f);
-    const em = k >= 0 ? `<w:embedRegular r:id="rIdFont${k + 1}" w:fontKey="${embed[k].key}"/>` : '';
-    return `<w:font w:name="${esc(f)}"><w:charset w:val="00"/><w:family w:val="${fam}"/><w:pitch w:val="${pitch}"/>${em}</w:font>`;
+    const em = ['regular', 'bold', 'italic', 'bold-italic'].map((face) => {
+      const k = embed.findIndex((e) => e.name === f && (e.face || 'regular') === face);
+      return k < 0 ? '' : `<w:embed${face.split('-').map((x) => x[0].toUpperCase() + x.slice(1)).join('')} r:id="rIdFont${k + 1}" w:fontKey="${embed[k].key}"/>`;
+    }).join('');
+    const alt = embed.find((e) => e.name === f)?.alt || SAME_AS[f];
+    return `<w:font w:name="${esc(f)}">${alt ? `<w:altName w:val="${alt}"/>` : ''}<w:charset w:val="00"/><w:family w:val="${fam}"/><w:pitch w:val="${pitch}"/>${em}</w:font>`;
   }).join('')}</w:fonts>`;
 }
 

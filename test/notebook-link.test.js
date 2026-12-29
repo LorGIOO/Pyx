@@ -71,6 +71,8 @@ vi.mock('../js/core/platform.js', async (orig) => ({
       return { mtime: -1, size: -1 };
     }
   }),
+  pathExists: async (p) => existsSync(p),
+  readNotebook: async (p) => JSON.parse(readFileSync(p, 'utf8')).cells,
   readTextFile: async (p) => readFileSync(p, 'utf8'),
   kernelExec: (req) => new Promise((resolve, reject) => {
     if (req.nblink) asked[req.nblink] = (asked[req.nblink] || 0) + 1;
@@ -81,6 +83,8 @@ vi.mock('../js/core/platform.js', async (orig) => ({
 }));
 
 const runner = await import('../js/editor/cell-runner.js');
+const { gatherTree } = await import('../js/compile/gather.js');
+const { runProjectPython } = await import('../js/compile/run-python.js');
 const { hashString } = await import('../js/core/hash.js');
 
 const nbDir = join(base, 'Calculos');
@@ -316,6 +320,37 @@ describe.skipIf(!python)('\\pynotebook: resolveNotebook con el kernel real', { t
     expect(await watch.checkLinks()).toBe(false); // said once
     expect(calls).toBe(1);
     watch.setLinkWatch([]);
+    runner.nsReset(base);
+  });
+
+  // [the notebook's cells, then the same after an edit; the document's own cell; \py{…}; its value]
+  it.each([
+    ['borrar la celda que cambiaba un valor', ['x = 1', 'x = 2'], ['x = 1'], '', 'x', '1'],
+    ['borrar la que modificaba una lista', ['x = [1]', 'x.append(2)'], ['x = [1]'], '', 'x', '[1]'],
+    ['dos nombres de la misma lista', ['x = [1]\ny = x', 'z = 0'], ['x = [1]\ny = x', 'x.append(2)'], '', 'y', '[1, 2]'],
+    ['una celda que cambia de contenido', ['x = 1', 'x = 5', 'z = 0'], ['x = 1', 'w = 5', 'z = 0'], '', 'x', '1'],
+    ['un atributo puesto a una clase', ['class V:\n    E = 1', 'V.E = 210', 'z = 0'], ['class V:\n    E = 1', 'V.E = 210', 'z = 1'], '', 'V.E + z', '211'],
+    ['el documento modifica un valor del cuaderno', ['x = [1]', 'z = 0'], ['x = [1]', 'z = 1'], 'x.append(7)', 'x', '[1, 7]'],
+  ])('editado con Jupyter cerrado, lo mismo que desde cero: %s', async (name, before, after, own, expr, want) => {
+    const file = `ed${hashString(name)}.ipynb`;
+    const root = join(base, 'doc.pltx');
+    const text = `\\pynotebook{${file}}\n${own ? `%#python id=mia\n${own}\n%#end\n` : ''}\\py{${expr}}\n`;
+    const compile = async (codes, session) => {
+      if (session) { await runner.runCellCode('', { cwd: base, reset: true }); runner.nsReset(base); }
+      writeFileSync(join(base, file), JSON.stringify({ cells: codes.map((source, i) => ({ source, id: `c${i}` })) }));
+      const files = await gatherTree(root, text, base, { save: false });
+      const phase = {};
+      const { valueMap } = await runProjectPython({ files, rootPath: root, cwd: base, phase, mine: () => true });
+      return { value: valueMap[expr].value, ran: phase.ran };
+    };
+    const first = await compile(before, true);
+    // The same notebook in a new session: its saved values, none of its cells.
+    const again = await compile(before, true);
+    expect(again.value).toBe(first.value);
+    expect(again.ran).toBe(own ? 1 : 0);
+    expect((await compile(after, true)).value).toBe(want);  // a new session
+    await compile(before, true);
+    expect((await compile(after, false)).value).toBe(want); // the same one
     runner.nsReset(base);
   });
 

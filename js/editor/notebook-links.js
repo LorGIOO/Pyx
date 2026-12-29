@@ -8,7 +8,7 @@ import { dirOf } from '../core/paths.js';
 import { t as tr } from '../core/i18n.js';
 import { K } from './kernel-state.js';
 import { kernelIdle } from './kernel-complete.js';
-import { withKernelLock, ns, nsRecord, nsFail, nsReads, execKey, markScope, ensureKernel } from './cell-runner.js';
+import { withKernelLock, ns, nsRecord, nsFail, nsDrop, nsMarkStale, nsReads, execKey, markScope, scopeCurrent, ensureKernel } from './cell-runner.js';
 
 /* ---------------- linked notebooks: their values, not their code ----------------
    See kernel.py `_nb_fetch`. For each \pynotebook the document takes the
@@ -73,21 +73,13 @@ export async function resolveNotebook(nbPath, cells, needed, cwd, { fresh = fals
     // everything Pyx's last run of it left, with the cells it came from, so
     // the dependency graph runs ONLY what changed — not the whole notebook.
     //
-    // Once per namespace and snapshot: a notebook with a cell that FAILS never
-    // gets to "ran here", and every compile used to load its whole snapshot
-    // again. What the first restore put back is still there (same epoch) and
-    // the ledger knows which cells are pending.
-    const meta = Array.isArray(r && r.watch) && r.watch.length ? await stampsOf([r.watch[0]]) : null;
-    const memo = restoreMemo.get(nbPath);
-    if (memo && meta && ns.known && memo.epoch === ns.epoch && memo.stamp === meta[0]) {
-      // (Not `restored`: cells that ran since are not in the snapshot, so the
-      // save that follows writes everything, not only this compile's cells.)
-      return memo.kept
-        ? { mode: 'run', ...base, ms: performance.now() - t0, resumed: true, reason: `${why}; solo se ejecuta lo que falta` }
-        : { mode: 'run', ...base, ms, reason: why };
+    // Only into a namespace where none of its cells ran: what this session
+    // holds of them is newer than the snapshot, and the graph follows it.
+    const { ran } = ns.state();
+    if (entries.some((e) => ran.has(e.key))) {
+      return { mode: 'run', ...base, ms, resumed: true, reason: `${why}; solo se ejecuta lo que falta` };
     }
     const restored = await restoreNotebook(nbPath, entries, cwd);
-    if (meta) restoreMemo.set(nbPath, { epoch: ns.epoch, stamp: meta[0], kept: restored || 0 });
     if (restored) {
       return { mode: 'run', ...base, ms: performance.now() - t0, restored, reason: `${why}; solo se ejecuta lo que ha cambiado` };
     }
@@ -106,7 +98,7 @@ export async function resolveNotebook(nbPath, cells, needed, cwd, { fresh = fals
   return {
     mode: 'link',
     ...base,
-    entries: [{ key: execKey(nbPath, null, cell), cell, notebook: true, link: { names: avail }, info: linkInfo(avail, modules) }],
+    entries: [{ key: execKey(nbPath, null, cell), cell, notebook: true, link: { names: avail, when: r.when }, info: linkInfo(avail, modules) }],
     names: avail, source: r.source, from: r.from, label: r.label, when: r.when,
     missing: (r.missing || []).filter((n) => names.includes(n) && !(own && own.has(n))),
     errors: r.errors || {}, ms,
@@ -131,7 +123,17 @@ export async function resolveNotebook(nbPath, cells, needed, cwd, { fresh = fals
    the next call ask again — never the other way round. */
 const linkCache = new Map(); // notebook path -> { key, r, watch, stamps, sig, live }
 
-const restoreMemo = new Map(); // notebook path -> { epoch, stamp, kept } (resolveNotebook)
+/* Which snapshot the namespace's values of a notebook are the ones of:
+   notebook path -> { when, codeHash }, and the run records (exec-state) of its
+   cells that snapshot holds. What ran since is what the next save writes. */
+const held = new Map();
+const savedRuns = new WeakSet();
+const hold = (nbPath, when, codeHash, keys = []) => {
+  held.set(nbPath, { when, codeHash, epoch: ns.epoch });
+  const { ran } = ns.state();
+  for (const k of keys) if (ran.has(k)) savedRuns.add(ran.get(k));
+};
+const heldOf = (nbPath) => { const h = held.get(nbPath); return h && h.epoch === ns.epoch ? h : null; };
 
 async function rawStamps(paths) {
   try {
@@ -304,7 +306,13 @@ export function notebookNote(nbPath, plan, ran) {
 
 /** The notebook's last full run back in the namespace, its cells in the
  *  ledger: returns how many cells need not run again (0/null: nothing to
- *  restore). Only cells still in the notebook with the same code count. */
+ *  restore).
+ *
+ *  Values come back ONE BY ONE, as the snapshot holds them: `m = lst` comes
+ *  back as two lists. A cell with such a name — or one that keeps something
+ *  from call to call — is recorded as pending, and the graph runs it, and what
+ *  modifies the same object, again. And a cell deleted since is recorded too:
+ *  that is how the graph takes its names, and what it did to others', away. */
 async function restoreNotebook(nbPath, entries, cwd) {
   if (!ns.known) return null; // the next run starts from a reset anyway
   let r;
@@ -320,14 +328,25 @@ async function restoreNotebook(nbPath, entries, cwd) {
     noteLinkProblem(`${nbName(nbPath)}: no se pudieron recuperar ${lost.slice(0, 5).map(([n, e]) => `${n} (${e})`).join('; ')}; las celdas que los definen se ejecutan de nuevo`);
   }
   const loaded = new Set(r.loaded || []);
+  const apart = new Set(r.apart || []);
+  const values = new Set((r.loaded || []).filter((n) => !(r.modules || []).includes(n)));
+  // Its values as loaded this session, from this same snapshot, are these.
+  const { ran } = ns.state();
+  const h = heldOf(nbPath);
+  if (h && h.when === r.when) nsDrop([...ran.keys()].filter((k) => k.startsWith(`${nbPath}::`)));
+  // Another cell that gave one of these names its value: it no longer holds it.
+  nsMarkStale([...ran].filter(([k, c]) => !k.startsWith(`${nbPath}::`) && [...c.D].some((d) => values.has(d))).map(([k]) => k));
   const current = new Map(entries.map((e) => [e.key, e.cell.codeHash]));
   let kept = 0;
   for (const c of r.ledger) {
-    // A cell whose values did not all come back is not "already run".
-    if (!current.has(c.key) || !(c.defs || []).every((d) => loaded.has(d))) continue;
-    nsRecord(c.key, c.hash, cwd, c.reads || [], new Set(c.defs || []));
+    const D = new Set(c.defs || []);
+    if (current.has(c.key) && [...D].some((d) => !loaded.has(d) || apart.has(d))) { nsFail(c.key, D); continue; }
+    nsRecord(c.key, c.hash, cwd, c.reads || [], D);
     if (current.get(c.key) === c.hash) kept++;
   }
+  ns.place(r.ledger.map((c) => c.key));
+  ns.setFacts(r);
+  hold(nbPath, r.when, r.codeHash, r.ledger.map((c) => c.key));
   return kept || null;
 }
 
@@ -343,6 +362,7 @@ export async function runLinkEntry(entry, cwd, meta = {}) {
   }
   if (res && res.ok) {
     nsRecord(key, entry.cell.codeHash, cwd, [], meta.D);
+    hold(entry.cell.notebook, entry.link.when, null);
     markScope(key); // the apply kept what it gave each name (kernel _SCOPES)
     const bad = Object.entries(res.errors || {});
     // What the functions it took USE and could not be brought along: without
@@ -367,9 +387,31 @@ export async function runLinkEntry(entry, cwd, meta = {}) {
   return { ok: false, stdout: '', stderr: msg, error: { type: 'Error', msg: `${tr('no se pudieron cargar los valores del cuaderno', 'the notebook values could not be loaded')}: ${msg}` } };
 }
 
+/** The notebooks whose cells had to run here: keep the values of those that
+ *  are complete and whose snapshot is behind, so they do not run again (they
+ *  are loaded next time). Called BEFORE a cell of the document runs — it may
+ *  modify the notebook's objects, and the snapshot must hold what the notebook
+ *  gave — and at the end. Holding the kernel lock.
+ *  @param {Map<string, object>} plans  notebook path -> what resolveNotebook returned
+ *  @returns {Promise<string[]>} the ones saved */
+export async function saveRanNotebooks(plans, cwd) {
+  const out = [];
+  let learned = false;
+  for (const [nbPath, plan] of plans) {
+    if (plan.mode !== 'run' || !nsHasRun(plan.entries)) continue;
+    const { ran } = ns.state();
+    const h = heldOf(nbPath);
+    if (h && h.codeHash === plan.codeHash && plan.entries.every((e) => savedRuns.has(ran.get(e.key)))) continue;
+    if (!learned) { ns.learn(); learned = true; }
+    const saved = await saveNotebookValues(nbPath, plan, cwd);
+    if (saved && saved.saved) out.push(nbPath);
+  }
+  return out;
+}
+
 /** After the notebook's cells ran here: keep their values as its snapshot,
  *  so they are not run again (plan: what resolveNotebook returned). */
-export async function saveNotebookValues(nbPath, plan, cwd, fresh = null) {
+export async function saveNotebookValues(nbPath, plan, cwd) {
   if (!plan || !plan.entries || !plan.entries.length) return null;
   const reads = nsReads(plan.entries.map((e) => e.key)).map((r) => [r.path, r.mtime, r.size]);
   // A FULL snapshot when the notebook can be followed: every name its cells
@@ -378,6 +420,7 @@ export async function saveNotebookValues(nbPath, plan, cwd, fresh = null) {
   // the changed cells run (resolveNotebook → kernel.py _nb_restore).
   const names = new Set(plan.names || []);
   let ledger;
+  const fresh = new Set(); // what the cells that ran since the last snapshot define or modify
   if (notebookDefs(plan.entries.map((e) => e.cell))) {
     const { ran } = ns.state();
     ledger = [];
@@ -387,6 +430,7 @@ export async function saveNotebookValues(nbPath, plan, cwd, fresh = null) {
       if (!r || r.stale || r.hash !== e.cell.codeHash) continue;
       const defs = [...new Set([...analyzePython(e.cell.code).defs, ...(r.D || [])])];
       for (const d of defs) names.add(d);
+      if (!savedRuns.has(r)) for (const d of defs) fresh.add(d);
       ledger.push({ key: e.key, hash: r.hash, defs, reads: r.reads || [] });
     }
   }
@@ -396,12 +440,14 @@ export async function saveNotebookValues(nbPath, plan, cwd, fresh = null) {
       notebook: nbPath, names: [...names], extra: ledger ? [] : (plan.extras || []), codeHash: plan.codeHash, reads, cwd,
       // What each of its cells gave its names when it ran (captureScope):
       // the file's own values, not what a later file left in their place.
-      scopes: plan.entries.map((e) => e.key),
+      scopes: plan.entries.map((e) => e.key).filter(scopeCurrent),
       cells: plan.entries.map((e) => e.cell.code),
       ledger,
-      // Only what the cells that ran this time defined is pickled again.
-      fresh: fresh ? [...fresh] : undefined,
+      // Only that is pickled again: the rest is in the snapshot of `since`.
+      fresh: [...fresh],
+      since: (heldOf(nbPath) || {}).when,
     });
+    if (res && res.saved) hold(nbPath, res.when, plan.codeHash, plan.entries.map((e) => e.key));
     if (res && res.error) noteLinkProblem(`${nbName(nbPath)}: no se pudieron guardar sus valores (${res.error})`);
     return res;
   } catch (e) {

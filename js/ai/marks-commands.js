@@ -90,7 +90,6 @@ async function eachDoc(fn, all) {
 }
 export const acceptAllAi = (all = true) => eachDoc((s, id) => s.acceptAi(id), all);
 export const revertAllAi = (all = true) => eachDoc((s, id) => s.revertAi(id), all);
-export const forgetAi = (all = true) => eachDoc((s, id) => s.clearAi(id), all);
 
 /** The AI's mark under a position of a view (for the right-click menu). */
 export function aiMarkAt(view, pos) {

@@ -256,7 +256,13 @@ while True:
             src = textwrap.dedent(_source(v))
             if not _defines(src, n):
                 raise ValueError("no define el nombre")
-            item = {"source": src, "hash": hashlib.blake2b(src.encode("utf-8"), digest_size=16).hexdigest()}
+            # A class's plain attributes as they are NOW (`Viga.E = 210e3` in
+            # another cell is not in its source).
+            attrs = {a: x for a, x in vars(v).items() if type(x) in (int, float, str, bool, type(None))
+                     and not a.startswith("__")} if isinstance(v, type) else {}
+            item = {"source": src, "hash": hashlib.blake2b((src + (repr(attrs) if attrs else "")).encode("utf-8"), digest_size=16).hexdigest()}
+            if attrs:
+                item["attrs"] = attrs
             deps = _src_deps(src)
         except Exception:
             item = None

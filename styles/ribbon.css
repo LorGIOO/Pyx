@@ -262,19 +262,6 @@
 }
 .ribbon-field-row { display: flex; align-items: center; gap: 6px; }
 .ribbon-field label { font-size: 11px; color: var(--theme-ribbon-text); min-width: 48px; }
-.ribbon-select,
-.ribbon-text-input {
-  height: 22px;
-  font-size: 11px;
-  padding: 0 4px;
-  border: 1px solid var(--theme-ribbon-input-border);
-  background: var(--theme-ribbon-input-bg);
-  color: var(--theme-ribbon-input-text);
-  min-width: 110px;
-}
-.ribbon-select:focus,
-.ribbon-text-input:focus { outline: none; border-color: var(--theme-ribbon-input-focus-border); }
-
 /* Toolbar dropdowns (TeXstudio-style combos) */
 /* Captioned dropdowns align in a 2-column grid: every NAME shares the left
    column (right-aligned, so they line up) and every control shares the right
@@ -532,11 +519,3 @@
   .ribbon-tab { padding: 6px 8px; }
 }
 
-/* Theme picker swatches */
-.theme-swatch-row { display: flex; gap: 3px; margin-top: 2px; }
-.theme-swatch {
-  width: 20px; height: 16px;
-  border: 1px solid var(--theme-ribbon-input-border);
-  cursor: default;
-}
-.theme-swatch.active { outline: 2px solid var(--theme-accent); outline-offset: 1px; }

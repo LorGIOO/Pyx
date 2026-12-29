@@ -6,7 +6,7 @@ import { findPyExprs, collectPyIfConds } from '../compile/latex-bridge.js';
 import { randomId } from '../core/hash.js';
 import { docIdOf } from './doc-id.js';
 import { CELL_OPEN, CELL_CLOSE, cellKey, parseCells, cellAtLine } from './cell-parse.js';
-import { runCellCode, withKernelLock, recordRender, takeRestartReason, nsRecord, nsFail, nsMarkStale, nsDrop, nsPlan, nsSettle, execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry, saveNotebookValues, nsHasRun } from './cell-runner.js';
+import { runCellCode, withKernelLock, recordRender, takeRestartReason, nsRecord, nsFail, nsMarkStale, nsDrop, nsPlan, nsSettle, execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry, saveRanNotebooks, nsHasRun } from './cell-runner.js';
 import { executePlan } from './dep-plan.js';
 import { general } from '../solid/stores/settingsStore.js';
 import { broadcastCellRefresh } from './setup.js';
@@ -99,29 +99,17 @@ async function docProgram(docId, cells, view = null, cwd = undefined, { fresh = 
     owned: (key) => key.startsWith(prefix) || nbPrefixes.some((p) => key.startsWith(p)),
     nbErrors,
     plans,
-    nbRan: new Set(), // notebooks whose cells ran (runEntry)
   };
 }
 
 /** Run one entry of a document's program: its own cell (output shown in the
  *  editor), a linked notebook's values (loaded, nothing runs) or — when it
  *  has no values to take — one of the notebook's cells (from its folder). */
-function runEntry(docId, entry, cwd, meta, prog) {
+async function runEntry(docId, entry, cwd, meta, prog) {
   if (entry.link) return runLinkEntry(entry, cwd, meta);
-  if (entry.notebook) {
-    if (prog) prog.nbRan.add(entry.cell.notebook);
-    return execCellFor(null, null, entry.cell, cwd, { ...meta, runCwd: entry.cell.dir });
-  }
+  if (entry.notebook) return execCellFor(null, null, entry.cell, cwd, { ...meta, runCwd: entry.cell.dir });
+  await saveRanNotebooks(prog.plans, cwd);
   return execCell(docId, entry.cell, cwd, meta);
-}
-
-/** A notebook whose cells had to run here: keep its values, so it is not run
- *  again (they are loaded next time). Holding the kernel lock. */
-async function saveRanNotebooks(prog, cwd) {
-  for (const nbPath of prog.nbRan) {
-    const plan = prog.plans.get(nbPath);
-    if (plan && plan.mode === 'run' && nsHasRun(plan.entries)) await saveNotebookValues(nbPath, plan, cwd);
-  }
 }
 
 /** A linked notebook's cell failed (or a notebook could not be read) while
@@ -244,7 +232,7 @@ async function runOne(view, cell) {
     });
     if (!out.ok) { nsMarkStale(out.notRun.map((i) => entries[i].key)); broadcastCellRefresh(); }
     nsSettle(out);
-    await saveRanNotebooks(prog, cwd);
+    await saveRanNotebooks(prog.plans, cwd);
     reportNotebookProblem(docId, target, nbFail, nbErrors);
   });
   if (render) scheduleHandcalcsCompile();
@@ -324,7 +312,7 @@ async function runRange(view, from, to) {
       // above the range: the next compile starts from scratch.
       nsSettle({ ran, skipped: [], notRun: [...notRun, ...plan.run.filter((i) => i > (ran.at(-1) ?? -1) && i < end)] });
     }
-    await saveRanNotebooks(prog, cwd);
+    await saveRanNotebooks(prog.plans, cwd);
   });
   broadcastCellRefresh();
   if (render) scheduleHandcalcsCompile();

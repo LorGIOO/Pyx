@@ -92,6 +92,10 @@ export function createExecState() {
     },
     get facts() { return facts; },
 
+    /** A linked notebook's values were put back in the namespace, with the
+     *  cells they came from: they stand together, in this order. */
+    place(keys) { const own = new Set(keys); order = [...order.filter((k) => !own.has(k)), ...keys]; },
+
     /** The namespace was changed by something that is not a cell. */
     doubt() { doubtful = true; },
 
@@ -103,17 +107,26 @@ export function createExecState() {
      */
     settle(out) {
       const { program, plan, args } = planned || {};
+      if (!program || !known) { planned = null; return true; }
+      const late = this.learn();
       planned = null;
-      if (!program || !known) return true;
-      const late = planRun({ ...args, immutable, facts });
       // A run from an empty namespace is a full run, whatever was known.
       if (args.ran.size && !planHeld(plan, late, out)) { doubtful = true; return false; }
+      if (!args.interactive) order = program.map((c) => c.key);
+      return true;
+    },
+
+    /** What each cell of the plan being run defines, with what the kernel
+     *  knows by now of the objects (an alias seen only once it ran). */
+    learn() {
+      if (!planned) return null;
+      const { program, args } = planned;
+      const late = planRun({ ...args, immutable, facts });
       program.forEach((c, i) => {
         const r = ran.get(c.key);
         if (r && (r.hash === c.hash || r.hash === null)) r.D = late.effects[i].D;
       });
-      if (!args.interactive) order = program.map((c) => c.key);
-      return true;
+      return late;
     },
 
     /**

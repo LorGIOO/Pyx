@@ -12,7 +12,7 @@ import {
   runCellCode, evalExpressions, withKernelLock, nsReads, nsPlan, nsSettle, nsMarkStale, nsDrop,
   HANDCALCS_MAGIC, cachedRender, renderKnown, takeRestartReason,
   execKey, programOf, forgetNames, ensureStarNames, resolveNotebook, runLinkEntry,
-  saveNotebookValues, notebookNote, nsHasRun, captureScope, scopeCurrent, takeLinkProblems,
+  saveRanNotebooks, notebookNote, nsHasRun, captureScope, scopeCurrent, takeLinkProblems,
 } from '../editor/cell-runner.js';
 import { setLinkWatch } from '../editor/link-watch.js';
 import { executePlan } from '../editor/dep-plan.js';
@@ -91,7 +91,7 @@ export async function runProjectPython({ files, rootPath, cwd, pythonOnly, fresh
     let scope = { scopes: {}, captures: new Map() }; // py-scope.js
     const nbRan = new Set();   // notebooks whose cells ran in this compile
     const nbSaved = new Set(); // ... and whose values were then saved
-    const nbFresh = new Map(); // notebook → names its cells that ran define
+    const saveNbs = async () => { for (const p of await saveRanNotebooks(nbPlans, cwd)) nbSaved.add(p); };
     const prepare = async (fresh) => {
       nbPlans.clear();
       for (const f of nbFiles) {
@@ -225,10 +225,7 @@ export async function runProjectPython({ files, rootPath, cwd, pythonOnly, fresh
           phase.ran++;
           if (notebook) {
             nbRan.add(path);
-            // What it (re)defines: only these are pickled again on save.
-            if (!nbFresh.has(path)) nbFresh.set(path, new Set());
-            for (const d of plan.effects[i].D || []) nbFresh.get(path).add(d);
-          }
+          } else await saveNbs();
           const od = notebook ? null : state.documents.find((d) => !d.kind && samePath(d.path, path));
           const view = od ? getViewOfDoc(od.id) : null;
           // A notebook's cells run from the notebook's folder, as in Jupyter.
@@ -283,12 +280,7 @@ export async function runProjectPython({ files, rootPath, cwd, pythonOnly, fresh
       if (!out.ok) nsMarkStale(out.notRun.map((i) => program[i].key));
       // A notebook whose cells had to run here: its values are saved now,
       // so the next compile (or the next session) loads them instead.
-      for (const [nbPath, nbPlan] of nbPlans) {
-        if (nbPlan.mode === 'run' && nbRan.has(nbPath) && !C.cancelRequested && nsHasRun(nbPlan.entries)) {
-          const saved = await saveNotebookValues(nbPath, nbPlan, cwd, (nbPlan.restored || nbPlan.ranHere) ? nbFresh.get(nbPath) : null);
-          if (saved && saved.saved) nbSaved.add(nbPath);
-        }
-      }
+      if (!C.cancelRequested) await saveNbs();
       // Every cell contributes its typeset block, skipped ones included:
       // their code is unchanged, so the cached render is exactly current.
       for (const f of files.values()) f.renders = {};

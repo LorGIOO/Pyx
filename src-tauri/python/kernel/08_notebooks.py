@@ -316,6 +316,9 @@ def _nb_load_items(items, todo, target, label):
                 exec(compile(it["source"], label, "exec"), target)
                 if n not in target:
                     raise RuntimeError("su código no define «%s»" % n)
+                for a, v in (it.get("attrs") or {}).items():
+                    if getattr(target[n], a, None) != v:
+                        setattr(target[n], a, v)
             else:
                 target[n] = _nb_load(it["path"], target)
 
@@ -356,7 +359,8 @@ def _nb_restore(req):
     except Exception:
         return {"ok": False, "reason": "no hay valores guardados"}
     ledger = meta.get("ledger")
-    if (meta.get("v") or 1) < _NB_FORMAT or not ledger:
+    facts = meta.get("facts")
+    if (meta.get("v") or 1) < _NB_FORMAT or not ledger or not facts:
         return {"ok": False, "reason": "los valores guardados no son completos"}
     items = meta.get("items") or {}
     todo = [n for n, it in items.items() if _nb_usable(it)
@@ -369,7 +373,21 @@ def _nb_restore(req):
     _CODE_HOME["<%s>" % os.path.basename(nb)] = folder
     errors = _nb_load_items(items, todo, NS, "<%s>" % os.path.basename(nb))
     loaded = [n for n in todo if n not in errors and n in NS]
+    # What was known of the objects, for the rest of the session; and the names
+    # that are not what they were: those that shared an object, or kept
+    # something from call to call.
+    groups = [g for g in (set(g).intersection(items) for g in facts["aliases"]) if len(g) > 1]
+    live = set(facts["live"]).intersection(items)
+    _SHARED.update(map(frozenset, groups))
+    _LIVE.update(live)
+    _WERE_MUTABLE.update(facts["mutable"])
+    for n, tops in facts["types"].items():
+        if n in items:
+            _TYPES[n] = sorted(set(tops).union(_TYPES.get(n, ())))
     return {"ok": True, "ledger": ledger, "loaded": loaded, "errors": errors,
+            "modules": [n for n in loaded if items[n].get("module")], "apart": sorted(live.union(*groups)),
+            "when": meta.get("when"), "codeHash": meta.get("codeHash"),
+            "immutable": _immutable_names(), "facts": _object_facts(),
             "ms": round((time.perf_counter() - t0) * 1000)}
 
 
@@ -504,7 +522,8 @@ def _nb_save(req):
             import json as _json
             with open(os.path.join(d, "meta.json"), encoding="utf-8") as fh:
                 old = _json.load(fh)
-            if (old.get("v") or 1) >= _NB_FORMAT and old.get("ledger"):
+            # (`since`: the snapshot this namespace's values are the ones of.)
+            if (old.get("v") or 1) >= _NB_FORMAT and old.get("ledger") and old.get("when") == req.get("since"):
                 prev = {n: it for n, it in (old.get("items") or {}).items()
                         if n not in fresh and n in names and _nb_usable(it)
                         and (not it.get("path") or os.path.exists(it["path"]))}
@@ -524,11 +543,13 @@ def _nb_save(req):
     # them back so only the cells that change run again.
     if isinstance(req.get("ledger"), list):
         meta["ledger"] = req["ledger"]
+        _immutable_names()
+        meta["facts"] = dict(_object_facts(), mutable=sorted(_WERE_MUTABLE.intersection(items)))
     _nb_write_meta(d, meta)
     _nb_tidy(d, {it["path"] for it in items.values() if it.get("path")})
     _NB_STAGE[key] = _nb_stage_of(meta)
     _NB_APPLIED[key] = {n: _nb_token(items, n) for n, it in items.items() if _nb_usable(it)}
-    return {"saved": sorted(n for n, it in items.items() if _nb_usable(it) and it.get("role") != "dep"),
+    return {"when": meta["when"], "saved": sorted(n for n, it in items.items() if _nb_usable(it) and it.get("role") != "dep"),
             "errors": {n: it["error"] for n, it in items.items() if it.get("error")}}
 
 

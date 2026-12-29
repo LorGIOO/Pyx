@@ -10,7 +10,7 @@ import { t as tr } from '../core/i18n.js';
 import { K } from './kernel-state.js';
 import { warmed, missing } from './kernel-complete.js';
 import { forgetLink, noteLinkProblem, errText } from './notebook-links.js';
-export { nsHasRun, resolveNotebook, linkWatchInfo, preloadNotebook, takeLinkProblems, notebookNote, runLinkEntry, saveNotebookValues } from './notebook-links.js';
+export { nsHasRun, resolveNotebook, linkWatchInfo, preloadNotebook, takeLinkProblems, notebookNote, runLinkEntry, saveNotebookValues, saveRanNotebooks } from './notebook-links.js';
 export { linkedNames, kernelComplete, kernelInspect, kernelMacro, prewarmModules, restartKernel } from './kernel-complete.js';
 
 

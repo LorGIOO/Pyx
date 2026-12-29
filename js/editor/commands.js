@@ -10,7 +10,7 @@ import { t } from '../core/i18n.js';
 import { promptDialog } from '../core/platform.js';
 import { getView as paneView, getViewOfDoc } from './setup.js';
 import { docIdOf } from './doc-id.js';
-import { insertCellTemplate, runAllCells, clearCellOutputs, runCellAtCursor, setOutputsHidden, collapseAllCells, parseCells } from './cells.js';
+import { insertCellTemplate, runAllCells, clearCellOutputs, setOutputsHidden, collapseAllCells, parseCells } from './cells.js';
 import {
   tableAddRow, tableAddColumn, tableDeleteRow, tableDeleteColumn, tableToggleHline, tableAlign, tableAlignAll,
   tableSetColumnAlign, insertTable,
@@ -101,7 +101,6 @@ export async function pasteClipboard() {
 
 export const selectAll = withView((v) =>
   v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }));
-export const runCurrentCell = withView((v) => runCellAtCursor(v));
 export const runAll = () => {
   const v = activeView();
   if (v) runAllCells(v);

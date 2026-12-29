@@ -68,6 +68,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   `jinja2` en ese Python.
 - **`\py{funcion}` sin paréntesis** (o un objeto sin texto propio) avisa en
   *Problemas* en vez de escribir `<function … at 0x7f…>` en el PDF.
+- **Comparar versiones** no daba PDF (o lo daba con errores) si el texto
+  cambiado tenía unidades de `siunitx`, citas, `\verb`, `\textcolor`, una
+  dirección con `%`, un comentario al final de la línea o una celda de Python
+  pegada a otro texto.
+- **Nombrar `\begin{verbatim}` en un comentario o en un `\verb|…|`**, o abrirlo
+  y cerrarlo en la misma línea, hacía que Pyx tomara el resto del documento por
+  código y dejara sin valor los `\py{}`. Lo que se enseña con `\lstinline` o
+  `\mintinline` ya no se calcula, y un `\pyif` con una llave de menos no apaga
+  los que vienen detrás.
 
 ## [2.9.0] — 2026-12-23
 

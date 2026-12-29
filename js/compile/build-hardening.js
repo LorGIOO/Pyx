@@ -94,7 +94,7 @@ export function texCommentStart(line) {
   return -1;
 }
 
-function groupEndOnLine(line, open) {
+export function groupEndOnLine(line, open) {
   let depth = 0;
   for (let j = open; j < line.length; j++) {
     const ch = line[j];

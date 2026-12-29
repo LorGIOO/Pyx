@@ -49,3 +49,23 @@ describe('helpers', () => {
     expect(out).toContain('% \\input{cap}');
   });
 });
+
+describe('lo que no cabe dentro de un subrayado o de otra orden', () => {
+  const doc = (b) => `\\documentclass{article}\n\\begin{document}\n${b}\n\\end{document}\n`;
+  const marked = (a, b) => latexDiff(doc(a), doc(b)).text.split('\\begin{document}')[1];
+  it('unidades, \\verb, colores, direcciones con % y órdenes con medidas', () => {
+    expect(marked('Hola', 'Hola \\SI{3}{m} fin')).toContain('\\DIFadd{\\DIFbox{\\SI{3}{m}} fin}');
+    expect(marked('Hola', 'Hola \\verb|x_{y|')).toContain('{\\color{blue}\\verb|x_{y|}');
+    expect(marked('Hola \\verb|x_{y| fin', 'Hola fin')).toContain('\\DIFdel{\\texttt{x\\_\\{y}}');
+    expect(marked('Hola', 'Hola \\textcolor{red}{muy bien}')).toContain('\\textcolor{red}{\\DIFadd{muy bien}}');
+    expect(marked('Hola \\url{http://a.b/%7E}', 'Hola')).toContain('\\DIFdel{\\texttt{http://a.b/\\%7E}}');
+    expect(marked('Hola', 'Hola \\viga{B1}{3cm}')).toContain('\\viga{B1}{3cm}');
+  });
+  it('nada queda detrás de un comentario ni una celda a media línea', () => {
+    const t = marked('Uno % nota\ndos tres', 'Uno % nota\ncuatro');
+    expect(t).not.toMatch(/% nota[^\n]*DIF/);
+    const c = marked('\\begin{quote}a\\end{quote}\n\nfin', '\\begin{quote}b\\end{quote}\n%#python id=a\nx=1\n%#end\nfin');
+    expect(c).toMatch(/\n%#python id=a\nx=1\n%#end\n/);
+    expect(c).not.toMatch(/[\u0004\u0005]/);
+  });
+});

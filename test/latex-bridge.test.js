@@ -300,3 +300,19 @@ describe('\\py{} dentro de una celda', () => {
     expect(_fpe(t).map((e) => e.expr)).toEqual(['a', 'b']);
   });
 });
+
+describe('verbatim that is only named, or opens and closes on one line', () => {
+  const found = (t) => findPyExprs(t).map((e) => e.expr).join();
+  it('does not take the rest of the document for code', () => {
+    expect(found('% usa \\begin{minted} aquí\n\\py{a}')).toBe('a');
+    expect(found('\\verb|\\begin{verbatim}| y \\py{a}\n\\py{c}')).toBe('a,c');
+    expect(found('\\begin{verbatim}x \\py{b}\\end{verbatim}\n\\py{a}')).toBe('a');
+    expect(found('\\py{a}\\begin{verbatim}\\py{b}\n\\py{b}\n\\end{verbatim} \\py{c}')).toBe('a,c');
+  });
+  it('\\lstinline and \\mintinline show code, like \\verb', () => {
+    expect(found('\\lstinline[language=Python]|\\py{b}| \\lstinline{\\py{b}} \\mintinline{python}|\\py{b}| \\py{a}')).toBe('a');
+  });
+  it('a \\pyif with its braces wrong does not switch off the ones after it', () => {
+    expect(findPyIfExprs('\\pyif{a}{b \\pyif{c}{d}{e}').map((e) => e.cond)).toEqual(['c']);
+  });
+});

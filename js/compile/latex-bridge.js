@@ -15,7 +15,7 @@
 // keep importing everything bridge-related from here.
 export { dirOf, baseName, stemOf, joinPath } from '../core/paths.js';
 import { hashString } from '../core/hash.js';
-import { commentTester } from './build-hardening.js';
+import { commentTester, stripTexComment, groupEndOnLine } from './build-hardening.js';
 export { resolvePyMapped, neutralizeCells } from './bridge-subst.js';
 export { stripTexComment, texCommentStart, inTexComment, commentTester, scanVerbatimUse, safetyPreamble, injectPreamble, findPyxLeaks, defusePyxLeaks } from './build-hardening.js';
 
@@ -28,23 +28,44 @@ export const VERBATIM_ENVS = new Set([
   'alltt', 'comment', 'filecontents',
 ]);
 const reBeginVerb = /\\begin\s*\{([A-Za-z]+)\*?\}/;
-const reEndVerb = /\\end\s*\{([A-Za-z]+)\*?\}/;
+const reEndVerb = /\\end\s*\{([A-Za-z]+)\*?\}/g;
+const reInlineVerb = /\\(?:verb\*?|lstinline(?:\[[^\]]*\])?|mintinline(?:\[[^\]]*\])?\{[^}]*\})([^A-Za-z\s*[{]).*?\1/g;
+
+/** Where `\end{env}` closes on this line (after `from`), or -1. */
+function closesAt(line, env, from = 0) {
+  if (line.indexOf('\\end', from) < 0) return -1;
+  reEndVerb.lastIndex = from;
+  let m;
+  while ((m = reEndVerb.exec(line))) if (m[1] === env) return reEndVerb.lastIndex;
+  return -1;
+}
 
 /** Line-by-line tracker: call with each line IN ORDER; returns true while the
  * line belongs to a verbatim environment (\begin and \end lines included).
- * Once inside, only the matching \end{env} closes it (verbatim semantics). */
+ * Once inside, only the matching \end{env} closes it (verbatim semantics).
+ * `.span` is then the part of the line that is code: a \py{} before the
+ * \begin or after the \end is text of the document. */
 export function createVerbatimTracker() {
   let env = null;
-  return (line) => {
+  const track = (line) => {
     if (env) {
-      const m = line.match(reEndVerb);
-      if (m && m[1] === env) env = null;
+      const end = closesAt(line, env);
+      track.span = [0, end < 0 ? line.length : end];
+      if (end >= 0) env = null;
       return true;
     }
-    const b = line.match(reBeginVerb);
-    if (b && VERBATIM_ENVS.has(b[1])) { env = b[1]; return true; }
-    return false;
+    if (line.indexOf('\\begin') < 0) return false;
+    // Named in a comment («% use \begin{minted}») or in \verb|…|, it opens
+    // nothing; opened and closed on one line, it ends there.
+    const live = stripTexComment(line.replace(reInlineVerb, (s) => ' '.repeat(s.length)));
+    const b = live.match(reBeginVerb);
+    if (!b || !VERBATIM_ENVS.has(b[1])) return false;
+    const end = closesAt(line, b[1], b.index);
+    track.span = [b.index, end < 0 ? line.length : end];
+    if (end < 0) env = b[1];
+    return true;
   };
+  return track;
 }
 
 /* ---------------- protected ranges (memoized, bisected) -------------------
@@ -101,13 +122,13 @@ export function protectedRanges(text) {
     if (!verb && line.indexOf('%#') >= 0 && line.trim().startsWith('%#python')) {
       cellFrom = pos;
     } else if (verb) {
-      ranges.push([pos, end]);
-    } else if (line.indexOf('\\verb') >= 0) { // cheap reject for the common line
-      const re = /\\verb\*?([^A-Za-z\s])/g;
+      ranges.push([pos + inVerb.span[0], pos + inVerb.span[1]]);
+    } else if (/\\(?:verb|lstinline|mintinline)/.test(line)) { // cheap reject for the common line
+      const re = /\\(?:verb\*?|lstinline(?:\[[^\]]*\])?|mintinline(?:\[[^\]]*\])?\{[^}]*\})([^A-Za-z\s*])/g;
       let m;
       while ((m = re.exec(line))) {
-        const close = line.indexOf(m[1], re.lastIndex);
-        const stop = close === -1 ? line.length : close + 1;
+        let stop = m[1] === '{' ? groupEndOnLine(line, re.lastIndex - 1) : line.indexOf(m[1], re.lastIndex);
+        stop = stop < 0 ? line.length : stop + 1;
         ranges.push([pos + m.index, pos + stop]);
         re.lastIndex = stop;
       }
@@ -216,13 +237,11 @@ export function findPyIfExprs(text) {
     const at = text.indexOf(needle, i);
     if (at === -1) break;
     if (inRanges(skip, at) || inComment(at)) { i = at + needle.length; continue; }
+    // One with its braces wrong is skipped alone: the ones after it still count.
     const g1 = readGroup(text, at + needle.length - 1); // -1 → points at the first '{'
-    if (!g1) break;
-    if (text[g1.end] !== '{') { i = at + needle.length; continue; }
-    const g2 = readGroup(text, g1.end);
-    if (!g2) break;
-    const g3 = text[g2.end] === '{' ? readGroup(text, g2.end) : null;
-    if (text[g2.end] === '{' && !g3) break; // opened but never closed
+    const g2 = g1 && text[g1.end] === '{' ? readGroup(text, g1.end) : null;
+    const g3 = g2 && text[g2.end] === '{' ? readGroup(text, g2.end) : null;
+    if (!g2 || (text[g2.end] === '{' && !g3)) { i = at + needle.length; continue; }
     out.push({
       start: at,
       end: g3 ? g3.end : g2.end,
@@ -297,7 +316,7 @@ export function escapePyStar(text) {
     if (at === -1) break;
     if (inRanges(skip, at) || inComment(at)) { i = at + needle.length; continue; }
     const g = readGroup(text, at + needle.length - 1);
-    if (!g) break;
+    if (!g) { i = at + needle.length; continue; }
     out += text.slice(cursor, at) + '\\texttt{\\detokenize{\\py{' + g.inner + '}}}';
     cursor = g.end;
     i = g.end;

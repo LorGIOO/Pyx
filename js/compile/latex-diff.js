@@ -37,6 +37,7 @@ function preambleOf(style) {
       // ulem's own depth register, whatever the document did to \\ULdepth
       // (a CV template redefines it as «2pt», and \\sout then prints it)
       '\\newdimen\\DIF@ULdepth\\DIF@ULdepth=\\maxdimen',
+      '\\providecommand{\\DIFbox}[1]{\\mbox{#1}}',
       '\\providecommand{\\DIFadd}[1]{{\\let\\ULdepth\\DIF@ULdepth\\protect\\color{blue}\\uline{#1}}}',
       '\\providecommand{\\DIFdel}[1]{{\\let\\ULdepth\\DIF@ULdepth\\protect\\color{red}\\sout{#1}}}',
     ],
@@ -54,6 +55,8 @@ function preambleOf(style) {
       '\\providecommand{\\DIFdel}[1]{}',
     ],
   }[style] || [];
+  // A piece ulem cannot underline from inside goes in a box; elsewhere, as is.
+  if (style !== 'UNDERLINE') body.push('\\providecommand{\\DIFbox}[1]{#1}');
   const blocks = style === 'CCHANGEBAR'
     ? ['\\providecommand{\\DIFaddbegin}{\\protect\\cbstart}', '\\providecommand{\\DIFaddend}{\\protect\\cbend}',
       '\\providecommand{\\DIFdelbegin}{\\protect\\cbdelete}', '\\providecommand{\\DIFdelend}{}']
@@ -86,6 +89,9 @@ const SAFE_CMDS = new Set([
   'LaTeX', 'TeX', 'today', 'ldots', 'dots', 'textbackslash', 'textasciitilde', 'textendash', 'textemdash',
   'py', 'celda', 'textsuperscript', 'textsubscript', 'mbox', 'enquote', 'url', 'href', 'uline',
 ]);
+// Of those, the ones ulem breaks on («Extra }»): siunitx, the citations of
+// biblatex, a quote, and a value of Python (it may carry its own units).
+const BOXED_CMDS = /^\\(?:si|SI|num|ang|unit|qty|SIrange|numrange|enquote|cite\w*|parencite|textcite|autocite|py|celda)(?![A-Za-z])/;
 // Sectioning-like commands whose argument is text: when deleted, the text
 // stays visible, struck out.
 const TITLE_CMDS = new Set(['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph',
@@ -97,13 +103,36 @@ const NONTEXT_CMDS = new Set(['label', 'vspace', 'hspace', 'includegraphics', 'i
   'addtocounter', 'newpage', 'clearpage', 'pagebreak', 'linebreak', 'vskip', 'hskip', 'rule', 'raisebox', 'resizebox',
   'scalebox', 'graphicspath', 'geometry', 'titleformat', 'definecolor', 'pynotebook', 'pyfile', 'hoja', 'todo',
   'index', 'nocite', 'pyif', 'cbstart', 'cbend', 'fontsize', 'selectfont']);
+// Commands whose LAST argument is the text; the ones before are a colour, a
+// width, an angle, a number of columns… (command: how many {…} it takes)
+const LAST_ARG_CMDS = { textcolor: 2, colorbox: 2, fcolorbox: 3, parbox: 2, makebox: 1, framebox: 1, fbox: 1,
+  multicolumn: 3, multirow: 3, rotatebox: 2, resizebox: 3, scalebox: 2, raisebox: 2, hyperref: 1, hyperlink: 2,
+  hypertarget: 2, foreignlanguage: 2, adjustbox: 2, marginpar: 1 };
+/** Is argument `k` of this command text? A command of the document's own can
+ *  take anything (`\\viga{B1}{3.5cm}`): only what reads as a sentence is. */
+function isTextArg(tok, k) {
+  const a = tok.args[k];
+  if (a.raw[0] !== '{' || NONTEXT_CMDS.has(tok.name)) return false;
+  if (TITLE_CMDS.has(tok.name)) return true;
+  if (LAST_ARG_CMDS[tok.name]) return k === tok.args.length - 1;
+  const v = a.raw.slice(1, -1).trim();
+  return /\S\s+\S/.test(v) && !/^[\w-]+\s*=/.test(v);
+}
 // A command's text arguments marked one by one (kind: 'add' / 'del').
 function markArgs(tok, kind, stats) {
-  return tok.head + tok.args.map((a) => {
-    if (a.raw[0] !== '{') return a.ws + a.raw;
+  return tok.head + tok.args.map((a, k) => {
+    if (!isTextArg(tok, k)) return a.ws + a.raw;
     return a.ws + '{' + emitRun(tokenize(a.raw.slice(1, -1)), kind, stats) + '}';
   }).join('');
 }
+
+// What must begin a line, and what must end one (a comment, a Python cell):
+// marked while the pieces are put together, and turned into line breaks at the
+// end where there is none (ownLines).
+const LINE = '\u0004', EOL = '\u0005';
+const ownLines = (text) => text
+  .replace(/(\n?)\u0004/g, (_, nl) => nl || '\n')
+  .replace(/\u0005(\s*?\n)?/g, (_, nl) => nl || '\n');
 
 /**
  * Token kinds: 'ws' (spaces, one line break), 'par' (blank line), 'word',
@@ -134,14 +163,14 @@ function tokenize(src) {
       if (c === '%' && /^%#python\b/.test(s.slice(i, i + 9)) && (i === 0 || s[i - 1] === '\n')) {
         const m = /\n%#end[^\n]*/.exec(s.slice(i));
         const end = m ? i + m.index + m[0].length : n;
-        out.push({ t: 'cell', raw: s.slice(i, end) });
+        out.push({ t: 'cell', raw: LINE + s.slice(i, end) + EOL });
         i = end;
         continue;
       }
       if (c === '%') {
         const e = s.indexOf('\n', i);
         const end = e < 0 ? n : e;
-        out.push({ t: 'comment', raw: s.slice(i, end) });
+        out.push({ t: 'comment', raw: s.slice(i, end) + EOL });
         i = end;
         continue;
       }
@@ -214,17 +243,30 @@ function tokenize(src) {
         i += 1 + name.length;
         const head = s.slice(st, i);
         const args = [];
-        if (/^[A-Za-z@]/.test(name)) {
+        if (/^[A-Za-z@]/.test(name) && !/^verb\*?$/.test(name)) {
           // its arguments: [..] and {..} right after (spaces allowed before {)
-          for (;;) {
+          let left = LAST_ARG_CMDS[name] || (/^(?:text\w+|emph|underline|mbox|section\*?|caption|footnote)$/.test(name) ? 1 : 9);
+          while (left) {
             let k = i;
             while (s[k] === ' ' || (s[k] === '\n' && s[k + 1] !== '\n' && args.length)) k++;
             if (s[k] === '[' && k === i) { const ws = s.slice(i, k); i = k; args.push({ ws, raw: group('[', ']') }); continue; }
-            if (s[k] === '{') { const ws = s.slice(i, k); i = k; args.push({ ws, raw: group('{', '}') }); continue; }
+            if (s[k] === '{') { const ws = s.slice(i, k); i = k; left--; args.push({ ws, raw: group('{', '}') }); continue; }
             break;
           }
         }
+        if (name === 'verb' || name === 'verb*' || name === 'lstinline' || name === 'mintinline') {
+          // its text is between two equal signs of any kind, and may hold { or %
+          if (args.length && args[args.length - 1].raw[0] === '{' && !(name === 'mintinline' && args.length === 1)) i = st + 1 + name.length + args.map((a) => a.ws + a.raw).join('').length;
+          else if (i < n) { const e = s.indexOf(s[i], i + 1); const eol = s.indexOf('\n', i); i = e < 0 || (eol >= 0 && e > eol) ? (eol < 0 ? n : eol) : e + 1; }
+          const code = s.slice(st + 1 + name.length, i).replace(/^\[[^\]]*\]/, '').replace(name === 'mintinline' ? /^\{[^}]*\}/ : /^/, '').slice(1, -1);
+          out.push({ t: 'verb', raw: s.slice(st, i), code });
+          continue;
+        }
         const raw = s.slice(st, i);
+        if ((name === 'url' || name === 'href') && /[%#]/.test(args[0]?.raw)) { // as fragile as \verb
+          out.push({ t: 'verb', raw, code: args[args.length - 1].raw.slice(1, -1) });
+          continue;
+        }
         const bare = name.replace(/\*$/, '');
         const t = SAFE_CMDS.has(bare) || /^[%&$#_{}~^ ,;!]$/.test(name) ? 'word' : 'cmd';
         out.push({ t, raw, name: bare, head, args });
@@ -295,8 +337,7 @@ const textLike = (tok) => tok.t === 'word' || tok.t === 'math' || tok.t === 'ws'
 /** A deleted \py{expr} cannot be computed in the new document: its text. */
 function delWord(raw) {
   const m = /^\\py\*?\{([\s\S]*)\}$/.exec(raw);
-  if (m) return `\\texttt{${escapeTeX(m[1])}}`;
-  return raw;
+  return m ? `\\texttt{${escapeTeX(m[1])}}` : raw;
 }
 
 /** Wrap runs of text tokens with `cmd`, keep (add) or drop (del) the rest. */
@@ -305,7 +346,10 @@ function emitRun(tokens, kind, stats) {
   let buf = [];
   const flush = () => {
     if (!buf.length) return;
-    const raw = buf.map((t) => (kind === 'del' ? delWord(t.raw) : t.raw)).join('');
+    const raw = buf.map((t) => {
+      const w = kind === 'del' ? delWord(t.raw) : t.raw;
+      return t.t === 'word' && BOXED_CMDS.test(w) ? `\\DIFbox{${w}}` : w;
+    }).join('');
     const lead = raw.match(/^\s*/)[0];
     const trail = raw.match(/\s*$/)[0];
     const core = raw.slice(lead.length, raw.length - trail.length);
@@ -320,6 +364,11 @@ function emitRun(tokens, kind, stats) {
     flush();
     if (tok.t === 'par') { out += tok.raw; continue; }
     if (tok.t === 'cell') { if (kind === 'add') out += tok.raw; continue; }
+    if (tok.t === 'verb') { // it cannot travel inside another command
+      stats[kind]++;
+      out += kind === 'add' ? `{\\color{blue}${tok.raw}}` : ` \\DIFdel{\\texttt{${escapeTeX(tok.code)}}}`;
+      continue;
+    }
     if (tok.t === 'comment') { if (kind === 'add') out += tok.raw; continue; }
     if (tok.t === 'env') {
       out += tok.begin + emitRun(tok.children, kind, stats) + tok.end;
@@ -332,8 +381,7 @@ function emitRun(tokens, kind, stats) {
       continue;
     }
     if (tok.t === 'cmd' || tok.t === 'sym') {
-      const textArgs = tok.t === 'cmd' && tok.args && tok.args.some((x) => x.raw[0] === '{')
-        && !NONTEXT_CMDS.has(tok.name) && !TITLE_CMDS.has(tok.name);
+      const textArgs = tok.t === 'cmd' && !TITLE_CMDS.has(tok.name) && tok.args.some((_, k) => isTextArg(tok, k));
       if (kind === 'add') {
         // a new command of the document's own (\resumeItem{…}): its text marked
         out += textArgs ? markArgs(tok, 'add', stats) : tok.raw;
@@ -405,7 +453,7 @@ function pairChanged(x, y, stats) {
   const short = moving && !/\*\s*$/.test(y.head) && y.args[0] && y.args[0].raw[0] === '{' ? `[${y.args[0].raw.slice(1, -1)}]` : '';
   return y.head + short + y.args.map((arg, k) => {
     const old = x.args[k];
-    if (arg.raw[0] !== '{' || !old) return arg.ws + arg.raw;
+    if (!old || !isTextArg(y, k)) return arg.ws + arg.raw;
     return arg.ws + '{' + diffBlocks(tokenize(old.raw.slice(1, -1)), tokenize(arg.raw.slice(1, -1)), stats) + '}';
   }).join('');
 }
@@ -560,7 +608,8 @@ export function latexDiff(oldText, newText, { style = 'UNDERLINE', cells = true,
   const A = splitDoc(oldText);
   const B = splitDoc(newText);
   const stats = { add: 0, del: 0 };
-  const body = diffBlocks(tokenize(A.body), tokenize(B.body), stats);
+  const marked = diffBlocks(tokenize(A.body), tokenize(B.body), stats);
+  const body = ownLines(marked);
   const appendix = cells ? pythonCellsAppendix(oldText, newText, labels) : '';
   if (!B.begin) return { text: body, stats };
   const text = `${B.pre}${preambleOf(st)}\n${B.begin}${body}${appendix}${B.post}`;

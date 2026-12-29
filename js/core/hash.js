@@ -21,6 +21,12 @@ export function hashString(str) {
   return ((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36));
 }
 
+/** Whether a copy read at `asked` (ms), when the file's stamp was `st`, may be
+ *  reused while that stamp stands. A file written moments before may be written
+ *  again within the same tick of the disk's clock (up to 2 s on FAT and some
+ *  network drives): at the same size, `L = 5` → `L = 6` would look unchanged. */
+export const settled = (st, asked) => st.mtime >= 0 && st.mtime < asked - 2000;
+
 /** Short, URL/marker-safe random identifier (8 chars, ~41 bits). Used for the
  *  stable `id=` a Python cell carries in its `%#python` marker. */
 export function randomId() {

@@ -8,7 +8,7 @@ import { markerId } from '../editor/cell-parse.js';
 import { prewarmModules } from '../editor/cell-runner.js';
 import { resolveLinkPath, loadNotebook, LINK_CMD_SRC, hasLinkCmd } from '../editor/notebooks.js';
 import { importsOf } from './py-imports.js';
-import { hashString } from '../core/hash.js';
+import { hashString, settled } from '../core/hash.js';
 import { findPyExprs, dirOf, joinPath, findPyIfExprs, collectPyIfConds, createVerbatimTracker, scanVerbatimUse, stripTexComment } from './latex-bridge.js';
 import { saveWithEncoding, markSavedIfUnchanged } from '../solid/stores/docStore.js';
 import { isPltx, readSourceFile, resolveRootPath } from './roots.js';
@@ -36,13 +36,14 @@ const isPyxPath = (p) => !/\.tex$/i.test(p); // per-FILE rule: .tex = pure LaTeX
    we already read and re-read a file only when its {mtime, size} stamp moved.
    Files that are open in the editor never come from here — their live buffer is
    the truth. */
-const diskCache = new Map(); // path -> { mtime, size, content }
+const diskCache = new Map(); // path -> { mtime, size, settled, content }
 
 export async function readChildrenCached(paths) {
   const out = new Map();
   out.failed = new Map(); // path -> why it could not be read
   if (!paths.length) return out;
   let stamps = [];
+  const asked = Date.now();
   try {
     stamps = await fileStamps(paths);
   } catch (_) {
@@ -51,13 +52,13 @@ export async function readChildrenCached(paths) {
   await Promise.all(paths.map(async (p, i) => {
     const st = stamps[i] || { mtime: -1, size: -1 };
     const hit = diskCache.get(p);
-    if (hit && st.mtime >= 0 && hit.mtime === st.mtime && hit.size === st.size) {
+    if (hit && hit.settled && st.mtime >= 0 && hit.mtime === st.mtime && hit.size === st.size) {
       out.set(p, hit.content);
       return;
     }
     try {
       const content = await readSourceFile(p);
-      diskCache.set(p, { mtime: st.mtime, size: st.size, content });
+      diskCache.set(p, { mtime: st.mtime, size: st.size, settled: settled(st, asked), content });
       out.set(p, content);
     } catch (e) {
       // Unreadable (a damaged .pltx…): the caller shows it in the PDF and

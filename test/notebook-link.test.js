@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, statSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, existsSync, statSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KERNEL, python } from './kernel-file.js';
@@ -389,6 +389,20 @@ describe.skipIf(!python)('\\pynotebook: resolveNotebook con el kernel real', { t
       jp.kill();
     }
   });
+});
+
+it('guardado dos veces en el mismo instante y con el mismo tamaño: vale lo último', async () => {
+  const { loadNotebook } = await import('../js/editor/notebooks.js');
+  const { readChildrenCached } = await import('../js/compile/gather.js');
+  const py = join(nbDir, 'seguido.py');
+  const tex = join(nbDir, 'seguido.tex');
+  const at = new Date();
+  const put = (n) => [py, tex].forEach((f) => { writeFileSync(f, `L = ${n}`); utimesSync(f, at, at); });
+  for (const n of [5, 6]) {
+    put(n);
+    expect((await loadNotebook(py))[0].code).toBe(`L = ${n}`);
+    expect((await readChildrenCached([tex])).get(tex)).toBe(`L = ${n}`);
+  }
 });
 
 afterAll(() => {

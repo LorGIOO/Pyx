@@ -27,7 +27,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   (`Viga.E = 210e3`), y si una celda del documento modificaba una lista o tabla
   del cuaderno, el cambio se aplicaba dos veces en la sesión siguiente. La
   primera vez que cambie un cuaderno guardado por una versión anterior se
-  ejecutará entero.
+  ejecutará entero. Y si un cuaderno o un capítulo se guardaba dos veces seguidas
+  con el mismo tamaño (`L = 5` y enseguida `L = 6`), podía quedarse el primero,
+  sobre todo en memorias USB y unidades de red.
 - **Excel: fórmulas de libros guardados sin resultados** (los que escribe
   `openpyxl`, por ejemplo): un `SI` que evita una división entre cero daba
   error, las sumas encadenadas largas se quedaban sin valor, y

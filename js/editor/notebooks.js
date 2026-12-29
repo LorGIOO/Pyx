@@ -16,7 +16,7 @@
 
 import { readNotebook, readTextFile, fileStamps } from '../core/platform.js';
 import { joinPath, dirOf, normalizePath, samePath } from '../core/paths.js';
-import { hashString } from '../core/hash.js';
+import { hashString, settled } from '../core/hash.js';
 import { createVerbatimTracker, stripTexComment } from '../compile/latex-bridge.js';
 import { analyzePython } from './py-deps.js';
 import { isBuiltin } from './dep-plan.js';
@@ -223,7 +223,7 @@ export function splitPyCells(text) {
   return out;
 }
 
-const cache = new Map(); // path -> { mtime, size, cells }
+const cache = new Map(); // path -> { mtime, size, settled, cells }
 
 /** The version of the file the cells last handed out came from, as
  *  "mtime:size" (null: never read). The watcher (link-watch.js) compares the
@@ -240,11 +240,12 @@ export function notebookStamp(path) {
  * the notebook cannot be read.
  */
 export async function loadNotebook(path) {
+  let asked = Date.now();
   let [st] = await fileStamps([path]);
   const isPy = isPyScript(path);
   if (!st || st.mtime < 0) throw new Error(`no se encuentra ${isPy ? 'el archivo' : 'el cuaderno'} ${path}`);
   const hit = cache.get(path);
-  if (hit && hit.mtime === st.mtime && hit.size === st.size) return hit.cells;
+  if (hit && hit.settled && hit.mtime === st.mtime && hit.size === st.size) return hit.cells;
   let raw;
   if (isPy) raw = splitPyCells(await readTextFile(path));
   else {
@@ -254,8 +255,10 @@ export async function loadNotebook(path) {
       // only then is the file really not a notebook.
       if (!/no es un cuaderno de Jupyter v/i.test(String((e && e.message) || e))) throw e;
       await new Promise((r) => setTimeout(r, 200));
-      raw = await readNotebook(path);
+      // Stamped before reading: a later write must not pass for this one.
+      asked = Date.now();
       st = (await fileStamps([path]))[0] || st;
+      raw = await readNotebook(path);
     }
   }
   const dir = dirOf(path);
@@ -276,6 +279,6 @@ export async function loadNotebook(path) {
       dir,
     });
   });
-  cache.set(path, { mtime: st.mtime, size: st.size, cells });
+  cache.set(path, { mtime: st.mtime, size: st.size, settled: settled(st, asked), cells });
   return cells;
 }

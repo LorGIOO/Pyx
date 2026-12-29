@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { excelFormat as f } from '../js/compile/excel-format.js';
+import { excelFormat as f, general } from '../js/compile/excel-format.js';
 import { resolveSheets } from '../js/compile/sheets.js';
 
 describe('the number as Excel shows it', () => {
@@ -62,4 +62,20 @@ describe('rounding as Excel', () => {
     expect(fixed(1e-12, 3)).toBe('0.000');
     expect(f(1.005, '0.00')).toBe('1.01');
   });
+});
+
+it('fractions, conditions, scales, codes and elapsed times', () => {
+  for (const [v, code, shown] of [
+    [1.5, '# ?/?', '1 1/2'], [0.5, '# ?/?', '1/2'], [2, '# ?/?', '2'], [0.25, '# ?/8', '2/8'], [3.14159265, '# ??/??', '3 14/99'],
+    [100, 'General" m"', '100 m'], [1234, '#,##0.0,', '1.2'], [12345.678, '##0.0E+0', '12.3E+3'], [999.96, '##0.0E+0', '1.0E+3'],
+    [5551234567, '(000) 000-0000', '(555) 123-4567'], [7, '00-00', '00-07'],
+    [150, '[>100]0.0;0.00', '150.0'], [15, '[>100]0.0;0.00', '15.00'], [0, '0.0;-0.0;', ''],
+    [59.99999 / 86400, 'mm:ss.0', '01:00.0'], [-0.001, '[h]:mm', '-0:01'], [-1, 'dd/mm/yyyy', null], [1, 'dd/mm/yyyy', '01/01/1900'],
+    [1.005, '0%', '101\\%'],
+  ]) expect([v, code, f(v, code)]).toEqual([v, code, shown]);
+});
+
+it('a small «General» number keeps its digits', () => {
+  expect([1.23456e-5, 1.5e-9, 0.00001, 0.000123456789, 1 / 3, -2.5, 123456789012, 0].map((v) => general(v)))
+    .toEqual(['1.23456E-05', '1.5E-09', '0.00001', '0.000123457', '0.333333333', '-2.5', '1.23457E+11', '0']);
 });

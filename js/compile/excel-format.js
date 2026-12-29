@@ -77,24 +77,24 @@ export function fixed(x, d) {
 }
 
 /** Excel serial day → parts (the 1900 system; Excel's phantom 29-02-1900 kept). */
-function dateParts(serial) {
-  const days = Math.floor(serial);
-  let frac = serial - days;
-  // seconds of the day, rounded as Excel does
-  let secs = Math.round(frac * 86400);
-  const ms = Date.UTC(1899, 11, 30) + (days + (secs >= 86400 ? 1 : 0)) * 86400000;
-  if (secs >= 86400) secs -= 86400;
-  const d = new Date(ms);
+function dateParts(serial, decimals) {
+  // seconds, rounded to the decimals shown: 59.99 s is the next minute
+  const unit = 10 ** decimals;
+  const ticks = Math.round(+(serial * 86400 * unit).toPrecision(15));
+  const all = Math.floor(ticks / unit);
+  const days = Math.floor(all / 86400);
+  const secs = all - days * 86400;
+  const d = new Date(Date.UTC(1899, 11, 30) + (days + (days < 60 ? 1 : 0)) * 86400000);
   return {
     y: d.getUTCFullYear(), mo: d.getUTCMonth(), d: d.getUTCDate(), wd: d.getUTCDay(),
     h: Math.floor(secs / 3600), mi: Math.floor((secs % 3600) / 60), s: secs % 60,
-    frac: frac * 86400 - Math.floor(frac * 86400), totalH: days * 24 + Math.floor(secs / 3600),
+    frac: ticks - all * unit, totalH: days * 24 + Math.floor(secs / 3600),
     totalM: days * 1440 + Math.floor(secs / 60), totalS: days * 86400 + secs,
   };
 }
 
 function formatDate(v, toks, en) {
-  const p = dateParts(v);
+  const p = dateParts(v, Math.max(0, ...toks.map((t) => (/\.(0+)/.exec(t.code || '') || ['', ''])[1].length)));
   const ampm = toks.some((t) => t.code && /AM\/PM|A\/P/i.test(t.code));
   const months = en ? MONTHS_EN : MONTHS_ES;
   const days = en ? DAYS_EN : DAYS_ES;
@@ -132,59 +132,140 @@ function formatDate(v, toks, en) {
       else if (lx === 's') out += p.s;
       else if (lx === 'am/pm') out += p.h < 12 ? 'AM' : 'PM';
       else if (lx === 'a/p') out += p.h < 12 ? 'A' : 'P';
-      else if (/^\.0+$/.test(lx)) out += '.' + String(Math.round(p.frac * 10 ** (lx.length - 1))).padStart(lx.length - 1, '0');
+      else if (/^\.0+$/.test(lx)) out += '.' + pad(p.frac, lx.length - 1);
       else out += x;
     }
   }
   return out;
 }
 
+/** 1.5 with «# ?/?» → «1 1/2»; the denominator fixed («# ?/8») or the best one
+ *  of so many digits. */
+function fraction(x, [, int, , den]) {
+  let n = int ? Math.floor(x) : 0;
+  const rest = x - n;
+  let num = 0, d = +den || 1;
+  if (+den) num = Math.round(rest * d);
+  else {
+    let err = Infinity;
+    for (let k = 1; k < 10 ** Math.min(den.length, 4); k++) {
+      const e = Math.abs(rest - Math.round(rest * k) / k);
+      if (e < err - 1e-12) { err = e; d = k; num = Math.round(rest * k); }
+    }
+  }
+  if (int && num === d) { n++; num = 0; }
+  if (int && !num) return String(n);
+  return (n ? `${n} ` : '') + `${num}/${d}`;
+}
+
+/** The digits of a whole number spread over several groups of placeholders,
+ *  from the right: 5551234567 with «(000) 000-0000» → (555) 123-4567. */
+function spread(x, toks) {
+  let digits = fixed(x, 0);
+  let left = toks.reduce((n, t) => n + (t.code || '').replace(/[^0#?]/g, '').length, 0);
+  let out = '';
+  for (const t of [...toks].reverse()) {
+    if (t.lit != null) { out = t.lit + out; continue; }
+    for (const c of [...t.code].reverse()) {
+      if (!/[0#?]/.test(c)) { out = c + out; continue; }
+      const take = --left ? digits.slice(-1) : digits;
+      digits = left ? digits.slice(0, -1) : '';
+      out = (take || (c === '0' ? '0' : '')) + out;
+    }
+  }
+  return out;
+}
+
+const SCI_RE = /E([+-])(0+)/i;
+
+/** `v` (≥ 0) in a section that is not a date. */
 function formatNumberCode(v, toks, { comma }) {
   const all = toks.map((t) => t.code || '').join('');
   const pct = (all.match(/%/g) || []).length;
-  let x = v * 100 ** pct;
-  const sci = /E[+-]/i.exec(all);
+  let x = +(v * 100 ** pct).toPrecision(15);
   const dot = comma ? '{,}' : '.';
   const grp = comma ? '.' : '{,}'; // a comma in braces: no space after it in $…$
-  // the placeholders of the first numeric run
-  const numPart = all.replace(/E[+-]0+/i, '');
-  const intPat = (numPart.split('.')[0] || '').replace(/[^0#?,]/g, '');
-  const decPat = ((numPart.split('.')[1] || '').match(/^[0#?]*/) || [''])[0];
-  const thousands = /[0#?],[0#?]/.test(intPat);
-  // trailing commas scale by a thousand each
-  const scale = (intPat.match(/,+$/) || [''])[0].length;
-  if (scale) x /= 1000 ** scale;
+  const sci = SCI_RE.exec(all);
+  const numPart = all.replace(SCI_RE, '');
+  const frac = !sci && /([#0?]+ +)?([#0?]+)\/([#0?]+|\d+)/.exec(all);
+  let run = /[0#?.,]+(?:E[+-]0+)?/i;
   let body;
-  if (sci) {
-    const decs = decPat.length;
-    const [m, e] = Math.abs(x).toExponential(decs).split('e');
-    const ex = parseInt(e, 10);
-    const ed = (all.slice(sci.index + 2).match(/^0+/) || ['00'])[0].length;
-    body = m.replace('.', dot) + 'E' + (ex < 0 ? '-' : '+') + pad(Math.abs(ex), ed);
+  if (/general/i.test(all)) {
+    run = /general/i;
+    body = general(x, comma);
+  } else if (frac) {
+    run = /[#0?][#0? ]*\/[#0?\d]+/;
+    body = fraction(x, frac);
   } else {
+    // the placeholders of the number; commas after the last one scale by a
+    // thousand each, before or after the decimals
+    const scale = (numPart.match(/[0#?](,+)(?![0#?,])/) || ['', ''])[1].length;
+    if (scale) x /= 1000 ** scale;
+    const intPat = (numPart.split('.')[0] || '').replace(/[^0#?,]/g, '');
+    const decPat = ((numPart.split('.')[1] || '').match(/^[0#?]*/) || [''])[0];
+    const minInt = (intPat.match(/0/g) || []).length;
+    if (!sci && !numPart.includes('.') && !/,/.test(intPat) && (numPart.match(/[0#?]+/g) || []).length + toks.length > 2 && /[0#?][^0#?]+[0#?]/.test(toks.map((t) => t.code ?? '\u0001').join(''))) return spread(x, toks);
+    let tail = '';
+    if (sci) {
+      // «##0.0E+0»: exponents that are multiples of the whole digits asked for
+      const step = Math.max(1, intPat.replace(/,/g, '').length);
+      let e = x ? Math.floor(Math.floor(Math.log10(x) + 1e-12) / step) * step : 0;
+      let m = +(x / 10 ** e).toPrecision(15);
+      if (+fixed(m, decPat.length) >= 10 ** step) { e += step; m = +(x / 10 ** e).toPrecision(15); }
+      x = m;
+      tail = `E${e < 0 ? '-' : sci[1] === '+' ? '+' : ''}${pad(Math.abs(e), sci[2].length)}`;
+    }
     const minDec = (decPat.match(/0/g) || []).length;
     const maxDec = decPat.length;
-    let s = fixed(Math.abs(x), maxDec);
-    let [i, d = ''] = s.split('.');
+    let [i, d = ''] = fixed(x, maxDec).split('.');
     if (d.length > minDec) d = d.replace(new RegExp(`0{1,${d.length - minDec}}$`), '');
-    const minInt = (intPat.match(/0/g) || []).length;
     if (i === '0' && minInt === 0) i = '';
     i = i.padStart(minInt, '0');
-    if (thousands) i = i.replace(/\B(?=(\d{3})+(?!\d))/g, grp);
-    body = i + (d ? dot + d : (decPat.length && /[0?]/.test(decPat) ? dot : ''));
+    if (/[0#?],[0#?]/.test(intPat)) i = i.replace(/\B(?=(\d{3})+(?!\d))/g, grp);
+    body = i + (d ? dot + d : '') + tail;
   }
   // put the number where its placeholders are, keeping the literals
   let out = '';
   let placed = false;
   for (const t of toks) {
     if (t.lit != null) { out += t.lit; continue; }
-    const m = /[0#?.,]+(?:E[+-]0+)?/i.exec(t.code);
+    const m = run.exec(t.code);
     if (!m || placed) { out += t.code.replace(/[0#?,]/g, ''); continue; }
     out += t.code.slice(0, m.index) + body + t.code.slice(m.index + m[0].length);
     placed = true;
   }
-  if (!placed) out += body;
   return out;
+}
+
+/** A «General» number as Excel shows it: at most 11 characters, so ten
+ *  significant digits, no float noise; scientific beyond that. */
+export function general(v, comma = false) {
+  const a = Math.abs(v);
+  const intLen = Math.max(1, Math.floor(a).toString().length);
+  let s = fixed(a, a < 1e-4 ? 12 : Math.max(0, 10 - intLen));
+  if (s.includes('.')) s = s.replace(/\.?0+$/, '');
+  if (a !== 0 && (a >= 1e11 || (a < 1e-4 && (s.length > 11 || !/[1-9]/.test(s))))) {
+    const [m, e] = a.toExponential(5).split('e');
+    s = `${m.replace(/\.?0+$/, '')}E${e[0]}${pad(e.slice(1), 2)}`;
+  }
+  if (v < 0 && /[1-9]/.test(s)) s = '-' + s;
+  return comma ? s.replace('.', '{,}') : s;
+}
+
+/** The section of `code` that applies to `v`, and the number it shows (without
+ *  its sign when the section already says it is negative). */
+function pick(v, code) {
+  const secs = sections(code);
+  const conds = secs.map((s) => /\[\s*(<=|>=|<>|<|>|=)\s*(-?[\d.]+(?:E[+-]?\d+)?)\s*\]/i.exec(s));
+  if (conds.some(Boolean)) {
+    const holds = ([, op, n]) => (op === '<' ? v < +n : op === '>' ? v > +n : op === '<=' ? v <= +n : op === '>=' ? v >= +n : op === '=' ? v === +n : v !== +n);
+    let i = secs.slice(0, 3).findIndex((_, k) => (conds[k] ? holds(conds[k]) : k === secs.length - 1 || k === 2 || (k === 1 && v < 0)));
+    if (i < 0) i = secs.length - 1;
+    return [secs[i], v];
+  }
+  if (v < 0 && secs.length > 1) return [secs[1], -v];
+  if (v === 0 && secs.length > 2) return [secs[2], v];
+  return [secs[0], v];
 }
 
 const ESC = { '&': '\\&', '%': '\\%', $: '\\$', '#': '\\#', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}', '\\': '\\textbackslash{}' };
@@ -198,21 +279,19 @@ const esc = (s) => String(s).replace(/[&%$#_~^\\]/g, (c) => ESC[c]);
 export function excelFormat(v, code, { comma = false, en = false } = {}) {
   if (typeof v !== 'number' || !Number.isFinite(v) || !code || /^general$/i.test(code.trim())) return null;
   try {
-    const secs = sections(code);
-    let sec = secs[0];
-    let x = v;
-    if (v < 0 && secs.length > 1 && secs[1] !== '') { sec = secs[1]; x = -v; }
-    else if (v === 0 && secs.length > 2 && secs[2] !== '') sec = secs[2];
+    const [sec, x] = pick(v, code);
     if (/^@$/.test(sec.trim())) return null;
     const toks = tokens(sec);
     const codeOnly = toks.map((t) => t.code || '').join('');
     let out;
-    if (isDateCode(codeOnly) && !/[0#?]/.test(codeOnly.replace(/\.0+/g, ''))) out = formatDate(x, toks, en);
-    else {
-      out = formatNumberCode(x, toks, { comma });
-      // a negative number in the positive section keeps its minus sign
-      if (x < 0) out = '-' + out;
+    if (isDateCode(codeOnly) && !/[0#?]/.test(codeOnly.replace(/\.0+/g, ''))) {
+      // Excel has no dates before 1900 (it fills the cell with ####)
+      if (x < 0 && !/\[[hms]+\]/i.test(codeOnly)) return null;
+      out = formatDate(Math.abs(x), toks, en);
     }
+    else out = formatNumberCode(Math.abs(x), toks, { comma });
+    // a negative number in the positive section keeps its minus sign
+    if (x < 0) out = '-' + out;
     // decimal comma already written as {,}: escape the rest, keep that
     return out.split('{,}').map(esc).join('{,}');
   } catch (_) {

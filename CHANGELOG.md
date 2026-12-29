@@ -16,6 +16,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   archivo que escribe otra, al cambiar celdas de sitio y con un `\py{}` que
   modifica datos (`\py{lista.pop()}`). El valor anterior se quedaba hasta
   *Recompilar desde cero*.
+- **Excel: fórmulas de libros guardados sin resultados** (los que escribe
+  `openpyxl`, por ejemplo): un `SI` que evita una división entre cero daba
+  error, las sumas encadenadas largas se quedaban sin valor, y
+  `REDONDEAR.MAS`, `INDICE` con fila y columna, `SUMAPRODUCTO` con operaciones
+  dentro, `BUSCARV`, `COINCIDIR` y `CONTAR.SI` con comodines podían fallar o
+  dar otro número. Un error en una celda ahora llega a las que dependen de
+  ella, como en Excel, y una referencia circular se avisa.
+- **Excel: formatos de número que salían mal en `\celda`**: fracciones
+  (`# ?/?`), condiciones (`[>100]`), miles y millones con decimales
+  (`#,##0.0,`), exponentes de tres en tres (`##0.0E+0`), teléfonos y códigos
+  (`000-000`), `General" m"`, décimas de segundo y horas negativas. Un formato
+  que oculta los ceros (`0;-0;`) ya los oculta, y un número pequeño sin formato
+  (0,0000123456) ya no pierde cifras.
 
 ## [2.9.0] — 2026-12-23
 

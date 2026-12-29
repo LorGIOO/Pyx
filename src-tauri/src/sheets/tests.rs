@@ -114,7 +114,7 @@ fn merged_cells_missing_addresses_and_formulas_without_results() {
           <row r="2"><c><v>1.5</v></c><c t="s"><v>0</v></c></row>
           <row r="3"><c r="A3"><v>2</v></c><c r="B3"><v>3</v></c></row>
           <row r="4"><c r="B4"><f>A3*B3+SUM(A3:B3)</f></c></row>
-          <row r="5"><c r="B5"><f>ROUND(B4/7,2)&amp;" kg"</f></c><c r="C5"><f>VLOOKUP(A3,A3:B3,2)</f></c></row>
+          <row r="5"><c r="B5"><f>ROUND(B4/7,2)&amp;" kg"</f></c><c r="C5"><f>XLOOKUP(A3,A3:B3,2)</f></c></row>
           <row r="18"><c r="C18"><v>42.7</v></c><c r="D18"/><c r="E18"/></row>
         </sheetData><mergeCells><mergeCell ref="C18:E18"/></mergeCells></worksheet>"#);
         z.finish().unwrap();
@@ -127,7 +127,7 @@ fn merged_cells_missing_addresses_and_formulas_without_results() {
     assert_eq!(v[3].grid, vec![vec![serde_json::json!(11.0)]]);
     assert_eq!(v[4].grid, vec![vec![serde_json::json!("1.57 kg")]]);
     // shown as an error in the document (the table keeps its columns), with the reason
-    assert!(v[5].ok && v[5].error.contains("VLOOKUP") && v[5].grid == vec![vec![serde_json::json!("#¡VALOR!")]], "{:?}", v[5].grid);
+    assert!(v[5].ok && v[5].error.contains("XLOOKUP") && v[5].grid == vec![vec![serde_json::json!("#¡VALOR!")]], "{:?}", v[5].grid);
 }
 
 #[test]
@@ -263,4 +263,80 @@ fn a_cell_cut_and_pasted_elsewhere_is_found_again() {
 fn a_value_edited_in_place_does_not_move_its_cell() {
     let t = track_case("editar.csv", &csv_rows(&sheet(30, None)), &csv_rows(&sheet(30, None)).replace("70,5", "99,9"), &["B11"]);
     assert!(t[0].moved.is_none() && t[0].error.is_empty());
+}
+
+/// A workbook whose sheet S holds these cells: `=…` a formula with no saved
+/// result, a number, or a text.
+fn book_of(name: &str, cells: &[(String, String)]) -> String {
+    let p = tmp(name);
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let body: String = cells.iter().map(|(at, v)| match v.strip_prefix('=') {
+        Some(f) => format!(r#"<c r="{at}"><f>{}</f></c>"#, esc(f)),
+        None if v.parse::<f64>().is_ok() => format!(r#"<c r="{at}"><v>{v}</v></c>"#),
+        None if v.starts_with('#') => format!(r#"<c r="{at}" t="e"><v>{v}</v></c>"#),
+        None => format!(r#"<c r="{at}" t="str"><v>{}</v></c>"#, esc(v)),
+    }).collect();
+    for (n, x) in [
+        ("xl/workbook.xml", r#"<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#.to_string()),
+        ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#.to_string()),
+        ("xl/worksheets/sheet1.xml", format!("<worksheet><sheetData><row>{body}</row></sheetData></worksheet>")),
+    ] {
+        z.start_file(n, zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(x.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    p.to_string_lossy().to_string()
+}
+
+#[test]
+fn works_formulas_out_as_excel_does() {
+    // A1:C3 a table; D1 0; D2 empty; D3 a text; E1 an error
+    let data = [("A1", "1"), ("B1", "10"), ("C1", "uno"), ("A2", "2"), ("B2", "20"), ("C2", "dos"), ("A3", "3"), ("B3", "30"), ("C3", "tres"), ("D1", "0"), ("D3", "texto"), ("E1", "#DIV/0!")];
+    let cases = [
+        // the argument that is not used may fail
+        ("IF(D1=0,0,B1/D1)", "0.0"), ("IF(A1=1,5,NA())", "5.0"), ("IFS(A1=1,7,TRUE,1/0)", "7.0"), ("CHOOSE(2,1/0,8)", "8.0"),
+        ("IFERROR(B1/D1+3,9)", "9.0"), ("IFERROR(E1,4)", "4.0"), ("ISERROR(B1/D1)", "true"),
+        // an error in a cell is an error in what uses it
+        ("SUM(A1:E1)", "\"#DIV/0!\""), ("E1*2", "\"#DIV/0!\""),
+        // operations on ranges
+        ("SUMPRODUCT(A1:A3*B1:B3)", "140.0"), ("SUMPRODUCT((A1:A3>1)*B1:B3)", "50.0"), ("SUMPRODUCT(A1:A3,B1:B3)", "140.0"),
+        ("INDEX(A1:C3,2,3)", "\"dos\""), ("INDEX(A1:C1,3)", "\"uno\""), ("INDEX(B1:B3,MATCH(2.5,A1:A3))", "20.0"),
+        ("VLOOKUP(2,A1:C3,3,FALSE)", "\"dos\""), ("VLOOKUP(2.9,A1:C3,2)", "20.0"), ("VLOOKUP(9,A1:C3,2,FALSE)", "\"#N/A\""), ("MATCH(\"TR*\",C1:C3,0)", "3.0"),
+        // rounding on 15 digits, as Excel
+        ("ROUNDUP(0.07,2)", "0.07"), ("ROUND(1.005,2)", "1.01"), ("ROUND(-2.5,0)", "-3.0"), ("FLOOR(0.3,0.1)", "0.30000000000000004"), ("ROUND(1234.5,-2)", "1200.0"),
+        // precedence
+        ("-2^2", "4.0"), ("2^3^2", "64.0"), ("2^-1", "0.5"), ("50%*4", "2.0"), ("1+2&\"m\"", "\"3m\""),
+        // empty cells and texts
+        ("D2=0", "true"), ("D2=\"\"", "true"), ("D1=\"\"", "false"), ("IF(D1=\"\",\"vacía\",1)", "1.0"), ("D3>1000", "true"), ("D2", "0.0"),
+        ("AVERAGEIF(A1:A3,\">1\",B1:B3)", "25.0"), ("AVERAGE(A1:D2)", "6.6"), ("COUNTIF(C1:C3,\"*o*\")", "2.0"), ("COUNTA(A1:D3)", "11.0"),
+        ("TEXT(2.345,\"0.00\")", "\"2.35\""), ("TEXT(0.256,\"0.0%\")", "\"25.6%\""), ("(-8)^0.5", "\"#¡NUM!\""),
+    ];
+    let mut cells: Vec<(String, String)> = data.iter().map(|(a, v)| (a.to_string(), v.to_string())).collect();
+    for (i, (f, _)) in cases.iter().enumerate() {
+        cells.push((format!("H{}", i + 1), format!("={f}")));
+    }
+    let v = values(&book_of("excel.xlsx", &cells), None, &[format!("H1:H{}", cases.len())]).unwrap();
+    let wrong: Vec<String> = cases.iter().zip(&v[0].grid).filter(|((_, want), got)| got[0].to_string() != *want).map(|((f, want), got)| format!("{f} = {} (Excel: {want})", got[0])).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn follows_long_chains_of_formulas_and_notices_a_circle() {
+    // a running total down the sheet, one up, a chain that doubles, a circle
+    let mut cells = vec![("A1".to_string(), "1".to_string()), ("B2000".to_string(), "1".to_string()), ("C1".to_string(), "1".to_string())];
+    for r in 2..=2000 {
+        cells.push((format!("A{r}"), format!("=A{}+1", r - 1)));
+        cells.push((format!("B{}", 2001 - r), format!("=B{}+1", 2002 - r)));
+        if r <= 60 {
+            cells.push((format!("C{r}"), format!("=C{0}+C{0}", r - 1)));
+        }
+    }
+    cells.push(("D1".into(), "=D2".into()));
+    cells.push(("D2".into(), "=D1+1".into()));
+    let v = values(&book_of("cadena.xlsx", &cells), None, &["A2000".into(), "B1".into(), "C60".into(), "D1".into()]).unwrap();
+    assert_eq!(v[0].grid[0][0], serde_json::json!(2000.0));
+    assert_eq!(v[1].grid[0][0], serde_json::json!(2000.0));
+    assert_eq!(v[2].grid[0][0], serde_json::json!(2f64.powi(59)));
+    assert!(v[3].error.contains("circular"), "{}", v[3].error);
 }

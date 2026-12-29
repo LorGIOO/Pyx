@@ -44,7 +44,7 @@
 //
 // Every compile reads the file again if it changed: edit in Excel, save, and
 // compile.
-import { excelFormat, fixed } from './excel-format.js';
+import { excelFormat, general } from './excel-format.js';
 import { protectedRanges, commentTester } from './latex-bridge.js';
 import { t } from '../core/i18n.js';
 
@@ -297,25 +297,6 @@ function issueText(issues, es) {
   return parts.join('; ') + ` — ${t('no se escribe nada en el PDF', 'nothing is written in the PDF')}`;
 }
 
-/** A «General» number as Excel shows it: at most 11 characters, so ten
- *  significant digits, no float noise; scientific beyond that. */
-function generalNumber(v, comma = false) {
-  const a = Math.abs(v);
-  let s;
-  if (a !== 0 && (a >= 1e11 || a < 1e-9)) {
-    const [m, e] = v.toExponential(5).split('e');
-    const ex = parseInt(e, 10);
-    s = `${m.replace(/\.?0+$/, '')}E${ex < 0 ? '-' : '+'}${String(Math.abs(ex)).padStart(2, '0')}`;
-  } else {
-    const intLen = Math.max(1, Math.floor(a).toString().length);
-    const d = Math.max(0, 10 - intLen);
-    s = fixed(a, d);
-    if (v < 0 && /[1-9]/.test(s)) s = '-' + s;
-    if (s.includes('.')) s = s.replace(/\.?0+$/, '');
-  }
-  return comma ? s.replace('.', '{,}') : s;
-}
-
 /** One value as the PDF shows it: what Excel shows. */
 export function formatCell(v, o = {}) {
   if (v instanceof XlNum) {
@@ -335,7 +316,7 @@ export function cellTeX(v, o = {}) {
   if (v instanceof XlNum) return formatCell(v, o);
   if (v == null || v === '') return '';
   if (typeof v === 'boolean') return v ? (o.es ? 'VERDADERO' : 'TRUE') : (o.es ? 'FALSO' : 'FALSE');
-  if (typeof v === 'number') return Number.isFinite(v) ? generalNumber(v, !!o.comma) : '';
+  if (typeof v === 'number') return Number.isFinite(v) ? general(v, !!o.comma) : '';
   const s = String(v);
   if (isCellError(s)) return '';
   // Between braces: harmless in any column, and a siunitx S column then

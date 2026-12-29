@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { tableAddRow, tableAddColumn, tableDeleteRow, tableDeleteColumn } from '../js/editor/latex-table.js';
+import { tableAddRow, tableAddColumn, tableDeleteRow, tableDeleteColumn, findTables, tableRows, cellText } from '../js/editor/latex-table.js';
 
 const T = `\\begin{tablagris}{|l|P{1}{3}|P{1}{3}|}
 \\toprule
@@ -38,4 +38,10 @@ describe('table buttons in any table environment', () => {
     expect(out).not.toContain('Folk');
     expect(out).toContain('\\celda{D64:E64} \\\\[2pt]\n\\bottomrule');
   });
+});
+
+it('a first cell written in braces is not part of the \\hline before it', () => {
+  const t = '\\begin{tabular}{ll}\n\\hline\n{\\bfseries Total} & 3 \\\\\n\\cmidrule(lr){1-2}\n[z] & 4 \\\\\n\\end{tabular}';
+  const table = findTables(t)[0], rows = tableRows(t, table);
+  expect([0, 1].map((row) => cellText(t, rows, { row, col: 0 }))).toEqual(['{\\bfseries Total}', '[z]']);
 });

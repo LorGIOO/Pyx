@@ -125,8 +125,10 @@ const findTable = (text, pos) => findTables(text).filter((t) => t.envFrom <= pos
 // What may stand before the cells of a row without being part of them: rules,
 // comments, the head and foot marks of a longtable. (\rowcolor belongs to the
 // row, so it goes with it, but it is not text of its first cell.)
+// The {…} after \hline is the first cell ({\bfseries Total}), not its argument.
 const LEAD = new RegExp(String.raw`^(?:\s+|%[^\n]*|\\(?:hline|Hline|toprule|midrule|bottomrule|endfirsthead|endhead|endfoot|endlastfoot`
-  + String.raw`|cline|cmidrule|addlinespace|specialrule|hhline|noalign|arrayrulecolor|morecmidrules)(?![A-Za-z@])(?:\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^{}]*\}))*)`);
+  + String.raw`|addlinespace|morecmidrules)(?![A-Za-z@])(?:\[[^\]]*\])?`
+  + String.raw`|\\(?:cline|cmidrule|specialrule|hhline|noalign|arrayrulecolor)(?![A-Za-z@])(?:\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^{}]*\}))*)`);
 const ROW_PREFIX = /^(?:\s*\\(?:rowcolor|rowfont|SetRow)(?:\s*\[[^\]]*\])*(?:\s*\{[^{}]*\})?(?:\s*\[[^\]]*\])*)+\s*/;
 function skipLead(seg) {
   let i = 0;
@@ -443,7 +445,9 @@ function deleteColumn(text, table, { row, col }) {
     if (c.span > 1) changes.push(setCount(text, c.multi, c.span - 1));
     else if (k < r.cells.length - 1) {
       const next = r.cells[k + 1];
-      changes.push({ from: c.from, to: k ? next.from : Math.max(next.from, next.a === next.b ? next.from : next.a) });
+      const to = k || next.a === next.b ? next.from : next.a;
+      // \\ takes a [ or a * after it as its own argument
+      changes.push({ from: c.from, to, insert: !k && /[[*]/.test(text[to]) ? '{}' : '' });
     } else if (k) {
       const prev = r.cells[k - 1];
       changes.push({ from: Math.max(prev.b, prev.from), to: Math.max(c.b, c.from) });

@@ -77,6 +77,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   código y dejara sin valor los `\py{}`. Lo que se enseña con `\lstinline` o
   `\mintinline` ya no se calcula, y un `\pyif` con una llave de menos no apaga
   los que vienen detrás.
+- **Editar tablas**: una primera celda escrita entre llaves (`{\bfseries Total}`)
+  o corchetes detrás de `\hline` se tomaba por parte de la línea y la celda salía
+  vacía en el visor.
 
 ## [2.9.0] — 2026-12-23
 

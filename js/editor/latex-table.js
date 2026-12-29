@@ -128,7 +128,8 @@ const findTable = (text, pos) => findTables(text).filter((t) => t.envFrom <= pos
 // The {…} after \hline is the first cell ({\bfseries Total}), not its argument.
 const LEAD = new RegExp(String.raw`^(?:\s+|%[^\n]*|\\(?:hline|Hline|toprule|midrule|bottomrule|endfirsthead|endhead|endfoot|endlastfoot`
   + String.raw`|addlinespace|morecmidrules)(?![A-Za-z@])(?:\[[^\]]*\])?`
-  + String.raw`|\\(?:cline|cmidrule|specialrule|hhline|noalign|arrayrulecolor)(?![A-Za-z@])(?:\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^{}]*\}))*)`);
+  + String.raw`|\\specialrule(?:\s*\{[^{}]*\}){3}`
+  + String.raw`|\\(?:cline|cmidrule|hhline|noalign|arrayrulecolor)(?![A-Za-z@])(?:\s*\[[^\]]*\])?(?:\s*\([^)]*\))?\s*(?:\{[^{}]*\})?)`);
 const ROW_PREFIX = /^(?:\s*\\(?:rowcolor|rowfont|SetRow)(?:\s*\[[^\]]*\])*(?:\s*\{[^{}]*\})?(?:\s*\[[^\]]*\])*)+\s*/;
 function skipLead(seg) {
   let i = 0;

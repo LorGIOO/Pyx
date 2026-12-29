@@ -40,7 +40,7 @@ import { defaultNames, wordLang } from './symbols.js';
 import { buildStyles } from './styles.js';
 import { buildDocx } from './ooxml.js';
 import { parseSynctex, regionFor, pageBoxes, tableGrids } from './synctex.js';
-import { stripComments, Src } from './reader.js';
+import { stripComments, Src, rx } from './reader.js';
 import { readGroups, commandsIn, pdfPagesSpec, imageKey } from './tex-util.js';
 
 /* ---------- paths ---------- */
@@ -285,7 +285,7 @@ function cropSpots(text, bodyLine = 1, macros = new Set()) {
   const spots = [];
   if (macros.size) {
     // uses of drawing commands, in the body (the definitions themselves are never typeset)
-    const callRe = new RegExp(`\\\\(${[...macros].join('|')})(?![A-Za-z@])`, 'g');
+    const callRe = new RegExp(`\\\\(${[...macros].map(rx).join('|')})(?![A-Za-z@])`, 'g');
     for (const m of t.matchAll(callRe)) {
       const l = lineAt(t, m.index);
       if (l >= bodyLine) spots.push({ kind: 'tikzpicture', from: l, to: l, at: m.index });
@@ -309,10 +309,10 @@ function cropSpots(text, bodyLine = 1, macros = new Set()) {
         const end = t.indexOf('\\end{titlepage}', m.index);
         if (end < 0 || !COVER.test(t.slice(m.index, end))) continue;
       }
-      const endRe = new RegExp(`\\\\end\\s*\\{${name.replace('*', '\\*')}\\}`, 'g');
+      const endRe = new RegExp(`\\\\end\\s*\\{${rx(name)}\\}`, 'g');
       // nested envs of the same name: count begins
       let depth = 1, k = m.index + m[0].length;
-      const both = new RegExp(`\\\\(begin|end)\\s*\\{${name.replace('*', '\\*')}\\}`, 'g');
+      const both = new RegExp(`\\\\(begin|end)\\s*\\{${rx(name)}\\}`, 'g');
       both.lastIndex = k;
       let e;
       while (depth && (e = both.exec(t))) { depth += e[1] === 'begin' ? 1 : -1; k = e.index + e[0].length; }
@@ -804,7 +804,7 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
       settings: { lang: wordLang(lang), mathFont, decimal: conv.si.decimal, mirror: geom.mirror, autoHyphenation: true },
       meta: { title: conv.plain(conv.docMeta.title), author: conv.plain(conv.docMeta.author) }, fonts, embedFonts,
     });
-    const bytes = pack(conv.body);
+    const bytes = await pack(conv.body);
     // each file the document puts in (\input, \include) as its own .docx, and
     // what the main file itself shows (cover, contents…) as another
     let files = null;
@@ -821,10 +821,14 @@ export async function exportDocx({ io, work, root, stem, project, searchDirs = [
         // the part starts its own document: no page break before its first block
         const first = bs[0];
         const head = first && first.t === 'p' && first.pPr && first.pPr.pageBreakBefore ? [{ ...first, pPr: { ...first.pPr, pageBreakBefore: false } }, ...bs.slice(1)] : bs;
-        files.push({ name: norm(p.name).split('/').pop().replace(/(\.build)?\.(tex|pltx)$/i, ''), bytes: pack(head, false) });
+        const path = norm(p.name).replace(/(\.build)?\.(tex|pltx)$/i, '').split('/');
+        // cap1/texto.tex and cap2/texto.tex: neither writes over the other
+        let name = path.at(-1);
+        for (let k = 2; files.some((f) => f.name.toLowerCase() === name.toLowerCase()); k++) name = `${path.at(-1)} (${k})`;
+        files.push({ name, bytes: await pack(head, false) });
       }
       rest.push(...conv.body.slice(at));
-      if (shows(rest)) files.unshift({ name: stem, bytes: pack(rest, false), main: true });
+      if (shows(rest)) files.unshift({ name: stem, bytes: await pack(rest, false), main: true });
       if (files.length < 2) files = null;
     }
     return { bytes, files, review: conv.review, warnings: [...warnings, ...conv.warnings], unknown: conv.unknownReport([...texts, ...localDefs]) };

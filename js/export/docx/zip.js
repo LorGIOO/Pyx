@@ -1,8 +1,6 @@
-/* A minimal ZIP writer (stored entries, no compression) — all a .docx needs.
- *
- * Word, LibreOffice and every OOXML reader accept stored entries; the files
- * are small XML and already-compressed images, so deflating them would only
- * cost time. Kept dependency-free so it runs the same in the app and in tests. */
+/* A minimal ZIP writer — all a .docx needs. The XML is deflated with the
+ * browser's own CompressionStream (a long report goes from 15 MB to 1); the
+ * images are already compressed and are stored as they are. */
 
 const TABLE = (() => {
   const t = new Uint32Array(256);
@@ -23,8 +21,10 @@ export function crc32(bytes) {
 const enc = new TextEncoder();
 const asBytes = (d) => (typeof d === 'string' ? enc.encode(d) : d instanceof Uint8Array ? d : new Uint8Array(d));
 
+const deflate = async (data) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+
 /** files: [{ name, data: string | Uint8Array }] in order → Uint8Array of a .zip */
-export function zipStore(files) {
+export async function zipFiles(files) {
   const parts = [];
   const central = [];
   let offset = 0;
@@ -34,34 +34,36 @@ export function zipStore(files) {
     const name = enc.encode(f.name);
     const data = asBytes(f.data);
     const crc = crc32(data);
+    const packed = /\.(png|jpe?g|gif)$/i.test(f.name) ? data : await deflate(data);
+    const how = packed === data ? 0 : 8;
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
     local.setUint16(6, 0x0800, true); // UTF-8 names
-    local.setUint16(8, 0, true); // stored
+    local.setUint16(8, how, true); // stored or deflated
     local.setUint16(10, time, true);
     local.setUint16(12, date, true);
     local.setUint32(14, crc, true);
-    local.setUint32(18, data.length, true);
+    local.setUint32(18, packed.length, true);
     local.setUint32(22, data.length, true);
     local.setUint16(26, name.length, true);
     local.setUint16(28, 0, true);
-    parts.push(new Uint8Array(local.buffer), name, data);
+    parts.push(new Uint8Array(local.buffer), name, packed);
     const cen = new DataView(new ArrayBuffer(46));
     cen.setUint32(0, 0x02014b50, true);
     cen.setUint16(4, 20, true);
     cen.setUint16(6, 20, true);
     cen.setUint16(8, 0x0800, true);
-    cen.setUint16(10, 0, true);
+    cen.setUint16(10, how, true);
     cen.setUint16(12, time, true);
     cen.setUint16(14, date, true);
     cen.setUint32(16, crc, true);
-    cen.setUint32(20, data.length, true);
+    cen.setUint32(20, packed.length, true);
     cen.setUint32(24, data.length, true);
     cen.setUint16(28, name.length, true);
     cen.setUint32(42, offset, true);
     central.push(new Uint8Array(cen.buffer), name);
-    offset += 30 + name.length + data.length;
+    offset += 30 + name.length + packed.length;
   }
   const cenSize = central.reduce((s, p) => s + p.length, 0);
   const end = new DataView(new ArrayBuffer(22));

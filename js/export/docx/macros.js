@@ -1,7 +1,7 @@
 /* The document's own commands and environments: read from the preamble (and
  * local .sty/.cls files) and expanded wherever they are used, so whatever the
  * author defined comes out as LaTeX printed it. */
-import { Src } from './reader.js';
+import { rx, Src } from './reader.js';
 
 export class Macros {
   constructor() {
@@ -111,7 +111,7 @@ export class Macros {
 
   /** A regexp for `\name` itself (not \namelonger). */
   static csRe(name, flags = '') {
-    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const esc = rx(name);
     return new RegExp(`\\\\${esc}${/^[A-Za-z@]+$/.test(name) ? '(?![A-Za-z@])' : ''}`, flags);
   }
 

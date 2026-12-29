@@ -82,9 +82,30 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   - *Figuras*: `wrapfigure` conserva el texto alrededor, los dibujos `\tikz` en
     línea ya no desaparecen y una referencia a una subfigura dice «2b», no «b».
   - *Código*: con números de línea, cada uno queda en el margen.
-  - *Páginas en blanco*: las que LaTeX deja para empezar en impar.
+  - *Páginas en blanco*: las que LaTeX deja para empezar en impar. Los capítulos
+    abren siempre en página derecha, aunque luego cambies el texto en Word.
+  - *Interlineado*: una tesis con `\onehalfspacing` podía salir a un espacio, y
+    la portada saltar a la página siguiente.
+  - *Viñetas*: el cuadradito de las listas en español salía como un punto.
+  - *Sangría*: cada párrafo lleva sangría, o no, como en el PDF.
+  - *Apéndices y encabezados*: el apéndice de `memoir` conserva su letra,
+    y el encabezado, el número del capítulo.
   - *Cuelgue*: redefinir `\textbf` a partir de su copia (`\let\viejo\textbf`)
     dejaba la exportación dando vueltas sin fin.
+  - *Documentos con errores*: una llave de más dentro de una tabla, un entorno
+    mal escrito o un `figure*` dentro de una celda impedían exportar. Probado
+    con unos 15.000 documentos estropeados al azar.
+  - *Si no compila*: lo dice y mide el aspecto en el último PDF bueno. Antes
+    podía tomar el de otro documento abierto antes, sin avisar.
+  - *Un .docx por archivo*: dos capítulos con el mismo nombre en carpetas
+    distintas se escribían uno encima del otro.
+  - *Tamaño*: el archivo va comprimido; una tesis ocupa la tercera parte.
+- **Exportar el PDF guarda lo que hay escrito ahora**: copiaba el último PDF
+  compilado, aunque hubieras cambiado el texto después, o el de otro documento
+  si era el que estaba en el visor. Ahora compila antes lo que haga falta, y si
+  no compila pregunta.
+- **Guardar una imagen** la escribe en su formato: un JPEG o un SVG se guardaba
+  con la extensión `.png`, y otros programas no lo abrían.
 - **Números con ruido en `\py{}`**: una lista o un diccionario salía como lo
   escribe Python (`0.30000000000000004`, `np.float64(1.5)`), y `tex()` hacía lo
   mismo con números, matrices y magnitudes con unidades. Ahora siguen la misma

@@ -23,6 +23,7 @@ const SKIPS = [[5, 6], [6, 7], [7, 8], [8, 9.5], [9, 11], [10, 12], [10.95, 13.6
 
 // Declarations: \bfseries … — what they change in the current group.
 const DECL = {
+  __proto__: null,
   bfseries: { b: true }, mdseries: { b: false }, itshape: { i: true }, slshape: { i: true }, upshape: { i: false, sc: false },
   scshape: { sc: true }, ttfamily: { tt: true, sf: false }, sffamily: { sf: true, tt: false }, rmfamily: { sf: false, tt: false },
   normalfont: { b: false, i: false, sc: false, sf: false, tt: false },
@@ -33,6 +34,7 @@ const DECL = {
 
 // \textbf{…} and friends: the change applied to their argument.
 const WRAP = {
+  __proto__: null,
   textbf: { b: true }, textmd: { b: false }, textit: { i: true }, textsl: { i: true }, textup: { i: false, sc: false },
   textsc: { sc: true }, texttt: { tt: true }, textsf: { sf: true }, textrm: { sf: false, tt: false },
   textnormal: { b: false, i: false, sc: false, sf: false, tt: false }, underline: { u: true }, uline: { u: true },
@@ -53,6 +55,7 @@ export class Converter {
     this.cont = [{ blocks: this.body, kind: 'body', width: this.columns ? this.columns.width : this.geom.textWidth }];
     this.par = null;
     this.fmt = [{}];
+    this.floor = 1;
     this.notes = [];
     this.media = [];
     this.links = [];
@@ -74,7 +77,8 @@ export class Converter {
   /* ---------- groups and fonts ---------- */
   get top() { return this.fmt[this.fmt.length - 1]; }
   pushGroup(change) { this.fmt.push({ ...this.top, ...(change || {}) }); }
-  popGroup() { if (this.fmt.length > 1) this.fmt.pop(); }
+  /** A stray '}' in a piece of text cannot close a group opened outside it. */
+  popGroup() { if (this.fmt.length > this.floor) this.fmt.pop(); }
   /** Run fn inside a group, whatever it leaves open. */
   grouped(fn, change) {
     const n = this.fmt.length;
@@ -195,13 +199,16 @@ export class Converter {
     if (Math.abs(line - this.para.pitch) > 0.4) p.pPr.spacing = { ...(p.pPr.spacing || {}), line, rule: 'exact' };
   }
 
+  /** Can the page setup change here? (not inside a cell or a box) */
+  get sectionable() { return this.inBody && this.cont.every((x, i) => !i || x.kind === 'list'); }
+
   /** A piece on its own page setup: across both columns (`cols: null`), in
    *  columns of its own, or on a landscape page. */
   section(change, fn) {
     this.endPar();
     const c = this.container;
     const same = 'landscape' in change ? this.turned : (change.cols?.count || 1) === (this.columns?.count || 1);
-    if (this.cont.some((x) => x.kind !== 'list' && x !== this.cont[0]) || !this.inBody || same) { fn(); this.endPar(); return; }
+    if (!this.sectionable || same) { fn(); this.endPar(); return; }
     const { width } = c, columns = this.columns, back = 'landscape' in change ? { landscape: false, cols: columns || null } : { cols: columns || null };
     if (change.landscape) { this.turned = true; this.columns = null; c.width = this.geom.textHeight; } else { this.columns = change.cols; c.width = change.cols ? change.cols.width : this.geom.textWidth; }
     c.blocks.push({ t: 'sect', ...(change.landscape ? { cols: null } : {}), ...change });
@@ -240,7 +247,8 @@ export class Converter {
 
   /* ---------- the loop ---------- */
   exec(src) {
-    const prevFile = this.file;
+    const prevFile = this.file, prevFloor = this.floor;
+    this.floor = this.fmt.length;
     if (src.file) this.file = src.file;
     try {
       while (!src.done) {
@@ -281,6 +289,7 @@ export class Converter {
       }
     } finally {
       this.file = prevFile;
+      this.floor = prevFloor;
     }
   }
 
@@ -476,7 +485,7 @@ const sameFmt = (a, b) => {
   return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
 };
 
-Converter.prototype.handlers = {};
+Converter.prototype.handlers = Object.create(null);
 
 // TeX's own programming: not something to ask about
 const TEX_PRIMITIVE = /^(if[a-z]*|fi|else|or|global|long|outer|expandafter|noexpand|csname|endcsname|relax|begingroup|endgroup|bgroup|egroup|edef|xdef|let|futurelet|afterassignment|aftergroup|advance|multiply|divide|count|dimen|skip|toks|the|number|romannumeral|string|meaning|uppercase|lowercase|loop|repeat|unless|detokenize|unexpanded|protected|usepackage|RequirePackage|documentclass|PassOptionsToPackage|ProvidesPackage|NeedsTeXFormat|DeclareOption|ProcessOptions|ExecuteOptions|IfFileExists|InputIfFileExists|AtEndOfPackage|newunicodechar|setmainfont|setsansfont|setmonofont|newfontfamily|setmathfont)$/;

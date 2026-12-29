@@ -9,7 +9,7 @@
  * Lengths in the model are POINTS; this file converts them (twips = pt·20,
  * half-points = pt·2, EMU = pt·12700). */
 import { esc } from './xml.js';
-import { zipStore } from './zip.js';
+import { zipFiles } from './zip.js';
 
 const tw = (pt) => Math.round(pt * 20);
 const hp = (pt) => Math.max(2, Math.round(pt * 2));
@@ -307,7 +307,7 @@ function columnWidths(t, ncols, ctx) {
 
 function tableXml(t, ctx) {
   const ncols = Math.max(1, ...t.rows.map((r) => r.cells.reduce((n, c) => n + (c.span || 1), 0)));
-  const widths = columnWidths(t, ncols, ctx);
+  const widths = columnWidths(t, ncols, ctx).map((w) => Math.max(w || 0, 0.5));
   const tblW = `<w:tblW w:w="${widths.reduce((s, w) => s + tw(w), 0)}" w:type="dxa"/>`;
   const grid = `<w:tblGrid>${Array.from({ length: ncols }, (_, i) => `<w:gridCol w:w="${tw(widths[i])}"/>`).join('')}</w:tblGrid>`;
   const borders = t.borders === 'grid'
@@ -401,7 +401,7 @@ function bandXml(v, ctx) {
  *  landscape page, text in one column or two. */
 function sectionsOf(doc) {
   const turned = (g) => ({ ...g, w: g.h, h: g.w, left: g.top, right: g.h - g.bottom, top: g.w - g.right, bottom: g.left });
-  const again = (b) => ({ ...b, first: b.all });
+  const again = (b) => ({ ...b, first: b.all }), goesOn = (n) => ({ ...n, start: undefined, header: again(n.header), footer: again(n.footer) });
   const numbered = new Map((doc.whole === false ? doc.bands?.sections.slice(0, 1) : doc.bands?.sections || [])?.map((s) => [s.at, s]) || []);
   const out = [];
   let state = { num: numbered.get(0) || null, landscape: false, cols: doc.columns || null };
@@ -415,13 +415,15 @@ function sectionsOf(doc) {
   open(false);
   doc.body.forEach((b, i) => {
     const n = i > 0 && numbered.get(i);
-    if (n) { state = { ...state, num: n }; open(false); }
+    if (n) state = { ...state, num: n };
+    else if (b.oddPage && state.num) state = { ...state, num: goesOn(state.num) };
+    if (n || b.oddPage) { open(false); cur.odd = !!b.oddPage && out.length > 1; }
     if (b.t === 'sect') {
       const next = { ...state, landscape: b.landscape ?? state.landscape, cols: b.cols === undefined ? state.cols : b.cols };
       const page = next.landscape !== state.landscape;
       if (!page && (next.cols?.count || 1) === (state.cols?.count || 1)) return;
       // the numbers go on from the section before
-      state = { ...next, num: next.num && !cur.blocks.length ? next.num : next.num && { ...next.num, start: undefined, header: again(next.num.header), footer: again(next.num.footer) } };
+      state = { ...next, num: next.num && !cur.blocks.length ? next.num : next.num && goesOn(next.num) };
       // (one that opens a page starts it, and leaves the columns before it as they fill)
       open(!page && !doc.body[i + 1]?.pPr?.pageBreakBefore);
       return;
@@ -434,7 +436,7 @@ function sectionsOf(doc) {
 
 /** A section's page setup; `sec`: its headers and footers, and how its pages
  *  are numbered ({ header, footer: { all, even, first }, roman, start }). */
-function sectPr({ geom: g, cols: twoCols, sec, continuous }, ctx) {
+function sectPr({ geom: g, cols: twoCols, sec, continuous, odd }, ctx) {
   let ref = '', titlePg = false;
   const dist = { header: Math.min(g.top * 0.5, 36), footer: Math.min(g.bottom * 0.5, 36) };
   if (sec) {
@@ -448,7 +450,7 @@ function sectPr({ geom: g, cols: twoCols, sec, continuous }, ctx) {
   }
   const pg = sec && (sec.roman || sec.start !== undefined) ? `<w:pgNumType${sec.roman ? ` w:fmt="${sec.roman}"` : ''}${sec.start !== undefined ? ` w:start="${sec.start}"` : ''}/>` : '';
   const cols = twoCols ? `<w:cols w:num="${twoCols.count}" w:space="${tw(twoCols.gap)}"/>` : '<w:cols w:space="720"/>';
-  return `<w:sectPr>${ref}${continuous ? '<w:type w:val="continuous"/>' : ''}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(dist.header)}" w:footer="${tw(dist.footer)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  return `<w:sectPr>${ref}${continuous || odd ? `<w:type w:val="${odd ? 'oddPage' : 'continuous'}"/>` : ''}<w:pgSz w:w="${tw(g.w)}" w:h="${tw(g.h)}"${g.w > g.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(g.top)}" w:right="${tw(g.w - g.right)}" w:bottom="${tw(g.bottom)}" w:left="${tw(g.left)}" w:header="${tw(dist.header)}" w:footer="${tw(dist.footer)}" w:gutter="0"/>${pg}${cols}${titlePg ? '<w:titlePg/>' : ''}<w:docGrid w:linePitch="360"/></w:sectPr>`;
 }
 
 const CT = {
@@ -525,7 +527,7 @@ export function buildDocx(doc) {
   // the fonts inside the file go by their own name
   const own = Object.fromEntries((doc.embedFonts || []).filter((f) => f.alt).map((f) => [f.alt, f.name]));
   if (Object.keys(own).length) for (const f of files) if (typeof f.data === 'string' && /^word\/(?!fontTable)/.test(f.name)) f.data = f.data.replace(/(w:(?:ascii|hAnsi|cs|eastAsia)=")([^"]+)(?=")/g, (all, a, n) => (own[n] ? a + own[n] : all));
-  return zipStore(files);
+  return zipFiles(files);
 }
 
 function settingsXml(s = {}) {

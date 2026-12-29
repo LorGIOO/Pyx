@@ -46,8 +46,8 @@ env({
       this.miniBox(this.len(w), () => { this.inSub = true; try { this.run(body); this.endPar(); } finally { this.inSub = false; } }, true);
       return;
     }
-    if (/^sideways/.test(name) && !this.turned && this.cont.length === 1) { this.section({ landscape: true }, () => this.envs[name.replace('sideways', '')].call(this, src, name)); return; }
-    if (name.endsWith('*') && this.columns) { this.section({ cols: null }, () => this.envs[name.slice(0, -1)].call(this, src, name)); return; }
+    if (/^sideways/.test(name) && !this.turned && this.sectionable) { this.section({ landscape: true }, () => this.envs[name.replace('sideways', '')].call(this, src, name)); return; }
+    if (name.endsWith('*') && this.columns && this.sectionable) { this.section({ cols: null }, () => this.envs[name.slice(0, -1)].call(this, src, name)); return; }
     let side = null, wide = 0;
     if (/^wrap/.test(name)) { src.readOpt(); side = /[ro]/i.test(src.readArg()) ? 'right' : 'left'; src.readOpt(); wide = this.len(src.readArg()) || 0; } else src.readOpt();
     const body = src.readEnv(name);

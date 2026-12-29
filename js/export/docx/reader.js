@@ -1,6 +1,9 @@
 /* Reading TeX source the way TeX does, one token at a time, with the
  * document's macros expanded in place (spliced into the text). */
 
+/** A name, to be matched literally inside a RegExp. */
+export const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export class Src {
   /** Skip a TeX number (or a length with its unit and plus/minus parts); returns it in pt. */
   skipNumber(dimen = false) {
@@ -131,7 +134,7 @@ export class Src {
   }
   /** The text up to the matching \end{name} (nested ones counted). Leaves i after it. */
   readEnv(name) {
-    const re = new RegExp(`\\\\(begin|end)\\s*\\{${name.replace(/[*]/g, '\\*')}\\}`, 'g');
+    const re = new RegExp(`\\\\(begin|end)\\s*\\{${rx(name)}\\}`, 'g');
     re.lastIndex = this.i;
     let depth = 1, m;
     while ((m = re.exec(this.s))) {

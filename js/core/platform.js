@@ -305,7 +305,7 @@ export async function saveImageDialog(defaultName) {
   if (!isTauri()) return null;
   return dialog.save({
     defaultPath: defaultName,
-    filters: [{ name: t('Imagen PNG', 'PNG image'), extensions: ['png'] }],
+    filters: [{ name: t('Imagen', 'Image'), extensions: [defaultName.split('.').pop()] }],
   });
 }
 export async function pathExists(path) {

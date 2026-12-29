@@ -7,6 +7,7 @@
  * section starts where the PDF changes them or its numbering, and only at a
  * page break the document asks for. */
 import { blocksText } from './h-tables.js';
+import { rx } from './reader.js';
 
 const squash = (s) => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
@@ -62,7 +63,7 @@ export function readBands(pdf, conv, styles) {
       const band = zone(l.y, l.y);
       for (const s of pieces(l)) {
         const c = (s.x0 + s.x1) / 2;
-        const jc = Math.abs(c - mid) < 8 ? 'center' : s.x1 > side.right - 4 && s.x0 > side.left + 20 ? 'right' : s.x0 < side.left + 4 ? 'left' : c > mid ? 'right' : 'left';
+        const jc = s.x0 < side.left + 4 ? 'left' : Math.abs(c - mid) < 8 ? 'center' : s.x1 > side.right - 4 && s.x0 > side.left + 20 ? 'right' : s.x0 < side.left + 4 ? 'left' : c > mid ? 'right' : 'left';
         segs.push({ band, page: n, y: l.y, size: l.size, jc, x0: s.x0 - side.left, x1: s.x1 - side.right, spans: spans(s.items), text: spans(s.items).map((x) => x.text).join('') });
       }
     }
@@ -109,7 +110,9 @@ export function readBands(pdf, conv, styles) {
     // (a book's even and odd pages carry different marks in the same place)
     for (const segs of [list.filter((s) => s.page % 2), list.filter((s) => !(s.page % 2))].every((x) => x.length > 1) ? [list, list.filter((s) => s.page % 2), list.filter((s) => !(s.page % 2))] : [list]) {
       const texts = segs.filter((s) => s.text1.replace(/\u0001/g, '').trim() && !s.mark);
-      if (texts.length < 2 || new Set(texts.map((s) => squash(s.text1))).size < 2) continue;
+      // (a short document says it once: over a rule, and with nothing but the title)
+      const lone = texts.length === 1 && segs.length === 1 && pages[texts[0].page - 1].rules.some((r) => r.band === texts[0].band);
+      if (!lone && (texts.length < 2 || new Set(texts.map((s) => squash(s.text1))).size < 2)) continue;
       let best = null;
       for (const level of new Set(marks.map((m) => m.level))) for (const last of [true, false]) {
         const ms = marks.filter((m) => m.level === level);
@@ -119,10 +122,13 @@ export function readBands(pdf, conv, styles) {
           const t = m && squash(m.title), all = squash(s.text1.replace(/\u0001/g, ' '));
           const at = t ? all.indexOf(t) : -1;
           if (at < 0) return null;
-          const pre = all.slice(0, at), num = squash(m.prefix).replace(/[.:)]$/, '');
+          if (lone && at + t.length < all.length) return null;
+          const pre = all.slice(0, at);
+          // («1. Title» where the heading says «Capítulo 1»: only its number is quoted)
+          const full = squash(m.prefix).replace(/[.:)]$/, ''), bare = m.num && full !== squash(m.num) && !pre.includes(full) && pre.startsWith(squash(m.num)), num = bare ? squash(m.num) : full;
           // («Capítulo 1. Title» where the heading itself only says «1»)
-          const [, lead, after] = (num && new RegExp(`^(\\p{L}{3,})?${num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])(.*)$`, 'u').exec(pre)) || [];
-          return { s, m, withNum: after !== undefined, lead: lead || '', sep: after ?? pre };
+          const [, lead, after] = (num && new RegExp(`^(\\p{L}{3,})?${rx(num)}(?![\\p{L}\\d])(.*)$`, 'u').exec(pre)) || [];
+          return { s, m, bare: bare && after !== undefined, withNum: after !== undefined, lead: lead || '', sep: after ?? pre };
         }).filter(Boolean);
         if (hits.length >= texts.length * 0.6 && hits.length > (best?.hits.length || 0)) best = { level, last, hits };
       }
@@ -131,7 +137,7 @@ export function readBands(pdf, conv, styles) {
       const sep = withNum ? top(best.hits.filter((h) => h.withNum).map((h) => h.sep))[0] : '';
       const upper = best.hits.every((h) => { const t = h.s.text1; return t === t.toUpperCase(); }) && best.hits.some((h) => h.m.title !== h.m.title.toUpperCase());
       const apart = best.hits.some((h) => h.withNum && (h.lead || !h.m.whole));
-      used.set(best.level, { num: withNum || used.get(best.level)?.num, apart: apart || used.get(best.level)?.apart });
+      used.set(best.level, { num: withNum || used.get(best.level)?.num, apart: apart || used.get(best.level)?.apart, bare: best.hits.some((h) => h.bare) || used.get(best.level)?.bare });
       for (const s of texts) s.mark = { level: best.level, last: best.last, withNum, apart, sep, upper, lead: best.hits.find((h) => h.s === s)?.lead || '' };
     }
   }
@@ -226,7 +232,7 @@ export async function bandParts(bands, conv, pdf, io, styles) {
     // header has it too («Chapter 3», on a line of its own, apart)
     for (const r of u.num ? m.runs : m.titleRuns) if (r.t === 'text') r.f = { ...r.f, style: `MarkTitle${m.level}` };
     if (!u.num || !u.apart) continue;
-    if (m.numRuns.length) for (const r of m.numRuns) r.f = { ...r.f, style: `MarkNumber${m.level}` };
+    if (m.numRuns.length) for (const r of m.numRuns.filter((x) => !u.bare || squash(x.text) === squash(m.num))) r.f = { ...r.f, style: `MarkNumber${m.level}` };
     else m.p.runs.unshift({ t: 'text', text: '\u2060', f: { style: `MarkNumber${m.level}` } });
   }
   // (the header's and the footer's own look, as their Word styles)

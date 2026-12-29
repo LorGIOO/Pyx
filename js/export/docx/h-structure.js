@@ -73,7 +73,8 @@ Object.assign(Converter.prototype, {
     const q = this.contents.toc;
     const key = squash(title).slice(0, 24);
     for (let k = this.tocAt || 0; k < Math.min(q.length, (this.tocAt || 0) + 8); k++) {
-      if (q[k].level === kind && (squash(this.plain(q[k].title)).startsWith(key) || key.startsWith(squash(this.plain(q[k].title)).slice(0, 24)))) {
+      // (memoir lists an appendix as such: it is a chapter)
+      if ((q[k].level === 'appendix' ? 'chapter' : q[k].level) === kind && (squash(this.plain(q[k].title)).startsWith(key) || key.startsWith(squash(this.plain(q[k].title)).slice(0, 24)))) {
         this.tocAt = k + 1;
         return { ...q[k], index: k };
       }
@@ -153,7 +154,7 @@ Object.assign(Converter.prototype, {
 
     // the anchor a \label right after the heading names: the number
     const anchor = this.anchorStart('heading');
-    const mark = { level: lvl, page: hit?.line.page, prefix: prefixLine || prefix, title: plainTitle, numRuns: [] };
+    const mark = { level: lvl, page: hit?.line.page, prefix: prefixLine || prefix, num, title: plainTitle, numRuns: [] };
     if (prefixLine) {
       const p = this.openPar(kind === 'part' ? 'PartLabel' : 'ChapterLabel');
       p.pPr.keepNext = true;
@@ -242,7 +243,7 @@ Object.assign(Converter.prototype, {
   /** Text that contains a number ("Capítulo 1", "2.1."): the number inside
    *  the anchor's bookmark, so a cross-reference shows just "2.1". */
   numberRuns(text, num, anchor, runs) {
-    const at = num ? text.indexOf(num) : -1;
+    const at = num ? text.lastIndexOf(num) : -1;
     if (at < 0) { runs.push(anchor.start, { t: 'text', text, f: {} }, anchor.end); return; }
     if (at > 0) runs.push({ t: 'text', text: text.slice(0, at), f: {} });
     runs.push(anchor.start, { t: 'text', text: num, f: {} }, anchor.end);

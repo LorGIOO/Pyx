@@ -1,5 +1,5 @@
 import { onMount, onCleanup, createSignal, createEffect, Show, For } from 'solid-js';
-import { state, activeDoc } from '../../core/state.js';
+import { state } from '../../core/state.js';
 import {
   setPreviewContainer, goToPage, getPdfPath, pdfSearch,
   pdfFindNext,
@@ -128,7 +128,15 @@ async function copyCorrections() {
 /** Save a copy of the PDF. With marks on it, the copy can carry them drawn
  *  into its pages (`marks`: true = with them, false = without, null = ask). */
 export async function exportPdfCopy(marks = null) {
-  const p = getPdfPath() || state.lastPdfPath; // compiled with the viewer hidden
+  let p = getPdfPath() || state.lastPdfPath; // compiled with the viewer hidden
+  if (marks === null && !IS_AUX_VIEWER) {
+    // the text as it is now, not as it was when it was last compiled
+    const { compiledPdf } = await import('../../compile/compiler.js');
+    const { pdf, failed } = await compiledPdf();
+    p = pdf || p;
+    if (failed && p && !(await askDialog(tr(`El documento no compila ahora:\n${failed}\n\n¿Guardar el último PDF que salió («${p.split(/[\\/]/).pop()}»)?`, `The document does not compile now:\n${failed}\n\nSave the last PDF that came out (“${p.split(/[\\/]/).pop()}”)?`),
+      { title: tr('Exportar PDF', 'Export PDF') }))) return;
+  }
   if (!p) { messageDialog(tr('Aún no hay PDF: compila el documento primero.', 'No PDF yet: compile the document first.')); return; }
   let withMarks = marks;
   if (withMarks === null && hasAnnotations()) {
@@ -138,7 +146,7 @@ export async function exportPdfCopy(marks = null) {
     withMarks = ans === 'yes';
   }
   if (withMarks && !hasAnnotations()) { messageDialog(tr('No hay anotaciones en este PDF.', 'There are no annotations in this PDF.')); return; }
-  const stem = (previewFile() || activeDoc()?.fileName || 'documento.pdf').replace(/\.[^.]*$/, '');
+  const stem = p.split(/[\\/]/).pop().replace(/\.[^.]*$/, '');
   const dest = await savePdfDialog(`${stem}${withMarks ? tr(' (anotado)', ' (annotated)') : ''}.pdf`);
   if (!dest) return;
   try {

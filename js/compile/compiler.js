@@ -40,6 +40,26 @@ const DIFF_HIDE = '\\long\\def\\DIFadd#1{#1}\\long\\def\\DIFdel#1{}\\def\\DIFadd
 let lastBuild = null;
 /** The last compile's build file, folder, engine and search folders. */
 export const lastBuildInfo = () => lastBuild;
+let lastRoot = null; // the root document the last compile was for
+
+/** For an export: compile what changed, wait for the end, and answer this
+ *  document's own PDF on disk — `pdf` null when it has none (never another
+ *  document's), `failed` when what is written now does not compile and the PDF
+ *  is of an earlier version. A collaborator's PDF is the host's: null too. */
+export async function compiledPdf(signal = null) {
+  const doc = activeDoc();
+  if (!doc || doc.kind || collabHooks.compile) return { pdf: null, failed: '' };
+  if (!state.compiling) lastRoot = null;
+  await compileActive(false);
+  while ((state.compiling || state.compileQueued) && !signal?.aborted) await new Promise((r) => setTimeout(r, 100));
+  const b = lastBuild;
+  const own = b && lastRoot && b.stem === stemOf(lastRoot) && samePath(b.cwd, dirOf(lastRoot));
+  const pdf = own ? joinPath(dirOf(b.buildPath), `${b.stem}.pdf`) : null;
+  return {
+    pdf: pdf && await pathExists(pdf) ? pdf : null,
+    failed: state.lastCompileOk === false ? state.compileReason || t('la última compilación no terminó', 'the last compile did not finish') : '',
+  };
+}
 
 /**
  * @param {boolean} showViewer  someone asked to SEE the result (open the viewer)
@@ -146,6 +166,7 @@ export async function compileActive(showViewer = true, { force = showViewer, fre
       state.lastLog = `===== Avisos de Pyx =====\n[Pyx] ${t(`«${doc.fileName}» no es un documento y ningún documento lo usa todavía: no hay nada que compilar.`, `“${doc.fileName}” is not a document and no document uses it yet: there is nothing to compile.`)}`;
       return null;
     }
+    lastRoot = rootPath;
     C.compilingRoot = rootPath; // which project this run is building (showSavedPdf)
     let rootDoc = doc;
     let rootContent = content;

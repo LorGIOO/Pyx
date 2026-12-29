@@ -519,4 +519,20 @@ describe('exportador a Word: documentos rotos', () => {
       expect(xml, c).toMatch(/<\/w:document>$/);
     }
   });
+
+  it('un texto estropeado no rompe la exportación: entornos con signos raros, llaves de más, figure* en una celda', async () => {
+    const open = (body, cls = 'article') => exportDocx({
+      io: { readText: async (p) => (p === '/w/d.tex' ? `\\documentclass[twocolumn]{${cls}}\\begin{document}${body}\\end{document}` : null), readBinary: async () => null },
+      work: '/w', root: 'd.tex', stem: 'd', project: '/w', options: {},
+    });
+    for (const body of [
+      '\\begin{en[umerate}a\\end{en[umerate}', '\\begin{(}x\\end{(}',
+      '\\textbf{a}} b} \\begin{tabular}{|l|l|}a}} & b\\\\ \\hline c & d\\end{tabular} final',
+      '\\begin{tabular}{l}\\begin{figure*}x\\end{figure*}\\end{tabular}', '\\constructor \\toString{b}\\begin{constructor}c\\end{constructor}',
+    ]) {
+      const xml = unzip((await open(body)).bytes, 'word/document.xml');
+      expect(xml, body).toContain('</w:document>');
+      expect(xml).not.toMatch(/undefined|NaN|gridCol w:w="-/);
+    }
+  });
 });

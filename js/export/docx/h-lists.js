@@ -134,7 +134,7 @@ Object.assign(Converter.prototype, {
     return {
       start: L.fmt.start || 1, fmt: L.fmt.fmt, text: L.fmt.text, jc: L.kind === 'enumerate' ? 'right' : 'right',
       left: L.textLeft, hanging: L.textLeft - L.labelLeft,
-      font: L.fmt.fmt === 'bullet' ? this.bodyFamily : undefined, f: L.kind === 'description' ? undefined : L.face,
+      font: L.fmt.fmt === 'bullet' ? L.fmt.font || this.bodyFamily : undefined, f: L.kind === 'description' ? undefined : L.face,
     };
   },
 
@@ -189,6 +189,16 @@ Object.assign(Converter.prototype, {
         const f = L.kind === 'enumerate' ? parseLabel(label) : null;
         if (f) L.fmt = { ...f, start: Math.max(1, f.start - L.count + 1) };
         else if (L.kind === 'itemize' && label.length <= 3) L.fmt = { fmt: 'bullet', text: label, start: 1 };
+      }
+      if (!label && L.kind === 'itemize') {
+        // a drawn square, as babel's Spanish sets them
+        const sq = (pdf.pages[line.page - 1].art || []).find((r) => r.fill && r.x1 <= line.x0 && r.x0 > line.x0 - line.size * 2 && r.y1 <= line.y + 1 && r.y0 > line.y - line.size
+          && r.x1 - r.x0 < line.size * 0.6 && Math.abs(r.x1 - r.x0 - r.y1 + r.y0) < line.size * 0.1);
+        if (sq) {
+          L.fmt = { fmt: 'bullet', text: '▪', start: 1, font: 'Segoe UI Symbol' };
+          L.labelLeft = Math.max(0, sq.x1 - g.left);
+          if (sq.fill !== '#000000') L.face = { color: sq.fill };
+        }
       }
       // space above the list
       const prev = pdf.lines[line.i - 1];

@@ -18,7 +18,7 @@ Object.assign(Converter.prototype, {
     const sides = [lines.filter((l) => l.x0 < mid), lines.filter((l) => l.x0 >= mid)];
     const ys = sides.map((s) => [Math.min(...s.map((l) => l.y)), Math.max(...s.map((l) => l.y))]);
     if (sides[0].length && sides[1].length > 1 && ys[0][0] < ys[1][1] && ys[1][0] < ys[0][1]) {
-      const top = Math.min(ys[0][0], ys[1][0]), x = Math.min(...sides[1].map((l) => l.x0)) - 6;
+      const top = Math.min(ys[0][0], ys[1][0]), x = Math.min(...sides[1].map((l) => l.x0)) - 20;
       const cell = (s, x0, x1) => {
         const blocks = [];
         this.cont.push({ blocks, kind: 'cell', parStyle: 'Normal', width: x1 - x0 });
@@ -38,14 +38,16 @@ Object.assign(Converter.prototype, {
       const raised = last && Math.abs(last[0].size - l.size) > 1.5 && l.y - last[0].y < Math.max(l.size, last[0].size) * 0.6;
       if (last && (Math.abs(last[0].y - l.y) < 2 || raised)) { last.push(l); last.sort((a, b) => b.size - a.size); } else rows.push([l]);
     }
+    // (lines that end together and start apart are set to the right)
+    const ends = rows.map((q) => Math.max(...q.map((x) => x.x1))), flush = rows.length > 1 && ends.every((e) => Math.abs(e - ends[0]) < 1.5) && new Set(rows.map((q) => Math.round(q[0].x0 / 3))).size > 1;
     let y = top;
     for (const row of rows) {
       const l = row[0], x0 = Math.min(...row.map((x) => x.x0)), x1 = Math.max(...row.map((x) => x.x1)), L = Math.max(l.size * 1.2, top == null ? this.para.pitch : 0);
-      const jc = Math.abs(x0 + x1 - left - right) < 6 && x0 > left + 8 ? 'center' : Math.abs(x1 - right) < 2 && x0 > left + 6 ? 'right' : 'left';
+      const jc = Math.abs(x0 + x1 - left - right) < 6 && x0 > left + 8 ? 'center' : flush || (Math.abs(x1 - right) < 2 && x0 > left + 6) ? 'right' : 'left';
       const p = this.openPar();
       p.at = l;
       p.pPr.jc = jc;
-      p.pPr.ind = { left: jc === 'left' ? Math.max(0, x0 - left) : 0, firstLine: 0 };
+      p.pPr.ind = { left: jc === 'left' ? Math.max(0, x0 - left) : 0, firstLine: 0, ...(flush && right - x1 > 1 ? { right: right - x1 } : {}) };
       p.pPr.spacing = { line: L, rule: 'exact', ...(top == null ? {} : { before: Math.max(0, l.y - y - L * 0.8), after: 0 }) };
       y = l.y + L * 0.2;
       let prev = null;

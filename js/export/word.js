@@ -17,13 +17,6 @@ import { t } from '../core/i18n.js';
 const baseName = (p) => String(p || '').split(/[\\/]/).pop();
 const dirName = (p) => String(p || '').replace(/[\\/][^\\/]*$/, '');
 
-/** Wait for a compile (this one or one already running) to end. */
-async function compiled() {
-  const { compileActive } = await import('../compile/compiler.js');
-  await compileActive(false);
-  for (let k = 0; state.compiling && k < 1200; k++) await new Promise((r) => setTimeout(r, 250));
-}
-
 /** A canvas → PNG bytes. */
 async function pngOf(canvas) {
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
@@ -161,13 +154,14 @@ export async function exportActiveToWord(target, opts = {}) {
   let pdfDoc = null, improving = false;
   try {
     say(t('compilando…', 'compiling…'), 0.01);
-    await compiled();
+    const { compiledPdf } = await import('../compile/compiler.js');
+    const { pdf: pdfPath, failed } = await compiledPdf(signal);
     stop();
-    const pdfPath = state.lastPdfPath;
     const work = workingDir() || dirName(pdfPath);
     const root = rootBuildFile();
-    if (!pdfPath || !root || !(await pathExists(pdfPath))) {
-      const msg = t('No hay PDF de este documento: corrige los errores de compilación y vuelve a intentarlo.', 'This document has no PDF: fix the compile errors and try again.');
+    if (!pdfPath || !root) {
+      const msg = t('No hay PDF de este documento: corrige los errores de compilación y vuelve a intentarlo.', 'This document has no PDF: fix the compile errors and try again.')
+        + (failed ? `\n\n${failed}` : '');
       if (quiet) throw new Error(msg);
       await messageDialog(msg, { kind: 'error', title: 'Word' });
       return false;
@@ -216,6 +210,7 @@ export async function exportActiveToWord(target, opts = {}) {
     }
     state.exportStatus = '';
     const warn = [...new Set(res.warnings || [])];
+    if (failed) warn.unshift(t(`El documento no compila ahora (${failed}): el aspecto se ha medido en el último PDF que salió bien. Corrígelo y vuelve a exportar.`, `The document does not compile now (${failed}): the look was measured on the last good PDF. Fix it and export again.`));
     if (quiet) return { ok: true, warnings: warn, unknown: res.unknown || [], saved };
     if (warn.length) {
       await messageDialog(`${t('Guardado en Word con avisos:', 'Saved as Word, with notes:')}\n\n• ${warn.slice(0, 8).join('\n• ')}${warn.length > 8 ? '\n…' : ''}`,

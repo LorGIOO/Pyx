@@ -3,7 +3,7 @@ import { Converter, handle } from './convert.js';
 import { env } from './h-text.js';
 import { CROP_ENVS } from './h-floats.js';
 import { latexToOmml } from './math.js';
-import { splitRows, splitCells } from './reader.js';
+import { rx, splitRows, splitCells } from './reader.js';
 import { esc } from './xml.js';
 import { siUnit } from './units.js';
 import { physics } from './physics.js';
@@ -73,7 +73,7 @@ Object.assign(Converter.prototype, {
         const m = /Undefined control sequence: (\\[A-Za-z@]+)/.exec(String(e && e.message));
         if (m) { t = t.split(m[1]).join(''); continue; }
         const env = /No such environment: ([A-Za-z*]+)/.exec(String(e && e.message));
-        if (env) { t = t.replace(new RegExp(`\\\\(begin|end)\\{${env[1].replace('*', '\\*')}\\}(\\{[^}]*\\})?`, 'g'), ''); continue; }
+        if (env) { t = t.replace(new RegExp(`\\\\(begin|end)\\{${rx(env[1])}\\}(\\{[^}]*\\})?`, 'g'), ''); continue; }
         return null;
       }
     }

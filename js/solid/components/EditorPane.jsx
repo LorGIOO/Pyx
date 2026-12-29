@@ -199,7 +199,7 @@ function Pane(props) {
 
       <Show when={isViewer()}>
         <Show when={doc().kind === 'image'}>
-          <ImageViewerPane src={doc().payload.src} />
+          <ImageViewerPane src={doc().payload.src} name={doc().fileName} />
         </Show>
         <Show when={doc().kind === 'html'}>
           <HtmlViewerPane html={doc().payload.html} />

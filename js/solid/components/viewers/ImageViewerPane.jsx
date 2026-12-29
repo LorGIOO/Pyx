@@ -65,7 +65,11 @@ export default function ImageViewerPane(props) {
 
   // Export the figure to disk (engineering workflow: reuse outputs elsewhere).
   const saveAs = async () => {
-    const dest = await saveImageDialog('figura.png');
+    // in its own format: a JPEG or an SVG written as «.png» is a file that
+    // other programs refuse to open
+    const mime = /^data:image\/([a-z]+)/.exec(props.src);
+    const ext = mime ? mime[1].replace('jpeg', 'jpg') : (/\.([a-z0-9]+)$/i.exec(props.name || '') || [, 'png'])[1];
+    const dest = await saveImageDialog(`${(props.name || 'figura').replace(/\.[a-z0-9]+$/i, '')}.${ext}`);
     if (!dest) return;
     try {
       const buf = await (await fetch(props.src)).arrayBuffer();
@@ -79,8 +83,8 @@ export default function ImageViewerPane(props) {
         <button class="pv-btn" title={t('Alejar', 'Zoom out')} onClick={() => center(1 / 1.2)}>−</button>
         <span class="viewer-zoom">{zoomPct()}%</span>
         <button class="pv-btn" title={t('Acercar', 'Zoom in')} onClick={() => center(1.2)}>+</button>
-        <button class="viewer-btn" onClick={fit}>Ajustar</button>
-        <button class="viewer-btn" title={t('Guardar la imagen como PNG', 'Save the image as PNG')} onClick={saveAs}>{t('Guardar…', 'Save…')}</button>
+        <button class="viewer-btn" onClick={fit}>{t('Ajustar', 'Fit')}</button>
+        <button class="viewer-btn" title={t('Guardar la imagen en un archivo', 'Save the image to a file')} onClick={saveAs}>{t('Guardar…', 'Save…')}</button>
         <span class="viewer-coord">{coord()}</span>
       </div>
       <div class="viewer-viewport" ref={viewport}>

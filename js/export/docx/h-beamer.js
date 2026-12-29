@@ -60,6 +60,6 @@ const envs = {
 
 /** A converter that reads slides: these commands exist only there. */
 export function slidesOn(conv) {
-  conv.handlers = { ...conv.handlers, ...commands };
-  conv.envs = { ...conv.envs, ...envs };
+  conv.handlers = { __proto__: null, ...conv.handlers, ...commands };
+  conv.envs = { __proto__: null, ...conv.envs, ...envs };
 }

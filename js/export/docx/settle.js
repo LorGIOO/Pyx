@@ -79,7 +79,9 @@ export function settle(conv, pdf, styles) {
     const text = textOf(b);
     if (text.length < 2) return null;
     const look = (t) => pdf.find(t, { move: false, from, toc: /^T(OC\d|ableofF)/.test(b.style || '') });
-    const h = look(text) || (text.length > 40 ? look(text.slice(0, 24)) : null);
+    let h = look(text) || (text.length > 40 ? look(text.slice(0, 24)) : null);
+    // (an entry of a contents list without its page number, which TeX sets apart)
+    if (!h && /^T(OC\d|ableofF)/.test(b.style || '')) { h = look(text.replace(/\s+\S+$/, '')); if (h && h.line.i - from > 3) h = null; }
     // (a short text found far away is another one)
     return h && h.at <= 4 && h.line.i >= from && (h.line.i - from < 60 || h.key.length > 14) ? h : null;
   };
@@ -159,9 +161,16 @@ export function settle(conv, pdf, styles) {
 
   /** A page left empty so that a chapter opens on the right-hand one. */
   const empty = (n) => { const p = pdf.pages[n - 1]; return !p.art?.length && p.lines.every((l) => l.y < g.top || l.y > p.h - g.bottom + 3 || pdf.isHeader(l)); };
-  const blanks = [];
+  const blanks = [], opened = []; // (opened: the blocks that start a page, with it)
   let from = 0, seen = 0; // (seen: the page of the last block found)
   walk(body, null);
+  // Chapters that open on a right-hand page: Word's own break to an odd page,
+  // which also leaves the page before without a number. One that LaTeX leaves
+  // with its header is a page of its own.
+  for (const o of opened) {
+    const mine = opened.filter((x) => x.b.style === o.b.style), odd = mine.every((x) => x.page % 2) && mine.some((x) => x.left);
+    if (odd && (o.bare || !o.left)) o.b.oddPage = true; else if (o.left) blanks.push(o.b);
+  }
   for (const b of blanks.reverse()) {
     let i = body.indexOf(b);
     if (body[i - 1]?.t === 'sect') i--;
@@ -172,6 +181,7 @@ export function settle(conv, pdf, styles) {
   /** Each block of a list (the document's, or a box's) after the one before. */
   function walk(list, start) {
   let filler = null;
+  let debt = 0; // how much lower Word sets a page's first line: its whole height fits under the margin
   let last = start; // the block before: { b, page, bottom | first line }
   list.forEach((b, i) => {
     // (an empty line kept between two tables is as high as the room there)
@@ -190,6 +200,12 @@ export function settle(conv, pdf, styles) {
       const L = eff(b, 'line') || conv.para.pitch;
       from = h.line.i + 1;
       here = { page: h.line.page, top: h.line.y - L * 0.8, L, line: h.line, y: h.line.y };
+      if (list === body && !b.at && (b.style || 'Normal') === 'Normal' && !b.pPr?.ind?.left && !h.at && !list[i - 1]?.pPr?.frame && (b.pPr?.jc || 'both') === 'both' && !b.pPr?.border) {
+        // set in or flush, as this paragraph is on the page
+        const d = h.line.x0 - pdf.sides(h.line, g.left, g.right).left, set = conv.para.indent || 0;
+        const want = Math.abs(d) <= 1 ? 0 : Math.abs(d - set) <= 1 ? set : null;
+        if (want !== null && Math.abs((b.pPr?.ind?.firstLine ?? set) - want) > 1) b.pPr = { ...b.pPr, ind: { ...b.pPr?.ind, firstLine: want } };
+      }
       if (!b.at && (b.pPr?.jc || jcOf(b.style)) === 'both') sameLines(b, h.line, textOf(b), pdf, list === body ? pdf.sides(h.line, g.left, g.right).right : 0, h.at ? pdf.xAt(h) + pdf.edges(h.line).left : 0);
     } else if (b.t === 'table') {
       here = tableAt(b);
@@ -214,11 +230,15 @@ export function settle(conv, pdf, styles) {
       if (r) here = { page: r.page, top: r.y0, bottom: r.y1 + (conv.bodySize || 10) * 0.25, y: r.y1 };
     }
     if (!here) return;
-    if (list === body && b.t === 'p' && seen && here.page === seen + 2 && breaks(b) && empty(seen + 1)) blanks.push(b);
+    if (list === body && b.t === 'p' && seen && here.page > seen && breaks(b)) {
+      const left = here.page === seen + 2 && empty(seen + 1);
+      opened.push({ b, page: here.page, left, bare: left && !pdf.pages[seen].lines.length });
+    }
     seen = here.page;
     last = { ...here, b };
     const set = (x, v) => { x.pPr.spacing = { ...(x.pPr.spacing || {}), ...v }; };
     if (!prev || prev.page !== here.page) {
+      debt = 0;
       // lines of code LaTeX splits between two pages
       if (prev?.b?.pPr?.keepNext && b.style === 'Code') for (let k = i - 1; list[k]?.style === 'Code'; k--) delete list[k].pPr.keepNext;
       if (prev && list === body && here.page === prev.page + 1 && !breaks(b) && body[i - 1]?.t !== 'sect' && short(prev.page)) {
@@ -228,7 +248,9 @@ export function settle(conv, pdf, styles) {
       }
       // the first on its page: only where the document breaks it does Word keep the space
       if (b.t !== 'p' || list !== body || (prev || i ? !breaks(b) && body[i - 1]?.t !== 'sect' : here.page !== 1)) return;
-      if (!pdf.pages[here.page - 1]?.turned) fit(here.top - g.top, null);
+      if (pdf.pages[here.page - 1]?.turned) return;
+      fit(here.top - g.top, null);
+      debt = Math.max(0, g.top - here.top);
       return;
     }
     let bottom = prev.crossed && here.line ? undefined : prev.bottom;
@@ -245,6 +267,7 @@ export function settle(conv, pdf, styles) {
 
     function fit(gap, a) {
       if (gap > g.h * 0.8) return;
+      if (a && debt > 0.5 && gap > debt * 2) { gap -= debt; debt = 0; }
       gap -= edge(b, 'top', a) + (a ? edge(a, 'bottom', b) : 0);
       const after = a && a.t === 'p' ? eff(a, 'after') : 0;
       // (Word keeps the whole line inside the page's text, TeX only its baseline)

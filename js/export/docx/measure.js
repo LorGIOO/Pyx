@@ -89,10 +89,10 @@ export class PdfIndex {
         if (g > size * 0.9 && g < size * 1.8) { gaps.push(g); full.push(a.text.length > 50); }
       }
     }
-    // (a list of one-line items repeats a wider one: the tighter one, if it is as common, is the text's)
-    const usual = mode(gaps, 0.05), times = (v) => gaps.filter((g) => Math.abs(g - v) < 0.1).length;
+    // (a list of one-line items repeats a wider one: the text's is the one its full lines have)
+    const usual = mode(gaps, 0.05), times = (v) => gaps.filter((g, i) => full[i] && Math.abs(g - v) < 0.1).length;
     const tight = usual > size * 1.3 && gaps.filter((g, i) => g > size * 1.1 && g < size * 1.26 && full[i]).sort((a, b) => a - b)[0];
-    const pitch = (tight && times(tight) * 12 > times(usual) ? tight : usual) ?? size * 1.2;
+    const pitch = (tight && times(tight) >= times(usual) ? tight : usual) ?? size * 1.2;
     // paragraph starts: a body line after a body line that ended short (the end of a paragraph)
     const starts = [];
     const item = /^(?:[•–∗·▪■◦‣-]|\(?(?:\d+|[a-z]|[ivxl]+)[.)])\s/i;
@@ -138,6 +138,8 @@ export class PdfIndex {
     };
     if (B && this.geometry.top > h * 0.5) this.geometry.top = 72;
     this.geometry.mirror = !!B && new Set([...B.lefts].map(([p, x]) => `${p % 2}|${Math.round(x)}`)).size === 2 && new Set([...B.lefts.values()].map(Math.round)).size === 2;
+    // (a page with nothing but its header has no box of its own: its side's)
+    if (this.geometry.mirror) for (const [p, x] of [...B.lefts]) for (let k = p % 2 || 2; k <= this.pages.length; k += 2) if (!B.lefts.has(k)) B.lefts.set(k, x);
     // (no paragraph to see it in: LaTeX's own indent, unless the source says other)
     const known = extra.length > 0 || inset.length > 1;
     this.para = { pitch, indent: known ? indent : size * 1.5, parskip, known };

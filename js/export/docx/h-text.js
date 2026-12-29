@@ -5,7 +5,7 @@ import { Macros } from './macros.js';
 import { Src } from './reader.js';
 import { siUnit, siNum } from './units.js';
 
-Converter.prototype.envs = {};
+Converter.prototype.envs = Object.create(null);
 /** Register environments: { name: function(src, name, body?) } — src is
  *  positioned after \begin{name}; the handler reads its arguments and body. */
 export const env = (map) => Object.assign(Converter.prototype.envs, map);

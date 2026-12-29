@@ -430,3 +430,32 @@ describe('detener', () => {
     expect(viewer.loads.at(-1).shown).toContain('GEN 3');
   });
 });
+
+describe('exportar: el PDF de este documento, tal como está escrito ahora', () => {
+  it('compila lo que cambió antes de dar el PDF, y no repite si nada cambió', async () => {
+    edit('GEN 1');
+    await compileActive(false);
+    await settled();
+    edit('GEN 2');
+    const { pdf, failed } = await compiler.compiledPdf();
+    expect(failed).toBe('');
+    expect(fs.get(pdf).content).toContain('GEN 2');
+  });
+
+  it('si ya no compila, lo dice y da el último PDF que salió', async () => {
+    edit('GEN 1');
+    await compiler.compiledPdf();
+    engine.answer = () => ({ ok: false, pdf_path: null, pdf: null, outcome: 'error', reason: 'falta una llave' });
+    edit('GEN 2');
+    const { pdf, failed } = await compiler.compiledPdf();
+    expect(failed).toContain('falta una llave');
+    expect(fs.get(pdf).content).toContain('GEN 1');
+  });
+
+  it('nunca da el PDF de otro documento', async () => {
+    edit('GEN 1');
+    await compiler.compiledPdf();
+    state.documents = [{ id: 1, fileName: 'suelto.bib', path: 'C:/otro/suelto.bib', modified: false }];
+    expect((await compiler.compiledPdf()).pdf).toBe(null);
+  });
+});

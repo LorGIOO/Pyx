@@ -2,6 +2,7 @@
  * Code keeps the colours the PDF shows (syntax highlighting included). */
 import { Converter } from './convert.js';
 import { env } from './h-text.js';
+import { rx } from './reader.js';
 
 const squash = (s) => String(s).normalize('NFKC').replace(/\s+/g, '');
 
@@ -10,7 +11,7 @@ const CODE = ['verbatim', 'verbatim*', 'Verbatim', 'BVerbatim', 'LVerbatim', 'ls
 env({
   ...Object.fromEntries(CODE.map((n) => [n, function (src, name) {
     // the body is raw text: read it before anything interprets it
-    const re = new RegExp(`\\\\end\\s*\\{${name.replace('*', '\\*')}\\}`);
+    const re = new RegExp(`\\\\end\\s*\\{${rx(name)}\\}`);
     let rest = src.s.slice(src.i);
     let opt = null, lang = null;
     if (name !== 'verbatim' && name !== 'verbatim*') {
